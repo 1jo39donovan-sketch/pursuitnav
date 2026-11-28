@@ -9,3 +9,19 @@ import { Platform } from "react-native";
 export const BUILD_ID = process.env.EXPO_PUBLIC_BUILD_ID || "local build";
 
 export const STORE_BUILD = Platform.OS !== "web" && Updates.channel === "store";
+
+/**
+ * Session as a store build shows it ("Demo drive", no field-test tools). On
+ * the web only when the store screenshots ask for it (store/take-screenshots.mjs
+ * sets storeLook in the saved settings), so those pictures match what the
+ * stores' users see (PM's review, 28 Nov).
+ */
+export const STORE_LOOK = STORE_BUILD || (Platform.OS === "web" && webStoreLook());
+
+function webStoreLook(): boolean {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem("blueroute:settings") ?? "{}").storeLook === "1";
+  } catch {
+    return false;
+  }
+}

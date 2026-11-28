@@ -58,6 +58,8 @@ async function newPage(browser, device, callsign) {
     // Always the dark look (the brand's): by default it follows the sun, so
     // runs in the day and in the evening didn't match.
     s.dayNight = "dark";
+    // Session as the store build shows it: "Demo drive", no field-test tools (PM, 28 Nov).
+    s.storeLook = "1";
     localStorage.setItem("blueroute:settings", JSON.stringify(s));
   });
   await page.reload({ waitUntil: "networkidle" });
@@ -130,6 +132,10 @@ for (const device of DEVICES) {
     await page.getByLabel("Go on the standard route").last().waitFor({ timeout: 30_000 });
     // Both routes in the picture: wait for the blue-light one too.
     await page.getByText(/Blue light/i).first().waitFor({ timeout: 30_000 }).catch(() => console.log("  (no blue-light route offered)"));
+    // The restrictions listed, so the caption "every restriction listed" is
+    // true and the exemptions line is in the picture (PM, 28 Nov).
+    await page.getByRole("button", { name: /Show the list$/ }).first().click({ timeout: 10_000 });
+    await page.getByText(/^Exemptions depend on each road/).first().waitFor({ timeout: 10_000 });
     await page.waitForTimeout(2000);
   });
 
@@ -176,7 +182,7 @@ for (const device of DEVICES) {
     // Testing starts open on the web: a tap would close it, so open it only if shut.
     const blurb = page.getByText(/^Simulates a drive/).last();
     if (!(await blurb.isVisible().catch(() => false))) {
-      await page.getByRole("button", { name: /^Testing:/ }).last().click();
+      await page.getByRole("button", { name: /^(Testing|Demo drive):/ }).last().click();
     }
     // The switch's label isn't exposed on the web: the switch in the row with the blurb.
     await blurb
@@ -186,17 +192,49 @@ for (const device of DEVICES) {
       .click();
     await tab(page, "Pursuit");
     await page.waitForTimeout(12_000);
+    // Every readout filled, "Generally towards" too: it was a lone dash on the
+    // iPhone shot (PM, 28 Nov). It needs the place names, loaded after a while.
+    await page
+      .waitForFunction(
+        () => {
+          const t = document.body.innerText;
+          const after = t.split("Generally towards")[1]?.trim().split("\n")[0] ?? "";
+          return after && after !== "—" && !/—/.test(t.split("Approaching junction")[1]?.split("\n")[1] ?? "");
+        },
+        null,
+        { timeout: 60_000, polling: 1000 },
+      )
+      .catch(() => console.log("  (a Pursuit readout still empty after a minute)"));
   });
 
   await shot(page, device, "2-session", async () => {
     await tab(page, "Session");
     // Testing shut (the store build has no test tools), and back to the top: the shift.
     if (await page.getByText(/^Simulates a drive/).last().isVisible().catch(() => false)) {
-      await page.getByRole("button", { name: /^Testing:/ }).last().click();
+      await page.getByRole("button", { name: /^(Testing|Demo drive):/ }).last().click();
     }
     await page.evaluate(() => {
       for (const el of document.querySelectorAll("*")) if (el.scrollTop > 0) el.scrollTop = 0;
       window.scrollTo(0, 0);
+    });
+    await page.waitForTimeout(800);
+    // No card half under the tab bar (android-2 cut "Privacy and data" in
+    // two, PM 28 Nov): scroll on just enough to show the last one whole.
+    await page.evaluate(() => {
+      const tabTop = Math.min(
+        ...[...document.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect().top),
+      );
+      const cut = [...document.querySelectorAll('[role="button"]')]
+        .map((b) => b.getBoundingClientRect())
+        .filter((r) => r.top < tabTop && r.bottom > tabTop && r.height > 40);
+      if (!cut.length) return;
+      const by = Math.max(...cut.map((r) => r.bottom - tabTop)) + 10;
+      for (const el of document.querySelectorAll("*")) {
+        if (el.scrollHeight > el.clientHeight + 20 && getComputedStyle(el).overflowY !== "visible") {
+          el.scrollTop += by;
+          return;
+        }
+      }
     });
   });
 
@@ -213,6 +251,15 @@ for (const device of DEVICES) {
     // Not part of this picture.
     await page.getByText("Not now", exact()).last().click({ timeout: 2_000 }).catch(() => {});
     await search(page, JOB);
+    // The box shows the job from its start, not scrolled to its end mid-word
+    // ("n House, 54 Caledonian Road N7", PM 28 Nov).
+    await page
+      .getByLabel("Address from the control room")
+      .last()
+      .evaluate((el) => {
+        el.setSelectionRange?.(0, 0);
+        el.scrollLeft = 0;
+      });
   });
 
   // A team message: a "desk" sends this officer a caution.
