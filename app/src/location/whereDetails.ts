@@ -18,6 +18,11 @@ export interface WhereDetails {
   at: number;
 }
 
+/** The address line from the server's answer: "≈ 237 Holloway Road", the road alone, or null. */
+export function addressOf(answer: WhereAnswer | null): string | null {
+  return answer?.door ? `≈ ${answer.door}` : (answer?.road ?? null);
+}
+
 export function whereDetails(
   fix: Fix,
   answer: WhereAnswer | null,
@@ -25,7 +30,7 @@ export function whereDetails(
 ): WhereDetails {
   const fromServer = answer?.postcode ?? null;
   return {
-    address: answer?.door ? `≈ ${answer.door}` : (answer?.road ?? null),
+    address: addressOf(answer),
     postcode: fromServer ?? nearestPostcode?.postcode ?? null,
     postcodeNote: fromServer ? null : nearestPostcode ? `nearest postcode centre, ${nearestPostcode.distanceM} m away` : null,
     borough: boroughAt(fix.lat, fix.lng),

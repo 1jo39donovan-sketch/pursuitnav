@@ -2,6 +2,7 @@
 // and when, so it can go in their notes later (an arrest, say). The last
 // five, newest first, on this phone only: never sent anywhere unless the
 // officer shares one.
+import { distanceM } from "../geo";
 import type { Store } from "../storage/types";
 import type { WhereDetails } from "./whereDetails";
 
@@ -11,6 +12,40 @@ const KEY = "savedSpots";
 export interface SavedSpot extends WhereDetails {
   /** When Save was pressed (`at` is the GPS fix's own time). */
   savedAt: number;
+  /** Saved while the address was still being looked up: filled in when it arrives. */
+  addressPending?: boolean;
+}
+
+/** An address answer this close to a spot is that spot's address. */
+export const SETTLE_WITHIN_M = 25;
+
+/**
+ * Fills in the address of spots saved while it was still being looked up
+ * (PM desk test, 28 Nov: a spot saved a moment too soon kept "Address —").
+ * `looked`: where the lookup was made and what it found; null address when
+ * the server had no answer. An answer for somewhere else settles the spot
+ * without changing it, so it never waits for ever.
+ */
+export function settleAddresses(
+  list: readonly SavedSpot[],
+  looked: { lat: number; lng: number; address: string | null; postcode: string | null },
+): SavedSpot[] {
+  let changed = false;
+  const next = list.map((s) => {
+    if (!s.addressPending) return s;
+    changed = true;
+    const [lat, lng] = s.latLng.split(",").map(Number);
+    const near =
+      Number.isFinite(lat) && Number.isFinite(lng) && distanceM({ lat: lat!, lng: lng! }, looked) <= SETTLE_WITHIN_M;
+    const { addressPending: _, ...rest } = s;
+    if (!near || !looked.address) return rest;
+    return {
+      ...rest,
+      address: looked.address,
+      ...(looked.postcode ? { postcode: looked.postcode, postcodeNote: null } : {}),
+    };
+  });
+  return changed ? next : (list as SavedSpot[]);
 }
 
 /** The list with this spot added at the front, keeping the newest five. */
