@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import type { PoliceRoute, Route, RoutePlan } from "../api/routes";
 import { store } from "../storage/store";
 import type { ReplanStage } from "./reroute";
-import { clearResumable, loadResumable, saveResumable, type ResumableRoute } from "./resume";
+import { clearResumable, loadResumable, resumedNavigation, saveResumable, type ResumableRoute } from "./resume";
 
 /** follow: the way a colleague drove in (team sessions). */
 export type RouteKind = "standard" | "police" | "follow";
@@ -23,6 +23,12 @@ export interface ActiveNavigation {
   note?: string;
   /** For follow-in: whose way in, and their track, to re-route along it. */
   follow?: { callsign: string; track: { lat: number; lng: number }[] };
+  /** The plan the route came from (kept so the route can be resumed after the app closes). */
+  plan: RoutePlan;
+  /** When navigation to this destination began, ms. */
+  startedAt: number;
+  /** When the current route began: the start, or the last re-route, ms. */
+  routeAt: number;
   /** Goes up by one each time a re-route from here is asked for (stale plan, "Re-route now"). */
   rerouteAsked: number;
   /** Why the last re-route was asked for, for field-test recording. */
@@ -106,15 +112,18 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       const note = follow
         ? `Following ${follow.callsign}’s way in. ${n ? `Uses ${n} restriction${n === 1 ? "" : "s"} (R on the map).` : "No restrictions found on it."}`
         : chosen.note;
+      const now = Date.now();
       setLastDestination(destination);
       setResumable(null);
-      saveResumable(store, { kind, plan, destination, ...(follow ? { follow } : {}), at: Date.now() });
       setActive({
         kind,
         destination,
         follow,
         ...chosen,
         note,
+        plan,
+        startedAt: now,
+        routeAt: now,
         rerouteAsked: refresh ? 1 : 0,
         ...(refresh ? { rerouteReason: "stale-refresh" as const } : {}),
       });
@@ -129,9 +138,26 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       // Only a change the crew must know about is said (a fall back to the
       // standard route); the badge shows how many restrictions the route uses.
       const note = chosen.note;
-      return { ...cur, route: chosen.route, note };
+      // The same route again (the blue-light answer after the quick standard
+      // one) keeps its start time; a new line starts now.
+      const routeAt = chosen.route.shape === cur.route.shape ? cur.routeAt : Date.now();
+      return { ...cur, route: chosen.route, note, plan, routeAt };
     });
   }, []);
+
+  // The route being driven, kept on the phone after every start and re-route,
+  // so "Resume route" picks up the latest one, not the first plan.
+  useEffect(() => {
+    if (!active) return;
+    saveResumable(store, {
+      kind: active.kind,
+      plan: active.plan,
+      destination: active.destination,
+      ...(active.follow ? { follow: active.follow } : {}),
+      at: active.startedAt,
+      routeAt: active.routeAt,
+    });
+  }, [active?.kind, active?.plan, active?.destination, active?.follow, active?.startedAt, active?.routeAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rerouteNow = useCallback((kind?: "standard" | "police") => {
     setActive(
@@ -154,9 +180,13 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
   const resume = useCallback(() => {
     if (!resumable) return;
-    // From here, not from where it was planned: re-route straight away.
-    start(resumable.kind, resumable.plan, resumable.destination, resumable.follow, true);
-  }, [resumable, start]);
+    // The same route as before (resume.ts says why); off it, the usual off-route check re-routes.
+    const r = resumedNavigation(resumable);
+    const chosen = chooseRoute(r.kind, r.plan);
+    setLastDestination(r.destination);
+    setResumable(null);
+    setActive({ ...r, ...chosen, rerouteAsked: 0 });
+  }, [resumable]);
 
   const dismissResume = useCallback(() => {
     clearResumable(store);

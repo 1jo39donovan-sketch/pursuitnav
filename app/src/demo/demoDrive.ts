@@ -109,23 +109,33 @@ function parkedAtEnd(drive: Drive, now: number): Fix {
 // The drive the demo car is on now, and when it started. Navigating puts
 // the car on the route from its first point, so a demo starts on the route
 // rather than wherever the patrol had got to.
-let current: { drive: Drive; startedAt: number } | null = null;
+let current: { drive: Drive; startedAt: number; setAt: number } | null = null;
 
-/** Drives the demo car along `path` ([lng, lat]) from its start, or back on patrol with null. */
-export function setDemoPath(path: readonly (readonly [number, number])[] | null, now = Date.now()): void {
+/**
+ * Drives the demo car along `path` ([lng, lat]), or back on patrol with null.
+ * `since`: when the car set off along it. A route resumed after a reload
+ * carries on where the car would have got to, as a real car keeps driving
+ * while the app is closed (PM desk test, 28 Nov: the demo started again).
+ */
+export function setDemoPath(
+  path: readonly (readonly [number, number])[] | null,
+  now = Date.now(),
+  since = now,
+): void {
   current = {
     drive: path && path.length > 1 ? driveAlong(path.map((p) => [p[0], p[1]]), false) : PATROL,
-    startedAt: now,
+    startedAt: Math.min(since, now),
+    setAt: now,
   };
 }
 
 /** The demo car's position now. */
 export function demoFixNow(now = Date.now()): Fix {
-  current ??= { drive: PATROL, startedAt: now };
+  current ??= { drive: PATROL, startedAt: now, setAt: now };
   return demoFixAt((now - current.startedAt) / 1000, now, current.drive);
 }
 
 /** When the demo car was last put on a new drive, ms since 1970 (0 if never). */
 export function demoDriveStartedAt(): number {
-  return current?.startedAt ?? 0;
+  return current?.setAt ?? 0;
 }
