@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { demoDriveStartedAt, demoFixAt, demoFixNow, setDemoPath } from "../demoDrive";
+import patrolRoute from "../patrol-route.json";
+
+const patrol = patrolRoute as [number, number][];
 
 const MPH = 2.23694;
 
@@ -24,7 +27,15 @@ describe("demo drive", () => {
     expect(end.speed).toBe(0);
     // Back on patrol afterwards.
     setDemoPath(null, 0);
-    expect(demoFixNow(0).lat).toBeCloseTo(51.556, 3);
+    expect(demoFixNow(0).lat).toBeCloseTo(51.5516, 3);
+  });
+
+  it("patrols along the roads themselves, not straight lines that cut corners (PM, 28 Nov)", () => {
+    // Road geometry has a point at least every ~100 m on these streets; the
+    // old 18-point patrol had legs over 600 m long, through side streets.
+    const legs = patrol.slice(1).map((p, i) => Math.hypot((p[0] - patrol[i]![0]) * 69_000, (p[1] - patrol[i]![1]) * 111_000));
+    expect(patrol.length).toBeGreaterThan(500);
+    expect(Math.max(...legs)).toBeLessThan(150);
   });
 
   it("a resumed route carries on where the car had got to, not from the start (PM, 28 Nov)", () => {

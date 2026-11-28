@@ -1,27 +1,13 @@
 import type { Fix } from "../location/LocationProvider";
+import patrolRoute from "./patrol-route.json";
 
-// A scripted patrol from Holloway Road to Whitechapel, the same drive the
-// clickable prototype used. Points are [lng, lat] along the real roads.
-const ROUTE: [number, number][] = [
-  [-0.117, 51.556], // Holloway Road, Seven Sisters Road junction
-  [-0.1128, 51.5527],
-  [-0.1078, 51.549],
-  [-0.1037, 51.5463], // Highbury Corner
-  [-0.1027, 51.5418], // Upper Street, Town Hall
-  [-0.1032, 51.5362], // Islington Green
-  [-0.1057, 51.5323], // Angel
-  [-0.099, 51.531], // City Road
-  [-0.0935, 51.5285],
-  [-0.0877, 51.5257], // Old Street roundabout
-  [-0.082, 51.526], // Old Street
-  [-0.0778, 51.5263], // Shoreditch High Street
-  [-0.0745, 51.5225], // Commercial Street
-  [-0.073, 51.5185],
-  [-0.072, 51.5155], // Whitechapel High Street
-  [-0.065, 51.517], // Whitechapel Road
-  [-0.06, 51.5195],
-  [-0.0555, 51.5212], // Cambridge Heath Road
-];
+// A scripted patrol from Holloway Road to Whitechapel: Highbury Corner, Upper
+// Street, Angel, City Road, Old Street, Shoreditch and Commercial Street.
+// Points are [lng, lat] on the roads themselves, from the routing server
+// (tools/demo-patrol.mjs). It used to be 18 points joined by straight lines,
+// which cut corners onto side streets: Pursuit showed "Eden Grove" and
+// "Palmer Place" for a moment on Holloway Road (PM desk test, 28 Nov).
+const ROUTE = patrolRoute as [number, number][];
 
 const EARTH_RADIUS_M = 6371000;
 const toRad = (d: number) => (d * Math.PI) / 180;

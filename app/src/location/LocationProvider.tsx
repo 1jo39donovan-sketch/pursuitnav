@@ -126,6 +126,9 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       setDemoFix(f);
     };
     const timer = setInterval(tick, 1000);
+    // At once, not a second later: Pursuit can ask for the road straight
+    // away (PM desk test, 28 Nov: the limit sat at "—" after a reload).
+    tick();
     return () => clearInterval(timer);
   }, [simulated]);
 
