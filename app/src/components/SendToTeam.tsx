@@ -10,6 +10,9 @@ import { useTeam, type TeamContact } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
 import { useColors, useTextStyles } from "../textSize";
 
+/** How long "Sent" stays up before the sheet closes. */
+const SENT_SHOWN_MS = 1500;
+
 export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: () => void }) {
   const styles = useTextStyles(baseStyles);
   const palette = useColors();
@@ -24,7 +27,8 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   // Only colleagues with a callsign can be picked: "No callsign" says nothing about who it is.
   const others = team.contacts.filter((m) => !m.me && m.callsign.trim() && m.callsign !== "No callsign");
   const needsText = kind !== "go";
-  const canSend = hasCallsign && state.status !== "sending" && (!needsText || text.trim().length > 0);
+  const done = state.status === "sent";
+  const canSend = hasCallsign && state.status !== "sending" && !done && (!needsText || text.trim().length > 0);
 
   const chip = (key: string, label: string, on: boolean, onPress: () => void) => (
     <Pressable
@@ -43,7 +47,9 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
     try {
       await team.send({ kind, to, text, place });
       setState({ status: "sent" });
-      setTimeout(onClose, 900);
+      // Long enough to read; the button itself says so (PM desk test, 28 Nov:
+      // a Go here sheet closed with "Sent." scrolled out of sight).
+      setTimeout(onClose, SENT_SHOWN_MS);
     } catch (e) {
       setState({ status: "error", error: (e as Error).message });
     }
@@ -100,9 +106,16 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
               accessibilityRole="button"
               disabled={!canSend}
               onPress={() => void send()}
-              style={({ pressed }) => [styles.send, !canSend && { opacity: 0.4 }, pressed && { opacity: 0.85 }]}
+              style={({ pressed }) => [
+                styles.send,
+                done && styles.sendDone,
+                !canSend && !done && { opacity: 0.4 },
+                pressed && { opacity: 0.85 },
+              ]}
             >
-              <Text style={styles.sendText}>{state.status === "sending" ? "Sending…" : "Send"}</Text>
+              <Text style={styles.sendText}>
+                {state.status === "sending" ? "Sending…" : state.status === "sent" ? "Sent ✓" : "Send"}
+              </Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={onClose} style={styles.cancel}>
               <Text style={styles.cancelText}>Cancel</Text>
@@ -151,6 +164,7 @@ const baseStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  sendDone: { backgroundColor: colors.ok },
   sendText: { color: "#1a1200", fontFamily: fonts.displayBold, fontSize: 18 },
   cancel: { minHeight: 52, paddingHorizontal: 16, justifyContent: "center" },
   cancelText: { color: colors.muted, fontFamily: fonts.displaySemiBold, fontSize: 16 },
