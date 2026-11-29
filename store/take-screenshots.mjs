@@ -194,17 +194,22 @@ for (const device of DEVICES) {
     await page.waitForTimeout(12_000);
     // Every readout filled, "Generally towards" too: it was a lone dash on the
     // iPhone shot (PM, 28 Nov). It needs the place names, loaded after a while.
-    await page
-      .waitForFunction(
-        () => {
-          const t = document.body.innerText;
-          const after = t.split("Generally towards")[1]?.trim().split("\n")[0] ?? "";
-          return after && after !== "—" && !/—/.test(t.split("Approaching junction")[1]?.split("\n")[1] ?? "");
-        },
-        null,
-        { timeout: 60_000, polling: 1000 },
-      )
-      .catch(() => console.log("  (a Pursuit readout still empty after a minute)"));
+    // It comes and goes as the car drives, so wait until it has held for 5 s.
+    const filled = await page.evaluate(async () => {
+      const ok = () => {
+        const t = document.body.innerText;
+        const towards = t.split("Generally towards")[1]?.trim().split("\n")[0] ?? "";
+        const junction = t.split("Approaching junction")[1]?.trim().split("\n")[0] ?? "";
+        return !!towards && towards !== "—" && !!junction && junction !== "—";
+      };
+      let held = 0;
+      for (let i = 0; i < 120 && held < 5; i++) {
+        held = ok() ? held + 1 : 0;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      return held >= 5;
+    });
+    if (!filled) console.log("  (a Pursuit readout didn't hold a value for 5 s within 2 minutes)");
   });
 
   await shot(page, device, "2-session", async () => {
@@ -218,23 +223,22 @@ for (const device of DEVICES) {
       window.scrollTo(0, 0);
     });
     await page.waitForTimeout(800);
-    // No card half under the tab bar (android-2 cut "Privacy and data" in
-    // two, PM 28 Nov): scroll on just enough to show the last one whole.
+    // No card cut in two, at the bottom by the tab bar (android-2 cut
+    // "Privacy and data", PM 28 Nov) or at the top by the header: scroll on
+    // just enough to show the last one whole, then past any cut at the top.
     await page.evaluate(() => {
-      const tabTop = Math.min(
-        ...[...document.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect().top),
+      const scroller = [...document.querySelectorAll("*")].find(
+        (el) => el.scrollHeight > el.clientHeight + 20 && getComputedStyle(el).overflowY !== "visible",
       );
-      const cut = [...document.querySelectorAll('[role="button"]')]
-        .map((b) => b.getBoundingClientRect())
-        .filter((r) => r.top < tabTop && r.bottom > tabTop && r.height > 40);
-      if (!cut.length) return;
-      const by = Math.max(...cut.map((r) => r.bottom - tabTop)) + 10;
-      for (const el of document.querySelectorAll("*")) {
-        if (el.scrollHeight > el.clientHeight + 20 && getComputedStyle(el).overflowY !== "visible") {
-          el.scrollTop += by;
-          return;
-        }
-      }
+      if (!scroller) return;
+      const cards = () =>
+        [...scroller.querySelectorAll('[role="button"]')].map((b) => b.getBoundingClientRect()).filter((r) => r.height > 40);
+      const tabTop = Math.min(...[...document.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect().top));
+      const cutLow = cards().filter((r) => r.top < tabTop && r.bottom > tabTop);
+      if (cutLow.length) scroller.scrollTop += Math.max(...cutLow.map((r) => r.bottom - tabTop)) + 10;
+      const top = scroller.getBoundingClientRect().top;
+      const cutHigh = cards().filter((r) => r.top < top && r.bottom > top);
+      if (cutHigh.length) scroller.scrollTop += Math.max(...cutHigh.map((r) => r.bottom - top)) + 12;
     });
   });
 
@@ -267,9 +271,22 @@ for (const device of DEVICES) {
     await tab(page, "Search");
     await page.getByLabel("Clear search").last().click().catch(() => {});
     await tab(page, "Session");
+    // On a retry the team from the first try is still live (29 Nov: the retry
+    // waited for "Start a team" and lost the shot): use it.
+    const start = page.getByText("Start a team", exact()).last();
+    const codeShown = page.getByLabel(/^Team code /).last();
+    const seen = async (l) => l.isVisible().catch(() => false);
     await page.getByText("Team", exact()).last().click();
-    await page.getByText("Start a team", exact()).last().click();
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(1000);
+    // A tap on its title closes the section if it was open: open it again.
+    if (!(await seen(start)) && !(await seen(codeShown))) {
+      await page.getByText("Team", exact()).last().click();
+      await page.waitForTimeout(1000);
+    }
+    if (await seen(start)) {
+      await start.click();
+      await page.waitForTimeout(4000);
+    }
     const code = (await page.getByLabel(/^Team code /).last().getAttribute("aria-label")).replace("Team code ", "");
     const desk = await newPage(browser, device, "CONTROL-2");
     try {
