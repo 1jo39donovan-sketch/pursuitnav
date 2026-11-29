@@ -271,9 +271,22 @@ for (const device of DEVICES) {
     await tab(page, "Search");
     await page.getByLabel("Clear search").last().click().catch(() => {});
     await tab(page, "Session");
+    // On a retry the team from the first try is still live (29 Nov: the retry
+    // waited for "Start a team" and lost the shot): use it.
+    const start = page.getByText("Start a team", exact()).last();
+    const codeShown = page.getByLabel(/^Team code /).last();
+    const seen = async (l) => l.isVisible().catch(() => false);
     await page.getByText("Team", exact()).last().click();
-    await page.getByText("Start a team", exact()).last().click();
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(1000);
+    // A tap on its title closes the section if it was open: open it again.
+    if (!(await seen(start)) && !(await seen(codeShown))) {
+      await page.getByText("Team", exact()).last().click();
+      await page.waitForTimeout(1000);
+    }
+    if (await seen(start)) {
+      await start.click();
+      await page.waitForTimeout(4000);
+    }
     const code = (await page.getByLabel(/^Team code /).last().getAttribute("aria-label")).replace("Team code ", "");
     const desk = await newPage(browser, device, "CONTROL-2");
     try {
