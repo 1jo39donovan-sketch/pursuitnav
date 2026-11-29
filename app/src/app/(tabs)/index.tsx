@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
-import { BUILD_ID, STORE_BUILD } from "../../build";
+import { BUILD_ID, STORE_LOOK } from "../../build";
 import { API_URL, DEMO_MODE } from "../../config";
 
 import { BoroughPicker } from "../../components/BoroughPicker";
@@ -575,7 +575,7 @@ export default function SessionScreen() {
         </Section>
       )}
 
-      {STORE_BUILD ? (
+      {STORE_LOOK ? (
         // In the stores, only the demo drive (for reviewers): the test tools stay out of sight.
         <Section
           id="testing"

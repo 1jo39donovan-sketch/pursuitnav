@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addSpot, loadSpots, SAVED_SPOTS_MAX, saveSpots, spotText, type SavedSpot } from "../savedSpots";
+import { addSpot, loadSpots, SAVED_SPOTS_MAX, saveSpots, settleAddresses, spotText, type SavedSpot } from "../savedSpots";
 
 const spot = (n: number): SavedSpot => ({
   address: `${n} Caledonian Road`,
@@ -47,5 +47,40 @@ describe("saved spots (Where am I → Save spot, for arrest notes)", () => {
     expect(text).toContain("1 Caledonian Road, N1 9DT, Islington");
     expect(text).toContain("OS grid TQ 30634 83480");
     expect(text).toContain("51.53220, -0.12010 (±6 m");
+  });
+});
+
+describe("a spot saved before its address arrived (PM desk test, 28 Nov)", () => {
+  const pending = (): SavedSpot => ({
+    ...spot(1),
+    address: null,
+    postcode: "N7 8HF",
+    postcodeNote: "nearest postcode centre, 40 m away",
+    addressPending: true,
+  });
+
+  it("gets the address when the lookup for that spot answers", () => {
+    const [s] = settleAddresses([pending()], {
+      lat: 51.5322,
+      lng: -0.1201,
+      address: "≈ 237 Holloway Road",
+      postcode: "N7 8HG",
+    });
+    expect(s).toMatchObject({ address: "≈ 237 Holloway Road", postcode: "N7 8HG", postcodeNote: null });
+    expect(s!.addressPending).toBeUndefined();
+  });
+
+  it("stops waiting, unchanged, if there's no answer or it's for somewhere else", () => {
+    const [none] = settleAddresses([pending()], { lat: 51.5322, lng: -0.1201, address: null, postcode: null });
+    expect(none).toMatchObject({ address: null, postcode: "N7 8HF" });
+    expect(none!.addressPending).toBeUndefined();
+    const [far] = settleAddresses([pending()], { lat: 51.54, lng: -0.1201, address: "1 Elsewhere Road", postcode: "N7 0AA" });
+    expect(far!.address).toBeNull();
+    expect(far!.addressPending).toBeUndefined();
+  });
+
+  it("leaves spots that already had their address alone", () => {
+    const list = [spot(2)];
+    expect(settleAddresses(list, { lat: 51.5322, lng: -0.1201, address: "x", postcode: null })).toBe(list);
   });
 });

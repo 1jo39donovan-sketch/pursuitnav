@@ -109,26 +109,41 @@ export default function PursuitScreen() {
   useEffect(() => {
     if (!focused) return;
     let busy = false;
+    // A tick that came while an answer was still on its way.
+    let missed = false;
     let lastSent = 0;
     const controller = new AbortController();
     const tick = async () => {
       setNow(Date.now());
       const { fixes, course } = traceRef.current;
-      if (busy || !fixes.length) return;
+      if (!fixes.length) return;
+      if (busy) {
+        missed = true;
+        return;
+      }
       const speed = fixes[fixes.length - 1]!.speed;
       const slow = speed == null || speed < SLOW_MS;
       if (slow && Date.now() - lastSent < SLOW_POLL_MS) return;
       busy = true;
+      missed = false;
       lastSent = Date.now();
+      // Straight after opening there may be one fix only: without a heading the
+      // server can't tell which road it's on, so the limit stayed "—" until a
+      // second answer (PM desk test, 28 Nov). The fix's own course will do.
+      const newest = fixes[fixes.length - 1]!;
+      const heading = course ?? (newest.course != null && (newest.speed ?? 0) >= MOVING_MS ? newest.course : null);
       const lookup = await fetchPursuitInfo(
         fixes.map((f) => ({ lat: f.lat, lng: f.lng })),
-        course ?? undefined,
+        heading ?? undefined,
         controller.signal,
       );
       busy = false;
       if (controller.signal.aborted) return;
       if (lookup.status === "ok" && lookup.info.road) notePursuit(Date.now() - openedAt.current);
       setFeed((cur) => nextFeed(cur, lookup, Date.now()));
+      // An answer slower than a second: ask again now, not at the next tick,
+      // so the road keeps up (PM desk test, 28 Nov: about every 1.4 s).
+      if (missed) void tick();
     };
     const timer = setInterval(tick, POLL_MS);
     // At once, not a second later: the 30 Oct browser test took ~7 s to show the road.

@@ -13,11 +13,14 @@ export const RESUME_MAX_AGE_MS = 2 * 60 * 60_000;
 
 export interface ResumableRoute {
   kind: RouteKind;
+  /** The route being driven when the app closed (after any re-routes), not the first plan. */
   plan: RoutePlan;
   destination: ActiveNavigation["destination"];
   follow?: ActiveNavigation["follow"];
-  /** When it was started, ms. */
+  /** When navigation to this destination was started, ms. */
   at: number;
+  /** When the route in `plan` began (the start, or the last re-route), ms. */
+  routeAt?: number;
 }
 
 export function saveResumable(store: Pick<Store, "setSetting">, route: ResumableRoute): void {
@@ -59,4 +62,22 @@ export function loadResumable(store: Pick<Store, "getSetting">, now = Date.now()
   } catch {
     return null;
   }
+}
+
+/**
+ * Picking a route up again: the same route, not a new plan (PM desk test,
+ * 28 Nov: resuming re-planned from wherever the phone was and gave a longer
+ * route). If the crew has left it while the app was closed, the usual
+ * off-route check re-routes from there, as it would mid-drive.
+ */
+export function resumedNavigation(r: ResumableRoute, now = Date.now()) {
+  return {
+    kind: r.kind,
+    plan: r.plan,
+    destination: r.destination,
+    ...(r.follow ? { follow: r.follow } : {}),
+    startedAt: r.at,
+    // Older saves have no routeAt: the route began when navigation did.
+    routeAt: Math.min(r.routeAt ?? r.at, now),
+  };
 }

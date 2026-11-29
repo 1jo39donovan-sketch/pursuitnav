@@ -112,6 +112,8 @@ export function LiveMap({
   const view = viewProp ?? (headingUp ? "heading" : "north");
   // The +/− buttons nudge the following zoom; auto-zoom adds the speed's.
   const [zoomOffset, setZoomOffset] = useState(0);
+  // The map's height: on a small map the least needed buttons are left out.
+  const [boxHeight, setBoxHeight] = useState(0);
   const followAt =
     followZoom + zoomOffset + (autoZoom ? speedZoom(fix?.speed ?? null) : 0);
   const rotates = view !== "north";
@@ -562,7 +564,7 @@ export function LiveMap({
   }, [following, zoom, view, lookAhead, rotates, overlayTop, overlayBottom, loaded]);
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={(e) => setBoxHeight(e.nativeEvent.layout.height)}>
       {/* flex rather than absoluteFill: maplibre-gl's CSS sets position: relative on this element. */}
       <View ref={container} style={styles.map} />
       {mapFailed && (
@@ -576,6 +578,7 @@ export function LiveMap({
         <MapButtons
           showView={viewControl}
           top={overlayTop + (compact ? 12 : 56)}
+          room={boxHeight ? boxHeight - overlayTop - (compact ? 12 : 56) - 16 - overlayBottom : null}
           bearing={bearing}
           onWhereAmI={onWhereAmI}
           onNorth={() => map.current?.easeTo({ bearing: 0, pitch: 0, duration: 400 })}
@@ -600,7 +603,8 @@ const baseStyles = StyleSheet.create({
   map: { flex: 1 },
   recentre: {
     position: "absolute",
-    right: 12,
+    // Left of the button column, so it never covers Where (PM, 28 Nov).
+    right: 74,
     bottom: 16,
     backgroundColor: colors.amber,
     borderRadius: 8,

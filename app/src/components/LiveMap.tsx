@@ -395,6 +395,7 @@ export function LiveMap({
       <MapButtons
         showView={viewControl}
         top={overlayTop + (compact ? 12 : 56)}
+        room={height ? height - overlayTop - (compact ? 12 : 56) - 16 - overlayBottom : null}
         bearing={bearing}
         onWhereAmI={onWhereAmI}
         onNorth={() => void camera.current?.setStop({ bearing: 0, pitch: 0, duration: 400 })}
@@ -417,7 +418,8 @@ const baseStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg, overflow: "hidden" },
   recentre: {
     position: "absolute",
-    right: 12,
+    // Left of the button column, so it never covers Where (PM, 28 Nov).
+    right: 74,
     bottom: 16,
     backgroundColor: colors.amber,
     borderRadius: 8,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RoutePlan } from "../../api/routes";
-import { clearResumable, loadResumable, RESUME_MAX_AGE_MS, saveResumable } from "../resume";
+import { clearResumable, loadResumable, RESUME_MAX_AGE_MS, resumedNavigation, saveResumable } from "../resume";
 
 const memoryStore = () => {
   const m = new Map<string, string>();
@@ -23,6 +23,14 @@ describe("resuming a route after the app is closed (PM desk test, 19 Nov)", () =
     expect(loadResumable(store, 1_000 + RESUME_MAX_AGE_MS + 1)).toBeNull();
     clearResumable(store);
     expect(loadResumable(store, 2_000)).toBeNull();
+  });
+
+  it("resumes the same route, not a new plan from wherever the phone is (PM, 28 Nov)", () => {
+    const r = resumedNavigation({ kind: "standard", plan, destination, at: 1_000, routeAt: 5_000 }, 60_000);
+    expect(r.plan).toBe(plan);
+    expect(r).toMatchObject({ kind: "standard", destination, startedAt: 1_000, routeAt: 5_000 });
+    // Saved before routeAt existed: the route began when navigation did.
+    expect(resumedNavigation({ kind: "police", plan, destination, at: 1_000 }, 60_000).routeAt).toBe(1_000);
   });
 
   it("ignores something damaged rather than crash", () => {

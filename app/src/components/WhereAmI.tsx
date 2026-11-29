@@ -8,8 +8,17 @@ import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from "
 
 import { fetchWhere, type WhereAnswer } from "../api/where";
 import type { Fix } from "../location/LocationProvider";
-import { SAVED_SPOTS_MAX, addSpot, loadSpots, saveSpots, savedWhen, spotText, type SavedSpot } from "../location/savedSpots";
-import { shareText, shouldLookUp, whereDetails } from "../location/whereDetails";
+import {
+  SAVED_SPOTS_MAX,
+  addSpot,
+  loadSpots,
+  saveSpots,
+  savedWhen,
+  settleAddresses,
+  spotText,
+  type SavedSpot,
+} from "../location/savedSpots";
+import { addressOf, shareText, shouldLookUp, whereDetails } from "../location/whereDetails";
 import type { SearchIndex } from "../search/engine";
 import { store } from "../storage/store";
 import { colors, fonts } from "../theme";
@@ -74,8 +83,10 @@ export function WhereAmI({
   const [spots, setSpots] = useState<SavedSpot[]>(() => loadSpots(store));
   const [showSpots, setShowSpots] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
-  const shareResult = (r: "shared" | "copied" | "failed") =>
-    setShared(r === "copied" ? "Copied: paste it into a message." : r === "failed" ? "Couldn’t share." : null);
+  // Says which was shared: where you are now, or a saved spot (PM, 28 Nov:
+  // Share after Save sent the live position, and nothing said so).
+  const shareResult = (what: string) => (r: "shared" | "copied" | "failed") =>
+    setShared(r === "copied" ? `Copied ${what}: paste it into a message.` : r === "failed" ? "Couldn’t share." : null);
 
   const near = fix && index ? index.postcodeNear(fix.lat, fix.lng) : null;
   const d = fix
@@ -131,12 +142,31 @@ export function WhereAmI({
               accessibilityLabel="Save this spot, with the time"
               onPress={() => {
                 // What's on screen now, address and all (or what the phone knows without signal).
-                const spot: SavedSpot = { ...d, address: answer === "loading" ? null : d.address, savedAt: Date.now() };
+                const pending = answer === "loading" && !!fix;
+                const spot: SavedSpot = {
+                  ...d,
+                  address: answer === "loading" ? null : d.address,
+                  savedAt: Date.now(),
+                  ...(pending ? { addressPending: true } : {}),
+                };
                 const next = addSpot(spots, spot);
                 setSpots(next);
                 saveSpots(store, next);
                 setSaved(`Saved at ${new Date(spot.savedAt).toLocaleTimeString("en-GB")}`);
                 setShowSpots(true);
+                if (pending) {
+                  // Its own lookup, so the address arrives even if the panel is closed straight away.
+                  const at = { lat: fix.lat, lng: fix.lng };
+                  void fetchWhere(at.lat, at.lng).then((found) => {
+                    const settled = settleAddresses(loadSpots(store), {
+                      ...at,
+                      address: addressOf(found),
+                      postcode: found?.postcode ?? null,
+                    });
+                    saveSpots(store, settled);
+                    if (open.current) setSpots(settled);
+                  });
+                }
               }}
               style={({ pressed }) => [styles.share, styles.save, pressed && { opacity: 0.85 }]}
             >
@@ -144,10 +174,13 @@ export function WhereAmI({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              onPress={() => void share(shareText(d)).then(shareResult)}
+              accessibilityLabel="Share where you are now"
+              onPress={() =>
+                void share(shareText(d)).then(shareResult(`where you are now (${new Date(d.at).toLocaleTimeString("en-GB")})`))
+              }
               style={({ pressed }) => [styles.share, pressed && { opacity: 0.85 }]}
             >
-              <Text style={styles.shareText}>Share</Text>
+              <Text style={styles.shareText}>Share now</Text>
             </Pressable>
           </View>
           {(saved || shared) && <Text style={styles.note}>{[saved, shared].filter(Boolean).join(" · ")}</Text>}
@@ -176,6 +209,7 @@ export function WhereAmI({
                 <Text style={styles.value} selectable numberOfLines={2}>
                   {[s.address, s.postcode].filter(Boolean).join(", ") || s.grid || s.latLng}
                 </Text>
+                {s.addressPending && <Text style={styles.note}>Looking up the address…</Text>}
                 <Text style={styles.note} selectable>
                   {[s.grid && `OS ${s.grid}`, s.latLng, s.accuracyM != null && `±${s.accuracyM} m`]
                     .filter(Boolean)
@@ -185,7 +219,9 @@ export function WhereAmI({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Share the spot saved ${savedWhen(s)}`}
-                onPress={() => void share(spotText(s)).then(shareResult)}
+                onPress={() =>
+                  void share(spotText(s)).then(shareResult(`the spot saved at ${new Date(s.savedAt).toLocaleTimeString("en-GB")}`))
+                }
                 hitSlop={8}
               >
                 <Text style={styles.close}>Share</Text>

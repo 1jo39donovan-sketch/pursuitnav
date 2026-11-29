@@ -192,12 +192,14 @@ export default function NavigateScreen() {
 
   // The demo drive follows the route being navigated, from its first point,
   // and goes back on patrol afterwards.
+  // A resumed route carries on from where the car would have got to.
   const shape = active?.route.shape;
+  const routeAt = active?.routeAt;
   useEffect(() => {
     if (!simulated || !shape) return;
-    setDemoPath(shape);
+    setDemoPath(shape, Date.now(), routeAt);
     return () => setDemoPath(null);
-  }, [simulated, shape]);
+  }, [simulated, shape, routeAt]);
 
   // Progress along the route, updated once per GPS fix. The last segment
   // carries forward so a route doubling back on itself snaps to the right leg.
@@ -572,9 +574,9 @@ export default function NavigateScreen() {
         <Pressable
           accessibilityRole="button"
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/search"))}
-          style={styles.endButton}
+          style={styles.backButton}
         >
-          <Text style={styles.endText}>Back</Text>
+          <Text style={styles.backText}>Back</Text>
         </Pressable>
       </View>
     );
@@ -1063,6 +1065,18 @@ const baseStyles = StyleSheet.create({
     marginHorizontal: 24,
   },
   resumeText: { color: "#1a1200", fontFamily: fonts.displayBold, fontSize: 20, textAlign: "center" },
+  // Not END's style: in this column END's flex: 1 drew a tall, thin red bar (PM, 28 Nov).
+  backButton: {
+    borderColor: colors.muted,
+    borderWidth: 1,
+    borderRadius: 10,
+    minHeight: 52,
+    minWidth: 160,
+    paddingHorizontal: 24,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  backText: { color: colors.fg, fontFamily: fonts.displayBold, fontSize: 18, letterSpacing: 1, textTransform: "uppercase" },
   row: { flex: 1, flexDirection: "row" },
   landscapeSide: { width: "42%", borderRightColor: colors.line, borderRightWidth: StyleSheet.hairlineWidth },
   map: { flex: 1 },
