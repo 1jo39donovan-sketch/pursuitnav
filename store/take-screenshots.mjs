@@ -152,6 +152,12 @@ for (const device of DEVICES) {
   // End the route: one tap arms END, the second ends it. Touch taps, as on a
   // phone. The second follows at a person's pace: not within 0.35 s (the app
   // takes that as the same tap), and well inside the 5 s END stays armed.
+  // A route kept for "Resume route" should be gone once it's ended: say if not.
+  const kept = () =>
+    page.evaluate(() => {
+      const r = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}").resumeRoute;
+      return r ? JSON.parse(r).destination?.title + " (saved " + new Date(JSON.parse(r).at).toISOString().slice(11, 19) + ")" : "none";
+    });
   // Ending the route the navigation shot started: only after that shot.
   if (wanted(`${device.name}-4-navigate`)) {
     // Nothing in between: at the iPhone size this runner draws the map in
@@ -165,12 +171,6 @@ for (const device of DEVICES) {
     await page.waitForURL((u) => !u.pathname.endsWith("/navigate"), { timeout: 15_000 }).catch(() => {});
     await page.waitForTimeout(1000);
     await page.context().setGeolocation(HOLLOWAY);
-    // A route kept for "Resume route" should be gone once it's ended: say if not.
-    const kept = () =>
-      page.evaluate(() => {
-        const r = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}").resumeRoute;
-        return r ? JSON.parse(r).destination?.title + " (saved " + new Date(JSON.parse(r).at).toISOString().slice(11, 19) + ")" : "none";
-      });
     // At the iPhone size this runner can take longer than END stays armed (5 s)
     // just to draw a frame, so a route kept there says nothing about phones; the
     // Android size is the check that counts (26 Nov).
