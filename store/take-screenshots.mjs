@@ -56,8 +56,12 @@ async function newPage(browser, device, callsign) {
   await page.waitForTimeout(2500);
   // The Driving Focus tip already seen, so it isn't in the navigation shot.
   // The app reads its settings at start, so set it and reload.
-  await page.evaluate(() => {
+  // The Pursuit shot switches the demo drive on, and the shots after it show
+  // it on ("Demo drive: On" on Session). Without that shot, start with it on.
+  const demoOn = !wanted(`${device.name}-5-pursuit`);
+  await page.evaluate((demoOn) => {
     const s = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}");
+    if (demoOn) s.demoDrive = "1";
     s.focusTipSeen = "1";
     // Always the dark look (the brand's): by default it follows the sun, so
     // runs in the day and in the evening didn't match.
@@ -65,7 +69,7 @@ async function newPage(browser, device, callsign) {
     // Session as the store build shows it: "Demo drive", no field-test tools (PM, 28 Nov).
     s.storeLook = "1";
     localStorage.setItem("blueroute:settings", JSON.stringify(s));
-  });
+  }, demoOn);
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(2500);
   return page;
