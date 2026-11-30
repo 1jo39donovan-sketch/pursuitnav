@@ -152,35 +152,38 @@ for (const device of DEVICES) {
   // End the route: one tap arms END, the second ends it. Touch taps, as on a
   // phone. The second follows at a person's pace: not within 0.35 s (the app
   // takes that as the same tap), and well inside the 5 s END stays armed.
-  // Nothing in between: at the iPhone size this runner draws the map in
-  // software so slowly that checks between the taps let END disarm (26 Nov).
-  // (Shown in capitals, but the words underneath are "End", so go by the label.)
-  await page.getByLabel("End navigation", exact()).last().tap();
-  await page.waitForTimeout(800);
-  // Straight away (force): waiting for the button to hold still for two drawn
-  // frames took longer than END stays armed at the iPhone size here.
-  await page.getByLabel("Tap again to end navigation", exact()).last().tap({ force: true });
-  await page.waitForURL((u) => !u.pathname.endsWith("/navigate"), { timeout: 15_000 }).catch(() => {});
-  await page.waitForTimeout(1000);
-  await page.context().setGeolocation(HOLLOWAY);
   // A route kept for "Resume route" should be gone once it's ended: say if not.
   const kept = () =>
     page.evaluate(() => {
       const r = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}").resumeRoute;
       return r ? JSON.parse(r).destination?.title + " (saved " + new Date(JSON.parse(r).at).toISOString().slice(11, 19) + ")" : "none";
     });
-  // At the iPhone size this runner can take longer than END stays armed (5 s)
-  // just to draw a frame, so a route kept there says nothing about phones; the
-  // Android size is the check that counts (26 Nov).
-  console.log(`  ${device.name} route kept after END: ${await kept()}`);
-  // If one is (see above), clear it now, so "Resume route" isn't in any later shot.
-  await page.evaluate(() => {
-    const s = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}");
-    if (!s.resumeRoute) return false;
-    s.resumeRoute = "";
-    localStorage.setItem("blueroute:settings", JSON.stringify(s));
-    return true;
-  }).then(async (cleared) => cleared && (await page.reload({ waitUntil: "networkidle" }), await page.waitForTimeout(2500)));
+  // Ending the route the navigation shot started: only after that shot.
+  if (wanted(`${device.name}-4-navigate`)) {
+    // Nothing in between: at the iPhone size this runner draws the map in
+    // software so slowly that checks between the taps let END disarm (26 Nov).
+    // (Shown in capitals, but the words underneath are "End", so go by the label.)
+    await page.getByLabel("End navigation", exact()).last().tap();
+    await page.waitForTimeout(800);
+    // Straight away (force): waiting for the button to hold still for two drawn
+    // frames took longer than END stays armed at the iPhone size here.
+    await page.getByLabel("Tap again to end navigation", exact()).last().tap({ force: true });
+    await page.waitForURL((u) => !u.pathname.endsWith("/navigate"), { timeout: 15_000 }).catch(() => {});
+    await page.waitForTimeout(1000);
+    await page.context().setGeolocation(HOLLOWAY);
+    // At the iPhone size this runner can take longer than END stays armed (5 s)
+    // just to draw a frame, so a route kept there says nothing about phones; the
+    // Android size is the check that counts (26 Nov).
+    console.log(`  ${device.name} route kept after END: ${await kept()}`);
+    // If one is (see above), clear it now, so "Resume route" isn't in any later shot.
+    await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}");
+      if (!s.resumeRoute) return false;
+      s.resumeRoute = "";
+      localStorage.setItem("blueroute:settings", JSON.stringify(s));
+      return true;
+    }).then(async (cleared) => cleared && (await page.reload({ waitUntil: "networkidle" }), await page.waitForTimeout(2500)));
+  }
 
   await shot(page, device, "5-pursuit", async () => {
     // The demo drive, so Pursuit shows a moving car at a legal speed.
