@@ -142,7 +142,7 @@ describe("a destination on a road closed at this hour (Bank at midday, 26 Nov)",
       async route(req: RouteRequest) {
         asked.push(req.to.radiusM);
         // The exact point has no way for any vehicle now; with leeway, a road close by does.
-        if (req.to.radiusM === undefined) throw new ValhallaError("No path could be found for input", 400, 442);
+        if (req.to.radiusM === undefined && !req.anyTime) throw new ValhallaError("No path could be found for input", 400, 442);
         if (req.distanceOnly) return { ...route(0), distanceM: 1 };
         return req.costing === POLICE ? route(100) : route(200);
       },
@@ -154,6 +154,52 @@ describe("a destination on a road closed at this hour (Bank at midday, 26 Nov)",
     expect(plan.endsNearby).toBe(true);
     expect(plan.standard.durationS).toBe(200);
     expect(asked).toContain(150);
+  });
+
+  it("goes straight to the nearest open road: one failed search, not three (Bank area, 30 Nov)", async () => {
+    const { ValhallaError } = await import("../../src/valhalla.js");
+    const failed: string[] = [];
+    const router: Router = {
+      async route(req: RouteRequest) {
+        // Only the destination itself is closed now; checks along the way are fine.
+        if (req.to.point[1] === 51.01 && req.to.radiusM === undefined && !req.anyTime) {
+          failed.push(`${req.from.heading ?? "any"}/${req.from.reachability ?? "-"}`);
+          throw new ValhallaError("No path could be found for input", 400, 442);
+        }
+        if (req.distanceOnly) return { ...route(0), distanceM: 1 };
+        return req.costing === POLICE ? route(100) : route(200);
+      },
+      async traceEdges() {
+        return edges;
+      },
+    };
+    const plan = await planRoutes(router, [0, 51], [0, 51.01], options, 90);
+    expect(plan.endsNearby).toBe(true);
+    // Only the first try (standard and blue-light together) failed: no retries without the heading or on well-joined roads.
+    expect(failed).toEqual(["90/-", "90/-"]);
+    const quick = await planRoutes(router, [0, 51], [0, 51.01], { ...options, standardOnly: true }, 90);
+    expect(quick.endsNearby).toBe(true);
+    expect(failed).toHaveLength(3);
+  });
+
+  it("still tries the other ways first when there's no way there at any hour", async () => {
+    const { ValhallaError } = await import("../../src/valhalla.js");
+    const asked: string[] = [];
+    const router: Router = {
+      async route(req: RouteRequest) {
+        asked.push(req.anyTime ? "any-time" : req.to.radiusM ? "nearby" : req.from.reachability ? "well-joined" : "exact");
+        // An island of roads: only well-joined roads lead there.
+        if (!req.from.reachability) throw new ValhallaError("No path could be found for input", 400, 442);
+        if (req.distanceOnly) return { ...route(0), distanceM: 1 };
+        return req.costing === POLICE ? route(100) : route(200);
+      },
+      async traceEdges() {
+        return edges;
+      },
+    };
+    const plan = await planRoutes(router, [0, 51], [0, 51.01], { ...options, standardOnly: true });
+    expect(plan.endsNearby).toBeUndefined();
+    expect(asked.slice(0, 3)).toEqual(["exact", "any-time", "well-joined"]);
   });
 
   it("doesn't say so when the exact point can be reached", async () => {

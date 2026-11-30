@@ -106,6 +106,11 @@ export interface RouteRequest {
   distanceOnly?: boolean;
   /** Closed rings of [lng, lat]; roads crossing them aren't used (live closures). */
   avoidAreas?: LngLat[][];
+  /**
+   * Ignore restrictions that depend on the hour (Bank junction, buses only on
+   * weekdays): tells a road closed at this hour from no way there at all.
+   */
+  anyTime?: boolean;
 }
 
 /** Signed size and weight limits on the road at a point (metres, tonnes). */
@@ -317,7 +322,7 @@ export class ValhallaClient implements Router, Matcher {
       costing: req.costing.costing,
       costing_options: { [req.costing.costing]: req.costing.options },
       // Leave now: time-limited restrictions apply as they do right now.
-      date_time: { type: 0 },
+      ...(req.anyTime ? {} : { date_time: { type: 0 } }),
       directions_options: req.distanceOnly
         ? { directions_type: "none" }
         : { units: "kilometers", language: "en-GB" },

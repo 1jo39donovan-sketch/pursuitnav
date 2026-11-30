@@ -1,6 +1,6 @@
 import type { LngLat } from "@maplibre/maplibre-react-native";
 import { useNetworkState } from "expo-network";
-import { router, Tabs, useLocalSearchParams } from "expo-router";
+import { router, Tabs, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +26,7 @@ import { PlacesControl } from "../../components/PlacesControl";
 import { RoutePanel, type PlanState } from "../../components/RoutePanel";
 import { SearchResultsList } from "../../components/SearchResultsList";
 import { WhereAmI } from "../../components/WhereAmI";
+import { whereStaysOpen } from "../../components/wherePanel";
 import { boroughAt } from "../../area/area";
 import { API_URL, DEMO_MODE } from "../../config";
 import { useLog } from "../../log/LogProvider";
@@ -535,6 +536,15 @@ export default function SearchScreen() {
 
   // "Where am I": the officer's exact position, to read out or share.
   const [whereOpen, setWhereOpen] = useState(false);
+  // Closes itself on leaving Search (another tab, a route) and when results appear.
+  const focused = useIsFocused();
+  const whereWas = useRef({ focused, results: showResults });
+  useEffect(() => {
+    const now = { focused, results: showResults };
+    const was = whereWas.current;
+    whereWas.current = now;
+    setWhereOpen((open) => whereStaysOpen(open, was, now));
+  }, [focused, showResults]);
 
   // A tap on the map: what's there (the door number, road and postcode, from
   // the server), with Route here. A long press still routes straight there.
@@ -1034,6 +1044,7 @@ export default function SearchScreen() {
           index={data.status === "ready" ? data.index : null}
           onClose={() => setWhereOpen(false)}
           bottomInset={8}
+          topInset={topSpace}
         />
       )}
       {sending && <SendToTeam place={sending} onClose={() => setSending(null)} />}

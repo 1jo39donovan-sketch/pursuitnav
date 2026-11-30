@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addSpot, loadSpots, SAVED_SPOTS_MAX, saveSpots, settleAddresses, spotText, type SavedSpot } from "../savedSpots";
+import { addSpot, loadSpots, SAVED_SPOTS_MAX, saveSpots, savedSpotsHeading, settleAddresses, spotText, type SavedSpot } from "../savedSpots";
 
 const spot = (n: number): SavedSpot => ({
   address: `${n} Caledonian Road`,
@@ -82,5 +82,16 @@ describe("a spot saved before its address arrived (PM desk test, 28 Nov)", () =>
   it("leaves spots that already had their address alone", () => {
     const list = [spot(2)];
     expect(settleAddresses(list, { lat: 51.5322, lng: -0.1201, address: "x", postcode: null })).toBe(list);
+  });
+});
+
+describe("the saved-spots heading says plainly that 5 is the most kept (PM, 30 Nov)", () => {
+  it("counts the spots and gives the limit", () => {
+    expect(savedSpotsHeading(1)).toBe("1 saved spot, newest first (up to 5 kept)");
+    expect(savedSpotsHeading(2)).toBe("2 saved spots, newest first (up to 5 kept)");
+  });
+
+  it("says what happens to the oldest once full", () => {
+    expect(savedSpotsHeading(5)).toBe("5 saved spots, newest first (the most kept: saving another removes the oldest)");
   });
 });
