@@ -244,31 +244,64 @@ export async function planRoutes(
   } catch (err) {
     if (!noWay(err)) throw err;
   }
+  const tries: (() => Promise<Plan>)[] = [];
   // Starting the way the car is facing can leave no way at all (GPS a few
   // metres onto a one-way side street, or on a junction): the crew saw "No
   // route found", then a route on Retry. Try again from the same point in any
   // direction before saying there's no route.
-  if (heading !== undefined) {
-    try {
-      return await planFrom(router, from, to, opts, undefined, vehicle);
-    } catch (err) {
-      if (!noWay(err)) throw err;
-    }
-  }
+  if (heading !== undefined) tries.push(() => planFrom(router, from, to, opts, undefined, vehicle));
   // A point inside a park or an estate can snap to a little island of roads
   // that leads nowhere (Clapham Common, 3 Nov: 422). Snap both ends only to
   // roads well joined to the rest instead.
-  try {
-    return await planFrom(router, from, to, opts, undefined, vehicle, WELL_JOINED);
-  } catch (err) {
-    if (!noWay(err)) throw err;
-  }
+  tries.push(() => planFrom(router, from, to, opts, undefined, vehicle, WELL_JOINED));
   // Routes leave now, so a road closed at this hour counts as closed: a
   // search for Bank at midday on a weekday found no route at all (26 Nov).
   // Let either end be any road close by, so the route stops at the nearest
   // one open now, and say so.
-  const plan = await planFrom(router, from, to, opts, undefined, vehicle, undefined, [START_LEEWAY_M, END_LEEWAY_M]);
-  return { ...plan, endsNearby: true };
+  const nearby = async () => ({
+    ...(await planFrom(router, from, to, opts, undefined, vehicle, undefined, [START_LEEWAY_M, END_LEEWAY_M])),
+    endsNearby: true,
+  });
+  // A failed search is the slowest kind (it looks everywhere before giving
+  // up), and Valhalla runs only a couple at once: three of them one after
+  // another took longer than the phone waits ("Bank" area, 18:28 on a weekday,
+  // 30 Nov). When the only thing in the way is a road closed at this hour, go
+  // straight to the nearest open road.
+  if (await closedAtThisHour(router, from, to, heading, vehicle, opts.roads, noWay)) tries.unshift(nearby);
+  else tries.push(nearby);
+  for (const next of tries.slice(0, -1)) {
+    try {
+      return await next();
+    } catch (err) {
+      if (!noWay(err)) throw err;
+    }
+  }
+  return tries.at(-1)!();
+}
+
+/** There's a way there at some hour, just not now: one quick search with the timed restrictions ignored. */
+async function closedAtThisHour(
+  router: Router,
+  from: LngLat,
+  to: LngLat,
+  heading: number | undefined,
+  vehicle: VehicleType,
+  roads: PlanOptions["roads"],
+  noWay: (err: unknown) => boolean,
+): Promise<boolean> {
+  try {
+    await router.route({
+      costing: standardFor(vehicle, roads),
+      from: { point: from, heading },
+      to: { point: to },
+      distanceOnly: true,
+      anyTime: true,
+    });
+    return true;
+  } catch (err) {
+    if (noWay(err)) return false;
+    throw err;
+  }
 }
 
 /** How far from the car, and from the destination, a route may start or end when the exact point has no way now. */

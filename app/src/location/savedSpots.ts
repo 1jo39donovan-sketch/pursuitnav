@@ -49,6 +49,17 @@ export function settleAddresses(
 }
 
 /** The list with this spot added at the front, keeping the newest five. */
+/**
+ * The list's heading, plain about the limit (PM desk check, 30 Nov: "2 of 5"
+ * read like a count, not a maximum). Saving more than the limit drops the oldest.
+ */
+export function savedSpotsHeading(count: number): string {
+  const spots = `${count} saved spot${count === 1 ? "" : "s"}`;
+  return count >= SAVED_SPOTS_MAX
+    ? `${spots}, newest first (the most kept: saving another removes the oldest)`
+    : `${spots}, newest first (up to ${SAVED_SPOTS_MAX} kept)`;
+}
+
 export function addSpot(list: readonly SavedSpot[], spot: SavedSpot): SavedSpot[] {
   return [spot, ...list].slice(0, SAVED_SPOTS_MAX);
 }

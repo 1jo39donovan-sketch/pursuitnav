@@ -4,12 +4,12 @@
 // Worked out on the phone where it can be (grid reference, borough, nearest
 // postcode), so it still says something with no signal.
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { fetchWhere, type WhereAnswer } from "../api/where";
 import type { Fix } from "../location/LocationProvider";
 import {
-  SAVED_SPOTS_MAX,
+  savedSpotsHeading,
   addSpot,
   loadSpots,
   saveSpots,
@@ -23,6 +23,7 @@ import type { SearchIndex } from "../search/engine";
 import { store } from "../storage/store";
 import { colors, fonts } from "../theme";
 import { useThemed } from "../textSize";
+import { wherePanelMaxHeight } from "./wherePanel";
 
 async function share(text: string): Promise<"shared" | "copied" | "failed"> {
   try {
@@ -47,12 +48,16 @@ export function WhereAmI({
   index,
   onClose,
   bottomInset,
+  topInset = 0,
 }: {
   fix: Fix | null;
   index: SearchIndex | null;
   onClose: () => void;
   bottomInset: number;
+  /** The floating search box's height: the panel stays below it, so Close is always on screen. */
+  topInset?: number;
 }) {
+  const { height } = useWindowDimensions();
   const styles = useThemed(baseStyles);
   // Follows the officer while open: grid reference, position and accuracy
   // on every fix; the address looked up again every 15 m or 20 s, keeping
@@ -107,16 +112,24 @@ export function WhereAmI({
   );
 
   return (
-    <View style={[styles.panel, { paddingBottom: bottomInset + 14 }]}>
+    <View style={[styles.panel, { paddingBottom: bottomInset + 14, maxHeight: wherePanelMaxHeight(height, topInset) }]}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Where am I</Text>
           <Text style={styles.note}>Updates as you move</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close Where am I"
+          onPress={onClose}
+          hitSlop={12}
+          style={({ pressed }) => [styles.closeButton, pressed && { opacity: 0.7 }]}
+        >
           <Text style={styles.close}>Close</Text>
         </Pressable>
       </View>
+      {/* Everything under the header scrolls, so the header (and Close) never leaves the screen. */}
+      <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} nestedScrollEnabled>
       {!d ? (
         <Text style={styles.note}>Waiting for a GPS position.</Text>
       ) : (
@@ -195,7 +208,7 @@ export function WhereAmI({
           style={styles.spotsToggle}
         >
           <Text style={styles.spotsToggleText}>
-            {showSpots ? "▾" : "▸"} Saved spots ({spots.length} of {SAVED_SPOTS_MAX}, newest first)
+            {showSpots ? "▾" : "▸"} {savedSpotsHeading(spots.length)}
           </Text>
         </Pressable>
       )}
@@ -230,6 +243,7 @@ export function WhereAmI({
           ))}
         </ScrollView>
       )}
+      </ScrollView>
     </View>
   );
 }
@@ -254,6 +268,18 @@ const baseStyles = StyleSheet.create({
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 },
   title: { color: colors.fg, fontFamily: fonts.displaySemiBold, fontSize: 24 },
   close: { color: colors.blue, fontFamily: fonts.bodyMedium, fontSize: 17 },
+  closeButton: {
+    minHeight: 44,
+    minWidth: 88,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  body: { flexShrink: 1 },
+  bodyContent: { gap: 6 },
   row: { flexDirection: "row", gap: 12, paddingVertical: 3 },
   label: { width: 86, color: colors.muted, fontFamily: fonts.body, fontSize: 14, paddingTop: 2 },
   valueBox: { flex: 1 },

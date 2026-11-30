@@ -2,7 +2,8 @@
 # iPhone 6.9" and Android phone sized windows, takes the eight shots at the
 # stores' pixel sizes with no alpha channel, and commits them to
 # store/screenshots/ on the branch it's run on. Run it from the Actions tab
-# (Run workflow, pick the branch) after a visible change goes live.
+# (Run workflow, pick the branch) after a visible change goes live; "only"
+# retakes just the shots named, leaving the rest as they are.
 name: Store screenshots
 
 on:
@@ -20,6 +21,9 @@ on:
       url:
         description: Web app to photograph
         default: https://bluerouteapp.com/app/
+      only:
+        description: "Just these shots, comma separated (e.g. android-2-session); empty for all"
+        default: ""
 
 permissions:
   contents: write
@@ -45,6 +49,8 @@ jobs:
       - name: Take the screenshots
         id: take
         continue-on-error: true
+        env:
+          ONLY_SHOTS: ${{ inputs.only }}
         run: node store/take-screenshots.mjs "${{ inputs.url || 'https://bluerouteapp.com/app/' }}" store/screenshots
       - name: Strip the alpha channel (both stores refuse it) and check the sizes
         run: |
@@ -70,10 +76,13 @@ jobs:
           name: failed-shots
           path: debug-shots
           if-no-files-found: ignore
-      - name: Commit them (main only)
+      - name: Commit them (main only, when asked for)
         # On a pull request's branch the shots are only checked: a commit
-        # pushed here by a bot holds that branch's CI for approval.
-        if: github.ref == 'refs/heads/main'
+        # pushed here by a bot holds that branch's CI for approval. A change to
+        # the script merged to main is checked too, not committed: the pictures
+        # change only when a run is asked for (Run workflow), so fixing one shot
+        # doesn't retake the whole set (PM, 30 Nov).
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

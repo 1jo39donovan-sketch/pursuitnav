@@ -23,6 +23,10 @@ const SHOREDITCH = { latitude: 51.5236, longitude: -0.0776, accuracy: 8 };
 const JOB =
   "Concern for welfare: neighbour reports an elderly male not seen for two days at Flat 3, Smith House, 54 Caledonian Road N7 8LA";
 let failed = 0;
+// Just some shots, e.g. ONLY_SHOTS=android-2-session (PM, 30 Nov: retake one
+// picture without regenerating the rest of the set). Unset: all of them.
+const ONLY = (process.env.ONLY_SHOTS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const wanted = (name) => ONLY.length === 0 || ONLY.includes(name);
 
 const exact = () => ({ exact: true });
 
@@ -68,6 +72,7 @@ async function newPage(browser, device, callsign) {
 }
 
 async function shot(page, device, file, steps) {
+  if (!wanted(`${device.name}-${file}`)) return;
   try {
     try {
       await steps();
@@ -116,6 +121,7 @@ const search = async (page, text) => {
 
 const browser = await chromium.launch();
 for (const device of DEVICES) {
+  if (ONLY.length && !ONLY.some((name) => name.startsWith(`${device.name}-`))) continue;
   const page = await newPage(browser, device, "NI-31");
 
   await shot(page, device, "1-search", async () => {
@@ -238,7 +244,19 @@ for (const device of DEVICES) {
       if (cutLow.length) scroller.scrollTop += Math.max(...cutLow.map((r) => r.bottom - tabTop)) + 10;
       const top = scroller.getBoundingClientRect().top;
       const cutHigh = cards().filter((r) => r.top < top && r.bottom > top);
-      if (cutHigh.length) scroller.scrollTop += Math.max(...cutHigh.map((r) => r.bottom - top)) + 12;
+      if (!cutHigh.length) return;
+      // At the end of the list already (android-2: a letter-clipped strip of
+      // "Search log" stayed under the header, PM 30 Nov): add the room below
+      // the last card that's needed to move that card fully out of view, so
+      // "Start of shift" is the first whole card.
+      const need = Math.max(...cutHigh.map((r) => r.bottom - top)) + 12;
+      const room = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+      const content = scroller.firstElementChild;
+      if (need > room && content) {
+        const pad = parseFloat(getComputedStyle(content).paddingBottom) || 0;
+        content.style.paddingBottom = `${pad + need - room + 1}px`;
+      }
+      scroller.scrollTop += need;
     });
   });
 
