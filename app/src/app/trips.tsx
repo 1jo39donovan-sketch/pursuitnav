@@ -72,7 +72,7 @@ export default function TripsScreen() {
         renderItem={({ item }) => <TripRow trip={item} />}
         ListEmptyComponent={
           <Text style={styles.empty}>
-            No trips yet. Turn on Field-test recording on Session, then pick a destination and drive.
+            No trips yet. Turn on Field-test recording in Account › Testing, then pick a destination and drive.
           </Text>
         }
         ListFooterComponent={

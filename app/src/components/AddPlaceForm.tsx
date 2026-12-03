@@ -82,7 +82,7 @@ export function AddPlaceForm({ initialName, onSaved }: { initialName: string; on
           </Text>
         </Pressable>
       ))}
-      {boroughs.length === 0 && <Text style={styles.note}>Pick your boroughs on the Session tab first.</Text>}
+      {boroughs.length === 0 && <Text style={styles.note}>Pick your boroughs in Account first.</Text>}
       <View style={styles.buttons}>
         <Pressable
           accessibilityRole="button"

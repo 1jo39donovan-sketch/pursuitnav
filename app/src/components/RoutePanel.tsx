@@ -177,7 +177,7 @@ export function RoutePanel({
               style={({ pressed }) => [styles.demoButton, pressed && { opacity: 0.85 }]}
             >
               <Text style={styles.demoText}>Try it with the demo drive</Text>
-              <Text style={styles.demoMeta}>A pretend drive in London instead of your location. Off again in Session.</Text>
+              <Text style={styles.demoMeta}>A pretend drive in London instead of your location. Off again in Account › Testing.</Text>
             </Pressable>
           )}
           {handOff && <ExternalLinks lat={lat} lng={lng} onOpen={onOpenExternal} prominent />}

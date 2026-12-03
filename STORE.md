@@ -183,7 +183,7 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
 > Accept the terms, then answer a few set-up questions (service, area, vehicle, callsign, blue-light routes), or tap "Just looking? Try the demo drive" on any of them to skip straight in.
 >
 > TRYING IT OUTSIDE LONDON
-> The demo drive simulates a patrol in north London, so search, routes, turn-by-turn and the Pursuit tab all work. It can also be turned on or off on the Session tab. For example, search "Caledonian Road" or "N7", pick a result and tap Go.
+> The demo drive simulates a patrol in north London, so search, routes, turn-by-turn and the Pursuit tab all work. It can also be turned on or off in Account, opened from the Session tab. For example, search "Caledonian Road" or "N7", pick a result and tap Go.
 >
 > TEAM SESSIONS AND MESSAGES (OPTIONAL)
 > On the Session tab, open Team and tap "Start a team". With one device you can try "Send a note" (a callsign is needed to send); it appears in the list there. With a second device, join with the team code: positions show on the map, and a note or a place sent to that device's callsign pops up as a card. Messages are end-to-end encrypted with the team code, and the server deletes them within 12 hours.

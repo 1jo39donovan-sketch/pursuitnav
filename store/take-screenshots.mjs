@@ -57,7 +57,7 @@ async function newPage(browser, device, callsign) {
   // The Driving Focus tip already seen, so it isn't in the navigation shot.
   // The app reads its settings at start, so set it and reload.
   // The Pursuit shot switches the demo drive on, and the shots after it show
-  // it on ("Demo drive: On" on Session). Without that shot, start with it on.
+  // it on ("Demo drive: On" in Account). Without that shot, start with it on.
   const demoOn = !wanted(`${device.name}-5-pursuit`);
   await page.evaluate((demoOn) => {
     const s = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}");
@@ -66,7 +66,7 @@ async function newPage(browser, device, callsign) {
     // Always the dark look (the brand's): by default it follows the sun, so
     // runs in the day and in the evening didn't match.
     s.dayNight = "dark";
-    // Session as the store build shows it: "Demo drive", no field-test tools (PM, 28 Nov).
+    // Account as the store build shows it: "Demo drive", no field-test tools (PM, 28 Nov).
     s.storeLook = "1";
     localStorage.setItem("blueroute:settings", JSON.stringify(s));
   }, demoOn);
@@ -191,7 +191,10 @@ for (const device of DEVICES) {
 
   await shot(page, device, "5-pursuit", async () => {
     // The demo drive, so Pursuit shows a moving car at a legal speed.
+    // The demo drive is in Account, opened from Session.
     await tab(page, "Session");
+    await page.getByRole("button", { name: /^Account/ }).last().click();
+    await page.waitForTimeout(1500);
     // Testing starts open on the web: a tap would close it, so open it only if shut.
     const blurb = page.getByText(/^Simulates a drive/).last();
     if (!(await blurb.isVisible().catch(() => false))) {
@@ -203,6 +206,8 @@ for (const device of DEVICES) {
       .locator('[role="switch"]')
       .first()
       .click();
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+    await page.waitForTimeout(1000);
     await tab(page, "Pursuit");
     await page.waitForTimeout(12_000);
     // Every readout filled, "Generally towards" too: it was a lone dash on the
@@ -227,10 +232,7 @@ for (const device of DEVICES) {
 
   await shot(page, device, "2-session", async () => {
     await tab(page, "Session");
-    // Testing shut (the store build has no test tools), and back to the top: the shift.
-    if (await page.getByText(/^Simulates a drive/).last().isVisible().catch(() => false)) {
-      await page.getByRole("button", { name: /^(Testing|Demo drive):/ }).last().click();
-    }
+    // Back to the top: signed on, then Account.
     await page.evaluate(() => {
       for (const el of document.querySelectorAll("*")) if (el.scrollTop > 0) el.scrollTop = 0;
       window.scrollTo(0, 0);

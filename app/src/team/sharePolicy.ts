@@ -58,6 +58,8 @@ export function atPoliceStation(
 }
 
 export interface ShareInputs {
+  /** Signed off (Session): nothing is shared, whatever else is set. */
+  signedOff?: boolean;
   policy: SharePolicy;
   /** Battery saver: shares only while navigating, whatever the policy. */
   batterySaver: boolean;
@@ -72,6 +74,7 @@ export interface ShareInputs {
 
 /** Whether to share now, and the reason to show the crew. */
 export function shareDecision(i: ShareInputs): { share: boolean; why: string } {
+  if (i.signedOff) return { share: false, why: "Signed off: nothing is shared and you're off the team map" };
   if (i.atPolice && !i.shareAtPolice) return { share: false, why: "Not sharing: you're at a police station" };
   if (i.policy === "never") return { share: false, why: "Not sharing your position (desk): you can still send messages" };
   const policy = i.batterySaver ? "navigating" : i.policy;

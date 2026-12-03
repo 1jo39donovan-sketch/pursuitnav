@@ -10,7 +10,7 @@ Officers install it on their own phones and use it off their own back. It is not
 
 Scope for v1 is **London**, with **Kent** and **Essex** as pilots outside it (their districts and unitary councils; no house numbers yet). The whole UK comes next, then Ireland and beyond, so don't hard-code London where a config value would do. The plan is in `docs/ROADMAP.md`.
 
-The clickable prototype (design reference only, not code to reuse) is at https://claude.ai/artifact/Lu3d7jjV51VvAv5eHs2Lz6. Keep its look: dark navy background (light screens when the phone is set to light, or chosen on Session), amber accent, bottom tab bar (Session / Search / Pursuit; the log opens from Session). Maps fill the screen with controls floating over them, as in Google Maps: few boxes, nothing that takes map space without earning it. One clear, calm font, Inter, throughout (chosen over the prototype's condensed font after field testing).
+The clickable prototype (design reference only, not code to reuse) is at https://claude.ai/artifact/Lu3d7jjV51VvAv5eHs2Lz6. Keep its look: dark navy background (light screens when the phone is set to light, or chosen in Account), amber accent, bottom tab bar (Session / Search / Pursuit; the log opens from Session). Maps fill the screen with controls floating over them, as in Google Maps: few boxes, nothing that takes map space without earning it. One clear, calm font, Inter, throughout (chosen over the prototype's condensed font after field testing).
 
 ## Stack
 
@@ -66,7 +66,7 @@ Origin is always the phone's **current GPS position**. Every search returns two 
 - `ignore_oneways: false`
 - vehicle dimensions from the chosen vehicle profile, not a bus
 
-**Vehicle profile.** Chosen on Session: car, SUV, van, carrier, ambulance or fire appliance. Both routes must never use a bridge too low, a road too narrow, or a bridge too weak for it. Valhalla's `ignore_restrictions` drops these limits along with turn restrictions, so the server checks every road on a route against its signed limits and re-routes; tests prove it.
+**Vehicle profile.** Chosen in Account (Profile): car, SUV, van, carrier, ambulance or fire appliance. Both routes must never use a bridge too low, a road too narrow, or a bridge too weak for it. Valhalla's `ignore_restrictions` drops these limits along with turn restrictions, so the server checks every road on a route against its signed limits and re-routes; tests prove it.
 
 **Main roads.** Blue-light drives are quicker on main roads (width, traffic pulling over, bus lanes) than on side streets with the same signed limit. The map build adds realistic travel speeds per road type (`maxspeed:practical`), which learned speeds will replace.
 

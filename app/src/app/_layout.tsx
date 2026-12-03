@@ -91,6 +91,8 @@ function AppStack() {
         {/* The search log, opened from Session. */}
         <Stack.Screen name="log" />
         <Stack.Screen name="area" />
+        {/* Settings set once, opened from Session. */}
+        <Stack.Screen name="account" />
         <Stack.Screen
           name="navigate"
           options={{

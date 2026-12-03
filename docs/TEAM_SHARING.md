@@ -2,7 +2,7 @@
 
 How a phone in a team session decides whether to share its position. Written 28 October 2026 for the PM's advanced UX brief. Code: `app/src/team/sharePolicy.ts` (the rules, tested) and `app/src/team/TeamProvider.tsx` (sending).
 
-## The crew's choice (Session → Team → Share my position)
+## The crew's choice (Account → Location sharing → Share my position)
 
 | Choice | Shares when | Default |
 |---|---|---|
@@ -13,7 +13,9 @@ How a phone in a team session decides whether to share its position. Written 28 
 
 **Battery saver** (a switch): shares only while navigating, whatever the choice, and once a minute when standing still.
 
-Whatever the choice, a box at the top of the Team section says plainly what's happening: "Sharing while BlueRoute is open", "Not sharing: you're at a police station", and so on. When a phone isn't sharing, Session's Team summary also says "you're hidden".
+**Sign off** (top of Session, added 3 December 2026): overrides everything above. Nothing is shared, the drive kept for follow-in is forgotten, and the phone drops off colleagues' maps straight away rather than at the next 15-second share. It's kept until the crew taps Sign on, so a phone left signed off stays off after a restart. The crew stays in the team and still gets messages.
+
+Whatever the choice, a box at the top of Location sharing (and a line in the Team section) says plainly what's happening: "Sharing while BlueRoute is open", "Not sharing: you're at a police station", and so on. When a phone isn't sharing, Session's Team summary also says "you're hidden".
 
 ## Locked phone or app in the background: fails closed
 
@@ -38,7 +40,7 @@ It's deferred until the store accounts exist and OPSVALE decides it's worth thos
 - **While hidden:**
   - the phone sends a share with **no position**, so it drops off colleagues' maps and team lists (older app versions too);
   - the drive there is deleted, so following it in can't lead to the station.
-- **Override:** "Share at police stations" on Session → Team, off by default.
+- **Override:** "Share at police stations" in Account → Location sharing, off by default.
 
 ## Battery
 

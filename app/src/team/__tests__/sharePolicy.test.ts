@@ -31,6 +31,14 @@ describe("at a police station", () => {
 });
 
 describe("when to share", () => {
+  it("never while signed off, whatever the other settings", () => {
+    expect(shareDecision({ ...base, signedOff: true })).toEqual({
+      share: false,
+      why: "Signed off: nothing is shared and you're off the team map",
+    });
+    expect(shareDecision({ ...base, signedOff: true, shareAtPolice: true, navigating: true }).share).toBe(false);
+    expect(shareDecision({ ...base, signedOff: false }).share).toBe(true);
+  });
   it("never at a police station, unless the crew says so", () => {
     expect(shareDecision({ ...base, atPolice: true }).share).toBe(false);
     expect(shareDecision({ ...base, atPolice: true, shareAtPolice: true }).share).toBe(true);

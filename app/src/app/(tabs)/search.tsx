@@ -940,8 +940,8 @@ export default function SearchScreen() {
           // Before anything else: results are sorted by the area being worked.
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Pick the boroughs you're working, on Session"
-            onPress={() => router.navigate("/")}
+            accessibilityLabel="Pick the boroughs you're working, in Account"
+            onPress={() => router.push("/account")}
             style={({ pressed }) => [styles.areaPrompt, pressed && { opacity: 0.85 }]}
           >
             <Text style={styles.areaPromptText}>Pick your area first, so matches where you’re working come first.</Text>

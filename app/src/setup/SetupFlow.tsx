@@ -93,7 +93,7 @@ export function SetupFlow() {
       break;
     case "region":
       title = "Where do you work?";
-      lead = "You can add more areas later on Session.";
+      lead = "You can add more areas later in Account.";
       body = AREA_REGIONS.map((r) =>
         big(r.name, () => {
           setRegion(r.id);
@@ -238,7 +238,7 @@ export function SetupFlow() {
       <Pressable accessibilityRole="button" onPress={tryDemo} hitSlop={8} style={styles.demo}>
         <Text style={styles.demoText}>Just looking? Try the demo drive</Text>
       </Pressable>
-      <Text style={styles.small}>Everything here can be changed later on Session.</Text>
+      <Text style={styles.small}>Everything here can be changed later, in Account or on Session.</Text>
     </View>
   );
 }
