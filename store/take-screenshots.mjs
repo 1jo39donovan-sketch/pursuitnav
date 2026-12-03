@@ -193,8 +193,14 @@ for (const device of DEVICES) {
     // The demo drive, so Pursuit shows a moving car at a legal speed.
     // The demo drive is in Account, opened from Session.
     await tab(page, "Session");
-    await page.getByRole("button", { name: /^Account/ }).last().click();
-    await page.waitForTimeout(1500);
+    // The live site may still be the version before Account (the PR check
+    // runs against it): there, the demo drive is on Session itself.
+    const account = page.getByRole("button", { name: /^Account/ }).last();
+    const inAccount = await account.isVisible().catch(() => false);
+    if (inAccount) {
+      await account.click();
+      await page.waitForTimeout(1500);
+    }
     // Testing starts open on the web: a tap would close it, so open it only if shut.
     const blurb = page.getByText(/^Simulates a drive/).last();
     if (!(await blurb.isVisible().catch(() => false))) {
@@ -206,8 +212,10 @@ for (const device of DEVICES) {
       .locator('[role="switch"]')
       .first()
       .click();
-    await page.getByRole("button", { name: "Back", exact: true }).last().click();
-    await page.waitForTimeout(1000);
+    if (inAccount) {
+      await page.getByRole("button", { name: "Back", exact: true }).last().click();
+      await page.waitForTimeout(1000);
+    }
     await tab(page, "Pursuit");
     await page.waitForTimeout(12_000);
     // Every readout filled, "Generally towards" too: it was a lone dash on the
