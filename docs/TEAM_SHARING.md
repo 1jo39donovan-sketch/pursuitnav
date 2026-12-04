@@ -105,3 +105,15 @@ Code:
 - `app/src/team/messages.ts` (rules, tested);
 - `app/src/team/TeamProvider.tsx`;
 - `app/src/components/SendToTeam.tsx` and `TeamMessageCard.tsx`.
+
+## Locate, EMER and area searches (3–4 December 2026)
+
+Code: `app/src/team/signals.ts` (the rules, tested), `app/src/team/TeamProvider.tsx` (sending and answering), `app/src/components/TeamSafety.tsx` (screens).
+
+They travel as sealed team messages with a `sig` field instead of `kind`, so an older app ignores them. Kept on the server for: Locate 2 min, its answer 15 min, EMER, stand-down and responding 1 h, search and join/leave/end 4 h.
+
+- **Locate**: Team → Locate on a callsign. Their phone answers once with its position (and the nearest address from `/v1/where`) whatever their sharing choice, and shows "X located you". It doesn't answer while signed off or with **Allow Locate** off (Account → Location sharing, on by default). At a police station, unless they share there, the answer is "At a police station" with no position. No answer within 45 s says "BlueRoute may not be open on their phone".
+- **EMER**: Session → EMER (tap for choices, hold 2 s to send on yourself), or Search → Send to team → EMER here. On me / on a callsign (their last shared position) / on a place, with an optional note, sent with a 2-second hold. Every team phone with BlueRoute open: full-screen flashing alert, spoken (voice on or off), vibrating on phones; Respond routes there and lists the crew as responding; Seen puts it away (remembered on the phone); anyone can stand it down after confirming. While live: a red pill top right opens it again, and the place flashes red and white on every map. Ends by itself after an hour.
+- **Area search**: Team → Start an area search here (your position), or Search → Send to team → Area search here; 300 m, 600 m or 1 km. The team gets an invitation. Joining shares your position while in the search, whatever your sharing choice (not at a police station or signed off). The roads driven inside the circle since it started are drawn green (under 10 min), amber (10–30) and brown (over 30), from each unit's shared track with times (`tt`). Only the starter can end it; others leave.
+
+Limits: all of it needs BlueRoute open on the phone (no background location or push notifications). A phone checks for new signals every 15 seconds, so an EMER can take up to about 15 seconds to arrive. A track holds the last 400 points (about 10 km), so a long search loses its oldest driving.

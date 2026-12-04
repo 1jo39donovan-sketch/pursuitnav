@@ -1,0 +1,797 @@
+// Locate, EMER and area searches on screen (the rules are in team/signals.ts):
+// - TeamSafetySection: in the Team section on Session.
+// - EmerButton: on Session. Tap for the choices; press and hold 2 s to raise one on yourself.
+// - EmerSheet: on me, on a callsign or on a place, sent with a 2-second hold.
+// - TeamAlerts: over every screen: the EMER alert, the red bar while one is
+//   live, "located you", Locate answers and area-search invitations.
+// None of this replaces the radio: the screens say so.
+import { router } from "expo-router";
+import { useEffect, useState } from "react";
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vibration, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { fetchWhere } from "../api/where";
+import { boroughAt } from "../area/area";
+import { formatDistance } from "../format";
+import { distanceM } from "../geo";
+import { useLocation } from "../location/LocationProvider";
+import { addressOf } from "../location/whereDetails";
+import type { MessagePlace } from "../team/messages";
+import { coverageText, emerHeadline, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
+import { useTeam } from "../team/TeamProvider";
+import { colors, fonts } from "../theme";
+import { useColors, useTextStyles } from "../textSize";
+import { Button } from "./Button";
+import { ago, useNow } from "./TeamSection";
+
+/** A place for a position: the address the server gives, else the borough and the coordinates. */
+export async function placeAt(lat: number, lng: number): Promise<MessagePlace> {
+  const answer = await Promise.race([
+    fetchWhere(lat, lng),
+    new Promise<null>((r) => setTimeout(() => r(null), 3000)),
+  ]);
+  const label = addressOf(answer) ?? [boroughAt(lat, lng), `${lat.toFixed(5)}, ${lng.toFixed(5)}`].filter(Boolean).join(" · ");
+  return { lat, lng, label };
+}
+
+/** Opens Search with a route to a place (both routes, blue light too when it's on). */
+export function routeTo(place: MessagePlace, from: string, note?: string) {
+  router.navigate({
+    pathname: "/search",
+    params: {
+      lat: String(place.lat),
+      lng: String(place.lng),
+      title: place.label || "EMER",
+      from,
+      ...(note ? { note } : {}),
+    },
+  });
+}
+
+const RADIO = "Use your radio first: EMER only reaches team phones with BlueRoute open.";
+
+// ---------- Hold to send ----------
+
+/** A red button that sends only after being held for 2 seconds, so it can't go off in a pocket. */
+export function HoldToSend({
+  label,
+  onSend,
+  disabled,
+}: {
+  label: string;
+  onSend: () => void;
+  disabled?: boolean;
+}) {
+  const styles = useTextStyles(baseStyles);
+  const progress = useState(() => new Animated.Value(0))[0];
+  const [holding, setHolding] = useState(false);
+  const start = () => {
+    if (disabled) return;
+    setHolding(true);
+    Animated.timing(progress, { toValue: 1, duration: 2000, useNativeDriver: false }).start();
+  };
+  const stop = () => {
+    setHolding(false);
+    progress.stopAnimation();
+    progress.setValue(0);
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: press and hold for 2 seconds`}
+      accessibilityState={{ disabled: !!disabled }}
+      onPressIn={start}
+      onPressOut={stop}
+      delayLongPress={2000}
+      onLongPress={() => {
+        stop();
+        if (!disabled) onSend();
+      }}
+      style={[styles.hold, disabled && styles.disabled]}
+    >
+      <Animated.View
+        style={[
+          styles.holdFill,
+          { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
+        ]}
+      />
+      <Text style={styles.holdText}>{holding ? "Keep holding…" : label}</Text>
+    </Pressable>
+  );
+}
+
+// ---------- EMER on Session ----------
+
+export function EmerButton() {
+  const styles = useTextStyles(baseStyles);
+  const team = useTeam();
+  const { fix } = useLocation();
+  const [open, setOpen] = useState(false);
+  const [quick, setQuick] = useState<string | null>(null);
+  const progress = useState(() => new Animated.Value(0))[0];
+  const quickSend = async () => {
+    if (!team.code) return setQuick("Join or start a team first: EMER goes to your team.");
+    if (!fix) return setQuick("No position yet: open EMER and pick a callsign or a place.");
+    try {
+      await team.raiseEmer({ place: await placeAt(fix.lat, fix.lng), onCs: undefined, fixAt: fix.timestamp });
+      setQuick("EMER sent on your position.");
+    } catch (e) {
+      setQuick((e as Error).message);
+    }
+  };
+  return (
+    <View style={styles.emerWrap}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="EMER: send an emergency location to the team. Tap for choices; press and hold 2 seconds to send on your own position."
+        onPress={() => setOpen(true)}
+        onPressIn={() => Animated.timing(progress, { toValue: 1, duration: 2000, useNativeDriver: false }).start()}
+        onPressOut={() => {
+          progress.stopAnimation();
+          progress.setValue(0);
+        }}
+        delayLongPress={2000}
+        onLongPress={() => void quickSend()}
+        style={styles.emerButton}
+      >
+        <Animated.View
+          style={[styles.holdFill, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}
+        />
+        <Text style={styles.emerTitle}>EMER</Text>
+        <Text style={styles.emerSub}>Tap for choices · hold 2 s to send on you</Text>
+      </Pressable>
+      {quick && (
+        <Text style={styles.meta} accessibilityRole="alert">
+          {quick}
+        </Text>
+      )}
+      {open && <EmerSheet onClose={() => setOpen(false)} />}
+    </View>
+  );
+}
+
+type On = "me" | "callsign" | "place";
+
+export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: () => void }) {
+  const styles = useTextStyles(baseStyles);
+  const palette = useColors();
+  const team = useTeam();
+  const { fix } = useLocation();
+  const now = useNow();
+  const [on, setOn] = useState<On>(place ? "place" : "me");
+  const [who, setWho] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [state, setState] = useState<{ status: "idle" | "sending" | "sent" | "error"; error?: string }>({
+    status: "idle",
+  });
+  const others = team.members.filter((m) => !m.me && m.callsign && m.callsign !== "No callsign");
+  const picked = others.find((m) => m.memberId === who);
+  const ready =
+    !!team.code &&
+    state.status !== "sending" &&
+    state.status !== "sent" &&
+    (on === "me" ? !!fix : on === "callsign" ? !!picked : !!place);
+  const send = async () => {
+    setState({ status: "sending" });
+    try {
+      if (on === "me" && fix) {
+        await team.raiseEmer({ place: await placeAt(fix.lat, fix.lng), fixAt: fix.timestamp, text });
+      } else if (on === "callsign" && picked) {
+        await team.raiseEmer({
+          place: await placeAt(picked.lat, picked.lng),
+          onCs: picked.callsign,
+          fixAt: picked.at,
+          text,
+        });
+      } else if (place) {
+        await team.raiseEmer({ place, text });
+      }
+      setState({ status: "sent" });
+      setTimeout(onClose, 1500);
+    } catch (e) {
+      setState({ status: "error", error: (e as Error).message });
+    }
+  };
+  const option = (id: On, title: string, meta: string, disabled = false) => (
+    <Pressable
+      key={id}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on === id, disabled }}
+      onPress={() => !disabled && setOn(id)}
+      style={[styles.option, on === id && styles.optionOn, disabled && styles.disabled]}
+    >
+      <Text style={styles.optionTitle}>{title}</Text>
+      <Text style={styles.meta}>{meta}</Text>
+    </Pressable>
+  );
+  return (
+    <Modal transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+          <Text style={styles.sheetTitle}>Send EMER to the team</Text>
+          <Text style={styles.meta}>
+            Officers need urgent assistance. Every team phone with BlueRoute open gets an alert and a route. {RADIO}
+          </Text>
+          {!team.code && <Text style={styles.warn}>You’re not in a team: start or join one in Session → Team.</Text>}
+          {option("me", "On me", fix ? "Your position now" : "No position yet", !fix)}
+          {option(
+            "callsign",
+            "On a callsign",
+            others.length ? "Their last shared position" : "Nobody in the team is sharing a position",
+            others.length === 0,
+          )}
+          {on === "callsign" && (
+            <View style={styles.chips}>
+              {others.map((m) => {
+                const sel = who === m.memberId;
+                return (
+                  <Pressable
+                    key={m.memberId}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: sel }}
+                    onPress={() => setWho(m.memberId)}
+                    style={[styles.chip, sel && styles.chipOn]}
+                  >
+                    <Text style={[styles.chipText, sel && styles.chipTextOn]}>
+                      {m.callsign} · {ago(now - m.at)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          {option(
+            "place",
+            "On a place",
+            place ? place.label : "Pick the place in Search or on the map, then Send to team → EMER",
+            !place,
+          )}
+          <TextInput
+            accessibilityLabel="Note (optional)"
+            value={text}
+            onChangeText={setText}
+            placeholder="Optional note, e.g. 2 suspects, officer injured"
+            placeholderTextColor={palette.muted}
+            maxLength={140}
+            style={styles.input}
+          />
+          {state.status === "sent" ? (
+            <Text style={styles.sent}>EMER sent to the team.</Text>
+          ) : (
+            <HoldToSend
+              label={state.status === "sending" ? "Sending…" : "Hold 2 seconds to send EMER"}
+              onSend={() => void send()}
+              disabled={!ready}
+            />
+          )}
+          {state.error && <Text style={styles.warn}>{state.error}</Text>}
+          <Button label="Cancel" onPress={onClose} />
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+// ---------- In the Team section ----------
+
+export function TeamSafetySection() {
+  const styles = useTextStyles(baseStyles);
+  const team = useTeam();
+  const { fix } = useLocation();
+  const now = useNow();
+  const [error, setError] = useState<string | null>(null);
+  const [radius, setRadius] = useState<number>(600);
+  const [name, setName] = useState("");
+  const [starting, setStarting] = useState(false);
+  const palette = useColors();
+  const run = (p: Promise<unknown>) => void p.then(() => setError(null)).catch((e: Error) => setError(e.message));
+  const people = team.contacts.filter((c) => !c.me && c.callsign && c.callsign !== "No callsign");
+  const lastLocate = (memberId: string) => team.locates.find((l) => l.request.to === memberId);
+  return (
+    <View style={styles.block}>
+      {team.emers.length > 0 && (
+        <View style={styles.block}>
+          <Text style={styles.label}>EMER live</Text>
+          {team.emers.map((e) => (
+            <EmerRow key={e.emer.id} e={e} now={now} onError={setError} />
+          ))}
+        </View>
+      )}
+
+      <Text style={styles.label}>Locate</Text>
+      <Text style={styles.meta}>
+        Asks a colleague’s phone for its position now, whatever their sharing setting. They’re told, and it only works
+        while BlueRoute is open on their phone.
+      </Text>
+      {people.length === 0 ? (
+        <Text style={styles.meta}>Nobody else in the team yet.</Text>
+      ) : (
+        people.map((c) => {
+          const l = lastLocate(c.memberId);
+          const answer = l?.answer;
+          return (
+            <View key={c.memberId} style={styles.row}>
+              <View style={styles.rowText}>
+                <Text style={styles.callsign}>{c.callsign}</Text>
+                {l && (
+                  <Text style={answer ? styles.meta : l.noAnswer ? styles.warn : styles.meta}>
+                    {answer
+                      ? answer.station
+                        ? `At a police station · ${ago(now - (answer.fixAt ?? answer.at))}`
+                        : `${answer.place?.label || "Position"} · ${
+                            fix && answer.place ? `${formatDistance(distanceM(fix, answer.place))} · ` : ""
+                          }${ago(now - (answer.fixAt ?? answer.at))}`
+                      : l.noAnswer
+                        ? "No answer: BlueRoute may not be open on their phone. Try the radio."
+                        : "Asking…"}
+                  </Text>
+                )}
+              </View>
+              {answer?.place ? (
+                <Button
+                  label="Show"
+                  onPress={() => routeTo(answer.place!, `located-${answer.id}`, `${c.callsign} located`)}
+                />
+              ) : null}
+              <Button label="Locate" variant="primary" onPress={() => run(team.locate(c))} />
+            </View>
+          );
+        })
+      )}
+
+      <Text style={styles.label}>Area search</Text>
+      {team.searches.map((s) => (
+        <View key={s.search.id} style={styles.card}>
+          <Text style={styles.callsign}>{s.search.text || "Area search"}</Text>
+          <Text style={styles.meta}>
+            {s.search.place?.label} · {s.search.r ?? 600} m · started by {s.search.cs} {ago(now - s.search.at)}
+          </Text>
+          <Text style={styles.meta}>
+            {s.units.length} unit{s.units.length === 1 ? "" : "s"} searching · {coverageText(s.coverage)}
+          </Text>
+          <View style={styles.legend}>
+            {(["fresh", "recent", "old"] as const).map((f) => (
+              <Text key={f} style={styles.small}>
+                <Text style={{ color: f === "fresh" ? "#3ccf8e" : f === "recent" ? "#ffb627" : "#b9822a" }}>━ </Text>
+                {FRESHNESS_TEXT[f]}
+              </Text>
+            ))}
+          </View>
+          <View style={styles.buttons}>
+            <Button label="Show on map" onPress={() => routeTo(s.search.place!, `search-${s.search.id}`)} />
+            {s.imIn ? (
+              s.search.mine ? (
+                <Button label="End search" variant="danger" onPress={() => run(team.endSearch(s.search.id))} />
+              ) : (
+                <Button label="Leave" onPress={() => run(team.leaveSearch(s.search.id))} />
+              )
+            ) : (
+              <Button label="Join search" variant="primary" onPress={() => run(team.joinSearch(s.search.id))} />
+            )}
+          </View>
+        </View>
+      ))}
+      {starting ? (
+        <View style={styles.card}>
+          <Text style={styles.meta}>Centred on your position. Units who join share their position while searching.</Text>
+          <TextInput
+            accessibilityLabel="What's being searched for"
+            value={name}
+            onChangeText={setName}
+            placeholder="e.g. Shoplifter, grey hoodie"
+            placeholderTextColor={palette.muted}
+            maxLength={140}
+            style={styles.input}
+          />
+          <View style={styles.chips}>
+            {SEARCH_RADII.map((r) => (
+              <Pressable
+                key={r}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: radius === r }}
+                onPress={() => setRadius(r)}
+                style={[styles.chip, radius === r && styles.chipOn]}
+              >
+                <Text style={[styles.chipText, radius === r && styles.chipTextOn]}>
+                  {r < 1000 ? `${r} m` : `${r / 1000} km`}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.buttons}>
+            <Button
+              label="Start and invite the team"
+              variant="primary"
+              onPress={() =>
+                fix
+                  ? run(
+                      placeAt(fix.lat, fix.lng)
+                        .then((place) => team.startSearch({ place, r: radius, text: name }))
+                        .then(() => {
+                          setStarting(false);
+                          setName("");
+                        }),
+                    )
+                  : setError("No position yet. Or start one on a place: Search → Send to team → Area search.")
+              }
+            />
+            <Button label="Cancel" onPress={() => setStarting(false)} />
+          </View>
+        </View>
+      ) : (
+        <Button label="Start an area search here" onPress={() => setStarting(true)} />
+      )}
+      {error && <Text style={styles.warn}>{error}</Text>}
+    </View>
+  );
+}
+
+function EmerRow({ e, now, onError }: { e: EmerState; now: number; onError: (m: string) => void }) {
+  const styles = useTextStyles(baseStyles);
+  const team = useTeam();
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <View style={[styles.card, styles.emerCard]}>
+      <Text style={styles.emerCardTitle}>EMER {e.who}</Text>
+      <Text style={styles.metaLight}>
+        {e.emer.place?.label} · raised by {e.emer.cs} {ago(now - e.emer.at)}
+        {e.emer.text ? ` · “${e.emer.text}”` : ""}
+      </Text>
+      <Text style={styles.metaLight}>
+        {e.responders.length ? `Responding: ${e.responders.join(", ")}` : "Nobody responding yet"}
+      </Text>
+      <View style={styles.buttons}>
+        <Button
+          label={e.imResponding ? "Route there" : "Respond"}
+          variant="primary"
+          onPress={() => {
+            if (!e.imResponding) void team.respond(e.emer.id).catch((x: Error) => onError(x.message));
+            routeTo(e.emer.place!, `emer-${e.emer.id}`, `EMER ${e.who}`);
+          }}
+        />
+        {confirm ? (
+          <>
+            <Button
+              label="Yes, stand down"
+              variant="danger"
+              onPress={() => void team.standDown(e.emer.id).catch((x: Error) => onError(x.message))}
+            />
+            <Button label="No" onPress={() => setConfirm(false)} />
+          </>
+        ) : (
+          <Button label="Stand down" onPress={() => setConfirm(true)} />
+        )}
+      </View>
+    </View>
+  );
+}
+
+// ---------- Over every screen ----------
+
+export function TeamAlerts() {
+  const styles = useTextStyles(baseStyles);
+  const insets = useSafeAreaInsets();
+  const team = useTeam();
+  const { fix } = useLocation();
+  const now = useNow();
+  const [confirmStand, setConfirmStand] = useState(false);
+  const [seenLocated, setSeenLocated] = useState<ReadonlySet<string>>(new Set());
+  // Tapping the red bar opens the alert again (yours too).
+  const [reopened, setReopened] = useState<string | null>(null);
+  const alert =
+    team.emers.find((e) => e.emer.id === reopened) ??
+    team.emers.find((e) => !e.emer.mine && !team.acknowledged.has(e.emer.id));
+  const close = (id: string) => {
+    team.acknowledge(id);
+    setReopened(null);
+  };
+  const live = team.emers[0];
+
+  // The phone buzzes until the alert is answered.
+  useEffect(() => {
+    if (!alert || alert.emer.id === reopened || Platform.OS === "web") return;
+    Vibration.vibrate([0, 600, 400, 600, 400], true);
+    return () => Vibration.cancel();
+  }, [alert, reopened]);
+
+  // "Located you" goes by itself after a while.
+  const notice = team.notices[0];
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => team.dismissNotice(notice.id), 10_000);
+    return () => clearTimeout(t);
+  }, [notice, team]);
+
+  const answer = team.located.find((l) => !seenLocated.has(l.id) && now - l.at < 5 * 60_000);
+  const invite = team.searches.find((s) => !s.imIn && !s.search.mine && !team.declined.has(s.search.id));
+
+  return (
+    <>
+      {alert && (
+        <Modal transparent={false} animationType="fade" onRequestClose={() => close(alert.emer.id)}>
+          <FlashingBackground>
+            <ScrollView contentContainerStyle={[styles.alertBody, { paddingTop: insets.top + 24 }]}>
+              <Text style={styles.alertTitle} accessibilityRole="header">
+                EMER
+              </Text>
+              <Text style={styles.alertHeadline}>{emerHeadline(alert)}</Text>
+              <Text style={styles.alertText}>{alert.emer.place?.label}</Text>
+              <Text style={styles.alertMeta}>
+                {[
+                  fix && alert.emer.place ? formatDistance(distanceM(fix, alert.emer.place)) : null,
+                  `raised by ${alert.emer.cs} ${ago(now - alert.emer.at)}`,
+                  alert.emer.onCs && alert.emer.fixAt ? `their position from ${ago(now - alert.emer.fixAt)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+              {alert.emer.text ? <Text style={styles.alertText}>“{alert.emer.text}”</Text> : null}
+              {alert.responders.length > 0 && (
+                <Text style={styles.alertMeta}>Responding: {alert.responders.join(", ")}</Text>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  close(alert.emer.id);
+                  void team.respond(alert.emer.id).catch(() => {});
+                  routeTo(alert.emer.place!, `emer-${alert.emer.id}`, `EMER ${alert.who}`);
+                }}
+                style={styles.alertPrimary}
+              >
+                <Text style={styles.alertPrimaryText}>Respond: route there</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => close(alert.emer.id)}
+                style={styles.alertSecondary}
+              >
+                <Text style={styles.alertSecondaryText}>Seen: not responding</Text>
+              </Pressable>
+              {confirmStand ? (
+                <View style={styles.buttons}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      close(alert.emer.id);
+                      setConfirmStand(false);
+                      void team.standDown(alert.emer.id).catch(() => {});
+                    }}
+                    style={[styles.alertSecondary, styles.flex]}
+                  >
+                    <Text style={styles.alertSecondaryText}>Yes, stand down for everyone</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setConfirmStand(false)}
+                    style={[styles.alertSecondary, styles.flex]}
+                  >
+                    <Text style={styles.alertSecondaryText}>No</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable accessibilityRole="button" onPress={() => setConfirmStand(true)} style={styles.alertSecondary}>
+                  <Text style={styles.alertSecondaryText}>Stand down EMER…</Text>
+                </Pressable>
+              )}
+              <Text style={styles.alertMeta}>{RADIO}</Text>
+            </ScrollView>
+          </FlashingBackground>
+        </Modal>
+      )}
+
+      {/* While an EMER is live: a small red pill, below Search's box, that opens it again. */}
+      {live && !alert && (
+        <View pointerEvents="box-none" style={[styles.pillWrap, { top: insets.top + 68 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`EMER live: ${emerHeadline(live)}. Open`}
+            onPress={() => setReopened(live.emer.id)}
+            style={styles.emerBar}
+          >
+            <Text style={styles.emerBarText} numberOfLines={1}>
+              ● EMER {live.who}
+              {team.emers.length > 1 ? ` +${team.emers.length - 1}` : ""} ›
+            </Text>
+          </Pressable>
+        </View>
+      )}
+      <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + 4 }]}>
+        {notice && (
+          <Pressable accessibilityRole="alert" onPress={() => team.dismissNotice(notice.id)} style={styles.toast}>
+            <Text style={styles.toastText}>{notice.text}</Text>
+            <Text style={styles.small}>Turn Locate off in Account › Location sharing.</Text>
+          </Pressable>
+        )}
+        {answer && (
+          <View accessibilityRole="alert" style={styles.toast}>
+            <Text style={styles.toastText}>
+              {answer.cs} located:{" "}
+              {answer.station
+                ? "at a police station"
+                : `${answer.place?.label || "position"}${fix && answer.place ? `, ${formatDistance(distanceM(fix, answer.place))}` : ""}`}
+            </Text>
+            <View style={styles.buttons}>
+              {answer.place && (
+                <Button
+                  label="Show"
+                  variant="primary"
+                  onPress={() => {
+                    setSeenLocated((s) => new Set(s).add(answer.id));
+                    routeTo(answer.place!, `located-${answer.id}`, `${answer.cs} located`);
+                  }}
+                />
+              )}
+              <Button label="OK" onPress={() => setSeenLocated((s) => new Set(s).add(answer.id))} />
+            </View>
+          </View>
+        )}
+        {invite && !alert && (
+          <View accessibilityRole="alert" style={styles.toast}>
+            <Text style={styles.toastText}>
+              {invite.search.cs} started an area search{invite.search.text ? `: “${invite.search.text}”` : ""}
+            </Text>
+            <Text style={styles.small}>
+              {invite.search.place?.label}
+              {fix && invite.search.place ? ` · ${formatDistance(distanceM(fix, invite.search.place))} from you` : ""}
+            </Text>
+            <View style={styles.buttons}>
+              <Button
+                label="Join search"
+                variant="primary"
+                onPress={() => {
+                  void team.joinSearch(invite.search.id).catch(() => {});
+                  routeTo(invite.search.place!, `search-${invite.search.id}`);
+                }}
+              />
+              <Button label="Not now" onPress={() => team.decline(invite.search.id)} />
+            </View>
+          </View>
+        )}
+      </View>
+    </>
+  );
+}
+
+/** Red, flashing darker and lighter, behind the EMER alert. */
+function FlashingBackground({ children }: { children: React.ReactNode }) {
+  const v = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: 500, useNativeDriver: false }),
+        Animated.timing(v, { toValue: 0, duration: 500, useNativeDriver: false }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  const bg = v.interpolate({ inputRange: [0, 1], outputRange: ["#3a0808", "#8a1010"] });
+  return <Animated.View style={{ flex: 1, backgroundColor: bg }}>{children}</Animated.View>;
+}
+
+const baseStyles = StyleSheet.create({
+  block: { gap: 10 },
+  label: {
+    color: colors.muted,
+    fontFamily: fonts.displaySemiBold,
+    fontSize: 13,
+    letterSpacing: 1.5,
+    textTransform: "uppercase",
+  },
+  meta: { color: colors.muted, fontFamily: fonts.body, fontSize: 13 },
+  metaLight: { color: "#ffd6d3", fontFamily: fonts.body, fontSize: 13 },
+  small: { color: colors.muted, fontFamily: fonts.body, fontSize: 12 },
+  warn: { color: colors.amber, fontFamily: fonts.bodyMedium, fontSize: 13 },
+  sent: { color: colors.ok, fontFamily: fonts.bodySemiBold, fontSize: 16 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 },
+  rowText: { flex: 1, minWidth: 0 },
+  callsign: { color: colors.fg, fontFamily: fonts.bodySemiBold, fontSize: 16 },
+  card: { borderColor: colors.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  emerCard: { backgroundColor: "#3a0d0d", borderColor: colors.warn, borderWidth: 2 },
+  emerCardTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 18, letterSpacing: 1 },
+  legend: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  buttons: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  flex: { flex: 1 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10 },
+  chipOn: { backgroundColor: colors.blue, borderColor: colors.blue },
+  chipText: { color: colors.fg, fontFamily: fonts.body, fontSize: 14 },
+  chipTextOn: { color: "#ffffff", fontFamily: fonts.bodyMedium },
+  input: {
+    borderColor: colors.line,
+    borderWidth: 1,
+    borderRadius: 8,
+    color: colors.fg,
+    fontFamily: fonts.body,
+    fontSize: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  disabled: { opacity: 0.45 },
+  hold: {
+    minHeight: 56,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.warn,
+    backgroundColor: "#3a0d0d",
+    justifyContent: "center",
+    alignItems: "center",
+    overflow: "hidden",
+  },
+  holdFill: { position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: "rgba(255,90,79,0.55)" },
+  holdText: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 17, letterSpacing: 0.5 },
+  emerWrap: { gap: 6 },
+  emerButton: {
+    minHeight: 72,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.warn,
+    backgroundColor: "#3a0d0d",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    paddingVertical: 10,
+  },
+  emerTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 24, letterSpacing: 4 },
+  emerSub: { color: "#ffb3ae", fontFamily: fonts.body, fontSize: 13 },
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
+  sheet: {
+    maxHeight: "92%",
+    backgroundColor: colors.panel,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderColor: colors.line,
+    borderWidth: 1,
+  },
+  sheetBody: { padding: 16, gap: 12, paddingBottom: 32 },
+  sheetTitle: { color: colors.warn, fontFamily: fonts.displayBold, fontSize: 22 },
+  option: { borderColor: colors.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 2 },
+  optionOn: { borderColor: colors.warn, borderWidth: 2, backgroundColor: "#2a0f0f" },
+  optionTitle: { color: colors.fg, fontFamily: fonts.bodySemiBold, fontSize: 16 },
+  alertBody: { padding: 20, gap: 14, paddingBottom: 40 },
+  alertTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 44, letterSpacing: 8 },
+  alertHeadline: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 24 },
+  alertText: { color: "#ffffff", fontFamily: fonts.bodyMedium, fontSize: 18 },
+  alertMeta: { color: "#ffd6d3", fontFamily: fonts.body, fontSize: 14 },
+  alertPrimary: {
+    minHeight: 60,
+    borderRadius: 12,
+    backgroundColor: "#ffffff",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 8,
+  },
+  alertPrimaryText: { color: "#8a1010", fontFamily: fonts.displayBold, fontSize: 19 },
+  alertSecondary: {
+    minHeight: 52,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: "#ffffff",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  alertSecondaryText: { color: "#ffffff", fontFamily: fonts.displaySemiBold, fontSize: 16 },
+  overlay: { position: "absolute", left: 12, right: 12, gap: 8 },
+  pillWrap: { position: "absolute", right: 12, left: 12, alignItems: "flex-end" },
+  emerBar: {
+    minHeight: 44,
+    maxWidth: 240,
+    borderRadius: 999,
+    backgroundColor: "#c62828",
+    borderColor: "#ffffff",
+    borderWidth: 1,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  emerBarText: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 15 },
+  toast: {
+    backgroundColor: colors.panel,
+    borderColor: colors.blue,
+    borderWidth: 2,
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+  },
+  toastText: { color: colors.fg, fontFamily: fonts.bodySemiBold, fontSize: 15 },
+});

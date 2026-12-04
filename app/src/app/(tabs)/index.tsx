@@ -6,6 +6,7 @@ import { Pressable, ScrollView, Switch, Text, TextInput, View } from "react-nati
 import { Section, settingsStyles as baseStyles } from "../../components/SettingsSection";
 import { FavouritesSection } from "../../components/FavouritesSection";
 import { TeamSection } from "../../components/TeamSection";
+import { EmerButton } from "../../components/TeamSafety";
 import { useFavourites } from "../../search/favourites";
 import { store } from "../../storage/store";
 import { useTeam } from "../../team/TeamProvider";
@@ -117,6 +118,9 @@ export default function SessionScreen() {
           </Text>
         </Pressable>
       </View>
+
+      {/* Emergency location to the team: tap for choices, hold 2 s to send on yourself. */}
+      <EmerButton />
 
       {/* Profile, sharing, map and voice, offline map, testing and privacy. */}
       <Pressable

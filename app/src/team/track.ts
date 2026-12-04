@@ -52,3 +52,27 @@ export function decodeTrack(encoded: unknown): { lat: number; lng: number }[] {
   }
   return out;
 }
+
+/**
+ * When each point was driven, for area searches (newer apps): whole seconds
+ * before the share's time `t`, one per point. Older apps ignore it.
+ */
+export function encodeTimes(track: TrackPoint[], t: number): number[] {
+  return track.map((p) => Math.max(0, Math.round((t - p.at) / 1000)));
+}
+
+/** The points with their times, or null when the times are missing or don't match (an older app). */
+export function withTimes(
+  points: { lat: number; lng: number }[],
+  raw: unknown,
+  t: number,
+): { lat: number; lng: number; at: number }[] | null {
+  if (!Array.isArray(raw) || raw.length !== points.length) return null;
+  const out: { lat: number; lng: number; at: number }[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const s = Number(raw[i]);
+    if (!Number.isFinite(s) || s < 0) return null;
+    out.push({ ...points[i]!, at: t - s * 1000 });
+  }
+  return out;
+}

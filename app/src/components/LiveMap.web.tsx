@@ -10,6 +10,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { DEMO_MODE, MAP_STYLES, region } from "../config";
 import { useImageryOffered } from "./imagery";
+import { hasEmer, useFlash } from "./useFlash";
 import { useTransportLines } from "./transportLines";
 import { SERVICES_BADGE_LAYER } from "./mapServices";
 import { useSearch } from "../search/SearchProvider";
@@ -27,6 +28,15 @@ import {
   LABEL_LAYOUT,
   labelPaint,
   TEAM_CIRCLE_PAINT,
+  TEAM_DOT_FILTER,
+  TEAM_LABEL_FILTER,
+  EMER_FILTER,
+  emerPaint,
+  SEARCH_EDGE_FILTER,
+  SEARCH_EDGE_PAINT,
+  SEARCH_COVERED_FILTER,
+  SEARCH_COVERED_LAYOUT,
+  SEARCH_COVERED_PAINT,
   TEAM_LABEL_LAYOUT,
   teamLabelPaint,
   HOUSE_NUMBER_LAYER,
@@ -272,12 +282,23 @@ export function LiveMap({
         });
       }
       m.addSource("team", { type: "geojson", data: EMPTY });
-      m.addLayer({ id: "team-dot", type: "circle", source: "team", paint: TEAM_CIRCLE_PAINT });
+      m.addLayer({ id: "team-search-edge", type: "line", source: "team", filter: SEARCH_EDGE_FILTER, paint: SEARCH_EDGE_PAINT });
+      m.addLayer({
+        id: "team-search-covered",
+        type: "line",
+        source: "team",
+        filter: SEARCH_COVERED_FILTER,
+        layout: SEARCH_COVERED_LAYOUT,
+        paint: SEARCH_COVERED_PAINT,
+      });
+      m.addLayer({ id: "team-dot", type: "circle", source: "team", filter: TEAM_DOT_FILTER, paint: TEAM_CIRCLE_PAINT });
+      m.addLayer({ id: "team-emer", type: "circle", source: "team", filter: EMER_FILTER, paint: emerPaint(true) });
       if (!DEMO_MODE) {
         m.addLayer({
           id: "team-label",
           type: "symbol",
           source: "team",
+          filter: TEAM_LABEL_FILTER,
           layout: TEAM_LABEL_LAYOUT,
           paint: teamLabelPaint(theme.current),
         });
@@ -474,6 +495,14 @@ export function LiveMap({
     set("labels", labels ?? EMPTY_COLLECTION);
     set("team", team ?? EMPTY_COLLECTION);
   }, [routes, destination, destinationNumber, markers, restrictions, labels, team, loaded, styleVersion]);
+
+  // An EMER flashes red and white.
+  const flash = useFlash(hasEmer(team));
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !loaded || !m.getLayer("team-emer")) return;
+    for (const [k, v] of Object.entries(emerPaint(flash) ?? {})) m.setPaintProperty("team-emer", k as never, v as never);
+  }, [flash, loaded, styleVersion]);
 
   // Door numbers on and off in place: remaking the map would lose the camera.
   useEffect(() => {

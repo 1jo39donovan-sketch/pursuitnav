@@ -20,6 +20,7 @@ import { lookToDraw, useMapStyle } from "./mapLooks";
 import { useOfflineMap } from "../offline/OfflineMapProvider";
 import { useLocation } from "../location/LocationProvider";
 import { useSession } from "../session/SessionProvider";
+import { hasEmer, useFlash } from "./useFlash";
 import { colors, fonts } from "../theme";
 import {
   ARROW_LAYOUT,
@@ -28,6 +29,15 @@ import {
   LABEL_LAYOUT,
   labelPaint,
   TEAM_CIRCLE_PAINT,
+  TEAM_DOT_FILTER,
+  TEAM_LABEL_FILTER,
+  EMER_FILTER,
+  emerPaint,
+  SEARCH_EDGE_FILTER,
+  SEARCH_EDGE_PAINT,
+  SEARCH_COVERED_FILTER,
+  SEARCH_COVERED_LAYOUT,
+  SEARCH_COVERED_PAINT,
   TEAM_LABEL_LAYOUT,
   teamLabelPaint,
   HOUSE_NUMBER_LAYER,
@@ -106,6 +116,8 @@ export function LiveMap({
   const styles = useThemed(baseStyles);
   const { fix, facing } = useLocation();
   const { mapTheme, mapLook, transport, services: servicesOn } = useSession();
+  // An EMER flashes red and white.
+  const flash = useFlash(hasEmer(team));
   const { services } = useSearch();
   // The map kept on the phone, once downloaded: draws with no signal.
   const offlineStyles = useOfflineMap().styles;
@@ -335,8 +347,23 @@ export function LiveMap({
             onTeamPress(id);
           }}
         >
-          <Layer type="circle" id="team-dot" paint={TEAM_CIRCLE_PAINT} />
-          <Layer type="symbol" id="team-label" layout={TEAM_LABEL_LAYOUT} paint={teamLabelPaint(mapTheme)} />
+          <Layer type="line" id="team-search-edge" filter={SEARCH_EDGE_FILTER} paint={SEARCH_EDGE_PAINT} />
+          <Layer
+            type="line"
+            id="team-search-covered"
+            filter={SEARCH_COVERED_FILTER}
+            layout={SEARCH_COVERED_LAYOUT}
+            paint={SEARCH_COVERED_PAINT}
+          />
+          <Layer type="circle" id="team-dot" filter={TEAM_DOT_FILTER} paint={TEAM_CIRCLE_PAINT} />
+          <Layer type="circle" id="team-emer" filter={EMER_FILTER} paint={emerPaint(flash)} />
+          <Layer
+            type="symbol"
+            id="team-label"
+            filter={TEAM_LABEL_FILTER}
+            layout={TEAM_LABEL_LAYOUT}
+            paint={teamLabelPaint(mapTheme)}
+          />
         </GeoJSONSource>
         <GeoJSONSource id="restrictions" data={pointsGeoJSON(restrictions)}>
           <Layer type="circle" id="restriction-dot" paint={RESTRICTION_CIRCLE_PAINT} />
