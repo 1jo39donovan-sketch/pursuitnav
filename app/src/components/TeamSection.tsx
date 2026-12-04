@@ -22,7 +22,7 @@ const STATUS: Record<string, string> = {
   live: "Live: sharing every 15 seconds",
   offline: "No signal: will share again when it's back",
   notfound: "Team not found. Check the code with whoever started it: it shows here once they share.",
-  ended: "This team has ended. Leave it and start a new one.",
+  ended: "Couldn't rejoin your team: tap to retry.",
 };
 
 /** The message sent with the code. Pasting all of it into Join works too. */
@@ -155,6 +155,7 @@ export function TeamSection() {
           ? ` · ends ${new Date(team.expiresAt).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
           : ""}
       </Text>
+      {team.status === "ended" && <Button label="Retry" variant="primary" onPress={team.retry} />}
       <View style={styles.row}>
         <Button label="Share code" variant="primary" onPress={() => void share()} />
         {Platform.OS === "web" && (

@@ -85,6 +85,30 @@ describe("team API", () => {
     expect(res.statusCode).toBe(200);
   });
 
+  it("posting the same message request twice over HTTP stores it once (H1)", async () => {
+    const t = randomId();
+    const m = randomId();
+    await app.inject({ method: "PUT", url: `/v1/teams/${t}/members/${m}`, payload: { token: T, blob: "x", create: true } });
+    const post = () =>
+      app.inject({
+        method: "POST",
+        url: `/v1/teams/${t}/messages`,
+        payload: { memberId: m, token: T, blob: "sealed-emer", keepMs: 3600_000, requestId: "rid-test-000001" },
+      });
+    const [one, two] = [await post(), await post()];
+    expect(one.statusCode).toBe(200);
+    expect(two.json().id).toBe(one.json().id);
+    const res = await app.inject({ method: "GET", url: `/v1/teams/${t}` });
+    expect(res.json().messages).toHaveLength(1);
+    // A malformed request ID is refused rather than silently ignored.
+    const bad = await app.inject({
+      method: "POST",
+      url: `/v1/teams/${t}/messages`,
+      payload: { memberId: m, token: T, blob: "x", requestId: "no!" },
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it("refuses IDs that aren't the app's random ones", async () => {
     const res = await app.inject({ method: "GET", url: "/v1/teams/1234" });
     expect(res.statusCode).toBe(400);
@@ -157,5 +181,62 @@ describe("team messages", () => {
       payload: { memberId: me, token: T, blob: "x", keepMs: 24 * 3600_000 },
     });
     expect(tooLong.statusCode).toBe(400);
+  });
+});
+
+describe("retried messages (stress test, 4 Dec)", () => {
+  it("stores one message for the same request sent twice, and two for two requests", () => {
+    const store = new TeamStore();
+    const team = randomId();
+    const me = randomId();
+    store.put(team, me, T, "me", true);
+    const first = store.postMessage(team, me, T, "EMER", 3600_000, "rid-emer-0001");
+    const retry = store.postMessage(team, me, T, "EMER", 3600_000, "rid-emer-0001");
+    expect(retry.id).toBe(first.id);
+    expect(store.get(team).messages).toHaveLength(1);
+    // A new hold is a new request.
+    store.postMessage(team, me, T, "EMER", 3600_000, "rid-emer-0002");
+    expect(store.get(team).messages).toHaveLength(2);
+    // The request ID is never sent out.
+    expect(Object.keys(store.get(team).messages[0]!)).not.toContain("requestId");
+  });
+
+  it("keeps each member's request IDs apart", () => {
+    const store = new TeamStore();
+    const team = randomId();
+    const [a, b] = [randomId(), randomId()];
+    store.put(team, a, T, "a", true);
+    store.put(team, b, T, "b");
+    store.postMessage(team, a, T, "x", 3600_000, "rid-same-0001");
+    store.postMessage(team, b, T, "y", 3600_000, "rid-same-0001");
+    expect(store.get(team).messages).toHaveLength(2);
+  });
+});
+
+describe("a team the server forgot (restart) is remade as it was (H3)", () => {
+  it("keeps the original end time when a phone remakes it", () => {
+    let now = 0;
+    const store = new TeamStore(() => now);
+    const team = randomId();
+    const endsAt = 12 * 3600_000;
+    now = 30 * 60_000;
+    // The server restarted: a fresh store. A member remakes it with the end time it knew.
+    const r = store.put(team, randomId(), T, "a", true, endsAt);
+    expect(r.expiresAt).toBe(endsAt);
+    // Never later than 12 hours from now, and a past end time is ignored.
+    const other = randomId();
+    expect(store.put(other, randomId(), T, "b", true, now + 99 * 3600_000).expiresAt).toBe(now + 12 * 3600_000);
+    expect(store.put(randomId(), randomId(), T, "c", true, now - 1).expiresAt).toBe(now + 12 * 3600_000);
+  });
+
+  it("drops a member that stopped sharing after 10 minutes, not a day (H4)", () => {
+    let now = 0;
+    const store = new TeamStore(() => now);
+    const team = randomId();
+    const old = randomId();
+    store.put(team, old, T, "old", true);
+    now = 11 * 60_000;
+    store.put(team, randomId(), T, "new");
+    expect(store.get(team).members.map((m) => m.blob)).toEqual(["new"]);
   });
 });

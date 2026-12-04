@@ -2,10 +2,15 @@
 // its ErrorBoundary). Plain colours and no app state, so it still draws when
 // the thing that failed was the app's own settings or providers.
 import type { ErrorBoundaryProps } from "expo-router";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 
 export function ScreenError({ error, retry, children }: ErrorBoundaryProps & { children?: ReactNode }) {
+  // The error's own text isn't shown (stress test, 4 Dec: "TypeError: Cannot
+  // read properties of null…" meant nothing to a crew); it goes to the log.
+  useEffect(() => {
+    console.warn(`Screen error: ${error.name}: ${error.message.slice(0, 200)}`);
+  }, [error]);
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>Something went wrong</Text>
@@ -20,10 +25,6 @@ export function ScreenError({ error, retry, children }: ErrorBoundaryProps & { c
         <Text style={styles.buttonText}>Try again</Text>
       </Pressable>
       {children}
-      {/* Short, for a report: never an address (errors don't carry them). */}
-      <Text style={styles.detail} selectable>
-        {error.name}: {error.message.slice(0, 200)}
-      </Text>
     </ScrollView>
   );
 }
@@ -41,5 +42,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   buttonText: { color: "#1a1200", fontSize: 20, fontWeight: "700" },
-  detail: { color: "#7d8799", fontSize: 12, marginTop: 24 },
 });

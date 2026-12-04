@@ -72,6 +72,8 @@ export interface SignalBody {
   fixAt?: number;
   /** Located: at a police station, so the exact spot isn't given. */
   station?: boolean;
+  /** The sender's request ID for this action (one EMER hold, one tap), so the sender can see it arrived after a timeout. */
+  rid?: string;
 }
 
 export interface Signal extends SignalBody {
@@ -109,6 +111,7 @@ export function toSignal(m: SealedMessage, raw: unknown, me: string, now: number
     ...(finite(b.r) ? { r: Math.min(2000, Math.max(100, Math.round(b.r))) } : {}),
     ...(finite(b.fixAt) ? { fixAt: b.fixAt } : {}),
     ...(b.station === true ? { station: true } : {}),
+    ...(typeof b.rid === "string" ? { rid: b.rid.slice(0, 64) } : {}),
     id: m.id,
     from: m.from,
     at: m.at,

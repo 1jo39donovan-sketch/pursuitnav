@@ -38,6 +38,8 @@ export interface MessageBody {
   toCs?: string;
   text: string;
   place?: MessagePlace;
+  /** The sender's request ID for this send, so the sender can see it arrived after a timeout. */
+  rid?: string;
 }
 
 export interface TeamMessage extends MessageBody {
@@ -81,6 +83,7 @@ export function toMessage(m: SealedMessage, raw: unknown, me: string, now: numbe
     toCs: typeof b.toCs === "string" ? b.toCs.slice(0, 20) : undefined,
     text: String(b.text ?? "").slice(0, MAX_TEXT),
     place,
+    ...(typeof b.rid === "string" ? { rid: b.rid.slice(0, 64) } : {}),
     id: m.id,
     from: m.from,
     at: m.at,

@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { DEMO_MODE, MAP_STYLES, region } from "../config";
 import { useImageryOffered } from "./imagery";
 import { hasEmer, useFlash } from "./useFlash";
+import { hasLayer, sourceOf } from "./mapSafe";
 import { useMapData } from "./useMapData";
 import { useTransportLines } from "./transportLines";
 import { SERVICES_BADGE_LAYER } from "./mapServices";
@@ -76,7 +77,6 @@ import { MapButtons } from "./MapButtons";
 import { useThemed } from "../textSize";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
-
 export function LiveMap({
   headingUp = false,
   view: viewProp,
@@ -155,6 +155,8 @@ export function LiveMap({
   const map = useRef<maplibregl.Map | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [mapFailed, setMapFailed] = useState(false);
+  // "Retry" on "Map couldn't load" makes the map again.
+  const [mapAttempt, setMapAttempt] = useState(0);
   // The demo map only has borough outlines, which say nothing at street zoom.
   const zoom = DEMO_MODE ? 12 : followAt;
   // Which way the map is turned, for the compass button.
@@ -246,7 +248,7 @@ export function LiveMap({
       });
       // House numbers close in, under the road names so a street name always wins the space.
       // With house numbers off (navigating) they're still added, hidden, for doorNumbers to show.
-      if (m.getSource(ROAD_NAME_SOURCE)) {
+      if (sourceOf(m, ROAD_NAME_SOURCE)) {
         m.addLayer({
           id: HOUSE_NUMBER_LAYER,
           type: "symbol",
@@ -257,7 +259,7 @@ export function LiveMap({
           paint: houseNumberPaint(theme.current),
         });
       }
-      if (roadNames && m.getSource(ROAD_NAME_SOURCE)) {
+      if (roadNames && sourceOf(m, ROAD_NAME_SOURCE)) {
         m.addLayer({
           id: "road-names-bright",
           type: "symbol",
@@ -357,7 +359,7 @@ export function LiveMap({
         const arrow = new Image();
         arrow.onload = () => {
           if (!m.hasImage(VEHICLE_IMAGE)) m.addImage(VEHICLE_IMAGE, arrow);
-          if (!m.getLayer("me-arrow")) {
+          if (!hasLayer(m, "me-arrow")) {
             m.addLayer({ id: "me-arrow", type: "symbol", source: "me", filter: ["has", "course"], layout: ARROW_LAYOUT });
           }
         };
@@ -399,13 +401,13 @@ export function LiveMap({
     // A tap on the map, not on a place marker (that has its own card) and not the end of a long press.
     m.on("click", (e) => {
       if (Date.now() - longAt < 800) return;
-      if (m.getLayer("places-dot") && m.queryRenderedFeatures(e.point, { layers: ["places-dot"] }).length) return;
+      if (hasLayer(m, "places-dot") && m.queryRenderedFeatures(e.point, { layers: ["places-dot"] }).length) return;
       // A police, fire or A&E badge: its card, with who runs it and custody.
       const badgeBox: [[number, number], [number, number]] = [
         [e.point.x - 12, e.point.y - 12],
         [e.point.x + 12, e.point.y + 12],
       ];
-      const badge = m.getLayer(SERVICES_BADGE_LAYER)
+      const badge = hasLayer(m, SERVICES_BADGE_LAYER)
         ? m.queryRenderedFeatures(badgeBox, { layers: [SERVICES_BADGE_LAYER] })[0]
         : undefined;
       if (badge?.geometry.type === "Point" && badge.properties && markerPress.current) {
@@ -417,14 +419,14 @@ export function LiveMap({
         [e.point.x - 14, e.point.y - 14],
         [e.point.x + 14, e.point.y + 14],
       ];
-      const mate = m.getLayer("team-dot") ? m.queryRenderedFeatures(near, { layers: ["team-dot"] })[0] : undefined;
+      const mate = hasLayer(m, "team-dot") ? m.queryRenderedFeatures(near, { layers: ["team-dot"] })[0] : undefined;
       if (mate && typeof mate.properties?.id === "string" && teamPress.current) {
         teamPress.current(mate.properties.id);
         return;
       }
       const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
       const r = HOUSE_NUMBER_TAP_PX;
-      const numbers = m.getLayer(HOUSE_NUMBER_LAYER)
+      const numbers = hasLayer(m, HOUSE_NUMBER_LAYER)
         ? m.queryRenderedFeatures(
             [
               [e.point.x - r, e.point.y - r],
@@ -459,7 +461,7 @@ export function LiveMap({
     };
     // Day/night, the view and the labels change the map in place (below):
     // making a new one would jump the camera back to the middle of London.
-  }, [compact, roadNames, houseNumbers, vehicleArrow]);
+  }, [compact, roadNames, houseNumbers, vehicleArrow, mapAttempt]);
 
   // Day or night: the new style, same camera.
   useEffect(() => {
@@ -487,7 +489,7 @@ export function LiveMap({
   const { routesData, destinationData, restrictionsData } = useMapData(routes, destination, destinationNumber, restrictions);
   const setSource = (id: string, data: GeoJSON.GeoJSON) => {
     const m = map.current;
-    if (m && loaded) (m.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
+    if (m && loaded) sourceOf<maplibregl.GeoJSONSource>(m, id)?.setData(data);
   };
   /* eslint-disable react-hooks/exhaustive-deps */
   useEffect(() => setSource("routes", routesData), [routesData, loaded, styleVersion]);
@@ -502,16 +504,24 @@ export function LiveMap({
   const flash = useFlash(hasEmer(team));
   useEffect(() => {
     const m = map.current;
-    if (!m || !loaded || !m.getLayer("team-emer")) return;
-    for (const [k, v] of Object.entries(emerPaint(flash) ?? {})) m.setPaintProperty("team-emer", k as never, v as never);
+    if (!m || !loaded || !hasLayer(m, "team-emer")) return;
+    try {
+      for (const [k, v] of Object.entries(emerPaint(flash) ?? {})) m.setPaintProperty("team-emer", k as never, v as never);
+    } catch {
+      // The map is closing.
+    }
   }, [flash, loaded, styleVersion]);
 
   // Door numbers on and off in place: remaking the map would lose the camera.
   useEffect(() => {
     doorsShown.current = doorNumbers;
     const m = map.current;
-    if (!m || !loaded || houseNumbers || !m.getLayer(HOUSE_NUMBER_LAYER)) return;
-    m.setLayoutProperty(HOUSE_NUMBER_LAYER, "visibility", doorNumbers ? "visible" : "none");
+    if (!m || !loaded || houseNumbers || !hasLayer(m, HOUSE_NUMBER_LAYER)) return;
+    try {
+      m.setLayoutProperty(HOUSE_NUMBER_LAYER, "visibility", doorNumbers ? "visible" : "none");
+    } catch {
+      // The map is closing.
+    }
   }, [doorNumbers, houseNumbers, loaded, styleVersion]);
 
   // The credit's corner sits above a sheet over the bottom of the map.
@@ -554,7 +564,7 @@ export function LiveMap({
     if (!m || !loaded) return;
     const g = glider((p) => {
       shown.current = p;
-      (m.getSource("me") as maplibregl.GeoJSONSource | undefined)?.setData(vehicleFeature(p.lng, p.lat, p.course));
+      sourceOf(m, "me")?.setData(vehicleFeature(p.lng, p.lat, p.course));
       const c = cam.current;
       if (!c.following) return;
       // Zoom eases towards the speed's zoom a little each frame, rather than
@@ -600,9 +610,19 @@ export function LiveMap({
       <View ref={container} style={styles.map} />
       {mapFailed && (
         // Low on the map, above what floats at the bottom: at the top it covered PLACES (30 Oct).
-        <View style={[styles.failed, { bottom: 16 + overlayBottom }]} pointerEvents="none">
+        <View style={[styles.failed, { bottom: 16 + overlayBottom }]} pointerEvents="box-none">
           <Text style={styles.failedTitle}>Map couldn’t load</Text>
           <Text style={styles.failedBody}>No connection to the map server. GPS is still running.</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setMapFailed(false);
+              setMapAttempt((n) => n + 1);
+            }}
+            style={styles.retry}
+          >
+            <Text style={styles.retryText}>Retry</Text>
+          </Pressable>
         </View>
       )}
       {!DEMO_MODE && (
@@ -643,6 +663,16 @@ const baseStyles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   pressed: { opacity: 0.8 },
+  retry: {
+    alignSelf: "flex-start",
+    marginTop: 8,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    backgroundColor: "#ffb627",
+    justifyContent: "center",
+  },
+  retryText: { color: "#1a1200", fontSize: 16, fontWeight: "700" },
   failed: {
     position: "absolute",
     left: 16,

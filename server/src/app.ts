@@ -590,7 +590,10 @@ export function buildApp(
     },
   );
 
-  app.put<{ Params: { teamId: string; memberId: string }; Body: { token: string; blob: string; create?: boolean } }>(
+  app.put<{
+    Params: { teamId: string; memberId: string };
+    Body: { token: string; blob: string; create?: boolean; endsAt?: number };
+  }>(
     "/v1/teams/:teamId/members/:memberId",
     {
       bodyLimit: MAX_BLOB_CHARS + 1000,
@@ -605,13 +608,22 @@ export function buildApp(
             blob: { type: "string", minLength: 1, maxLength: MAX_BLOB_CHARS },
             // Only "Start a team" sends this: joining never makes a team.
             create: { type: "boolean" },
+            // Remaking a team after a server restart: when it was due to end.
+            endsAt: { type: "integer", minimum: 0 },
           },
         },
       },
     },
     async (req, reply) => {
       try {
-        return teams.put(req.params.teamId, req.params.memberId, req.body.token, req.body.blob, req.body.create === true);
+        return teams.put(
+          req.params.teamId,
+          req.params.memberId,
+          req.body.token,
+          req.body.blob,
+          req.body.create === true,
+          req.body.endsAt,
+        );
       } catch (err) {
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-yours", message: err.message });
@@ -643,7 +655,10 @@ export function buildApp(
   // Team messages: sealed on the sender's phone, so the server can't read
   // them; posted only by a member, withdrawn only by its sender, deleted
   // after at most 12 hours. Nothing about them is logged.
-  app.post<{ Params: { teamId: string }; Body: { memberId: string; token: string; blob: string; keepMs?: number } }>(
+  app.post<{
+    Params: { teamId: string };
+    Body: { memberId: string; token: string; blob: string; keepMs?: number; requestId?: string };
+  }>(
     "/v1/teams/:teamId/messages",
     {
       bodyLimit: MAX_MESSAGE_CHARS + 1000,
@@ -658,6 +673,8 @@ export function buildApp(
             token,
             blob: { type: "string", minLength: 1, maxLength: MAX_MESSAGE_CHARS },
             keepMs: { type: "integer", minimum: 60_000, maximum: MESSAGE_MAX_MS },
+            // Made on the phone per action (one EMER hold, one send); a retry reuses it.
+            requestId: { type: "string", pattern: "^[A-Za-z0-9-]{8,64}$" },
           },
         },
       },
@@ -665,7 +682,7 @@ export function buildApp(
     async (req, reply) => {
       try {
         const b = req.body;
-        return teams.postMessage(req.params.teamId, b.memberId, b.token, b.blob, b.keepMs);
+        return teams.postMessage(req.params.teamId, b.memberId, b.token, b.blob, b.keepMs, b.requestId);
       } catch (err) {
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-in-team", message: err.message });
