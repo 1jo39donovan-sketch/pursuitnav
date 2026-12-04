@@ -20,6 +20,7 @@ const POINTS = [
   "Blue-light routes are only for drivers legally entitled to use them, on an authorised call. Whether a route or manoeuvre is lawful and safe is your decision.",
   "Addresses, routes, speed limits, closures and everything else in the app can be wrong or out of date. Confirm the address with control, and follow the road, not the app.",
   "Team messages: you alone are responsible for what you send. Only send what your service allows on this app. Everyone with the team code can read them, and they're not for anything urgent: use your radio.",
+  "EMER, Locate and area searches are in development. EMER is not an emergency service and doesn't replace your radio's emergency button: it only reaches team phones with BlueRoute open, and can be late. Use your radio first.",
 ];
 
 export function TermsGate() {

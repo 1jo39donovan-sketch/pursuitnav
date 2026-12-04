@@ -11,7 +11,7 @@ const COMPANY =
   'OPSVALE LTD, registered in England and Wales, company number 17605107. Registered office: 128 City Road, London EC1V 2NX. <a href="https://opsvale.co.uk/">opsvale.co.uk</a>';
 const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
 // Change TERMS_VERSION in app/src/components/TermsGate.tsx with it, so crews agree again.
-const UPDATED = "16 November 2026";
+const UPDATED = "4 December 2026";
 
 function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -322,11 +322,27 @@ don’t agree, don’t use it.</p>
     there later: record what you need in your service’s own systems.</li>
 </ul>
 
-<h2>7. Your service’s rules</h2>
+<h2>7. Locate, EMER and area searches (in development)</h2>
+<ul>
+  <li>These team features are still being developed and tested. They may change, behave unexpectedly or be withdrawn
+    without notice.</li>
+  <li><strong>EMER is not an emergency service, an officer-safety system or a replacement for your radio’s emergency
+    button.</strong> It only reaches team phones that have BlueRoute open, can arrive late or not at all, and its
+    position can be old or wrong. If you or a colleague need urgent help, use your radio and your control room first.
+    Never wait for, or rely on, an EMER or a response to one.</li>
+  <li>Only raise an EMER for a genuine need for urgent assistance, or in a test your team has agreed. Anyone in the team
+    can stand one down.</li>
+  <li>Locate asks a colleague’s phone for its position. Use it only for work, and only where your service’s policy
+    allows it. The person located is always told; they can turn Locate off.</li>
+  <li>Area-search maps show roads driven by units who joined, from their shared positions. They don’t show that a road
+    or place has been properly searched.</li>
+</ul>
+
+<h2>8. Your service’s rules</h2>
 <p>Using BlueRoute for work may be subject to your service’s approval, its policies on personal devices and apps, and
 its rules on outside business interests. Checking and following those is your responsibility.</p>
 
-<h2>8. Liability</h2>
+<h2>9. Liability</h2>
 <ul>
   <li>To the fullest extent the law allows, BlueRoute and the people who make it are not liable for any loss, damage,
     injury, delay, penalty, claim or cost arising from using, or not being able to use, BlueRoute or anything it shows,
@@ -337,15 +353,15 @@ its rules on outside business interests. Checking and following those is your re
     or for anything else that the law does not allow to be excluded or limited, or affects your statutory rights.</li>
 </ul>
 
-<h2>9. Using BlueRoute properly</h2>
+<h2>10. Using BlueRoute properly</h2>
 <p>Don’t misuse BlueRoute: don’t use it to break the law, to impersonate an emergency service, to interfere with the
 service or its server, or to collect other people’s information. We may stop providing BlueRoute to anyone who does.</p>
 
-<h2>10. Other services</h2>
+<h2>11. Other services</h2>
 <p>Map data © OpenStreetMap contributors, and data from Ordnance Survey, TfL, National Highways and others, each under their own terms. Powered by TfL Open Data. Powered by National Highways' Transport Data Feeds.
 “Open in Google Maps” and “Open in Waze” hand over to those apps, whose own terms apply.</p>
 
-<h2>11. Changes and law</h2>
+<h2>12. Changes and law</h2>
 <ul>
   <li>These terms may change. The date above changes when they do, and using BlueRoute after a change means you accept
     the new terms.</li>
