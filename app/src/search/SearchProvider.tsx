@@ -19,11 +19,11 @@ import { store } from "../storage/store";
 import type { SavedPlace } from "../storage/types";
 import type { Borough } from "./boroughs";
 import { fetchNewer, loadCached } from "./dataFiles";
-import { parsePostcodes, parseRoads, parseServerRoads } from "./data";
+import { parsePostcodesInSlices, parseRoadsInSlices, parseServerRoadsInSlices } from "./data";
 import { SearchIndex, type AreaFilter, type Place, type SearchResults } from "./engine";
 import { starterEstatePlaces } from "./estates";
 import { loadText } from "./loadText";
-import { parsePlacesFile } from "./places";
+import { parsePlacesFileInSlices } from "./places";
 import { fetchNewerPlaces, loadCachedPlaces } from "./placesData";
 
 type DataState = { status: "loading" } | { status: "ready"; index: SearchIndex } | { status: "error"; message: string };
@@ -77,7 +77,10 @@ export function SearchProvider({ children }: { children: ReactNode }) {
           loadText(postcodesAsset),
         ]);
         if (cancelled) return;
-        setData({ status: "ready", index: new SearchIndex(parseRoads(roads), parsePostcodes(postcodes)) });
+        // Read and indexed in slices: the screen keeps moving while it loads.
+        const index = await SearchIndex.build(await parseRoadsInSlices(roads), await parsePostcodesInSlices(postcodes));
+        if (cancelled) return;
+        setData({ status: "ready", index });
       } catch (err) {
         if (!cancelled) setData({ status: "error", message: (err as Error).message });
       }
@@ -93,18 +96,19 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (data.status !== "ready") return;
     let cancelled = false;
-    const use = (text: string | null) => {
+    // In slices, so the screen keeps moving while they're added.
+    const use = async (text: string | null) => {
       if (!text || cancelled) return;
       try {
-        const added = data.index.addRoads(parseServerRoads(text));
-        if (added) setExtraRoads((n) => n + added);
+        const added = await data.index.addRoadsInSlices(await parseServerRoadsInSlices(text));
+        if (added && !cancelled) setExtraRoads((n) => n + added);
       } catch {
         // A bad file is ignored; the bundled roads still work.
       }
     };
     (async () => {
-      use(await loadCached("roads"));
-      use(await fetchNewer("roads"));
+      await use(await loadCached("roads"));
+      await use(await fetchNewer("roads"));
     })();
     return () => {
       cancelled = true;
@@ -118,7 +122,8 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     const use = async (text: string | null) => {
       if (!text || cancelled) return;
       try {
-        const file = parsePlacesFile(text);
+        const file = await parsePlacesFileInSlices(text);
+        if (cancelled) return;
         // OpenStreetMap's A&E marks corrected where the audit found them wrong (area/emergencyDepartments.ts).
         await data.index.setPointsOfInterest(withAeCorrections(file.places));
         if (!cancelled) setPlaces({ status: "ready", count: file.places.length, builtOn: file.builtOn });
