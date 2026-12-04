@@ -72,13 +72,13 @@ describe("EMER clips fail fast (PM's review of #174)", () => {
     expect(audio.paused).toContain("clip-2");
   });
 
-  it("lets a clip longer than 1.5 s finish ('needs urgent assistance' is about 1.7–1.85 s)", async () => {
+  it("lets a clip longer than 1.5 s finish (v2's longest, 'needs urgent assistance', is 1.593 s)", async () => {
     expect(EMER_CLIP_MAX_MS).toBeGreaterThanOrEqual(2500);
-    const audio = fakeAudio((k) => (k === "clip-2" ? 1850 : "finishes"));
+    const audio = fakeAudio((k) => (k === "clip-2" ? 1593 : "finishes"));
     setAudioForTests(audio.module as never, SOURCES);
     let done: string | null = null;
     void playEmerClips(["a", "b"]).then((r) => (done = r));
-    await vi.advanceTimersByTimeAsync(200 + 1850 + 10);
+    await vi.advanceTimersByTimeAsync(200 + 1593 + 10);
     expect(done).toBe("played");
   });
 

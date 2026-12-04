@@ -11,7 +11,7 @@ Opsvale engineering, December 2026.
   - the three beeps play in full;
   - the callsign plays as NATO words, digits and a shift word, then "needs urgent assistance": "Charlie November two one Earlies, needs urgent assistance."
   - The clips are whole words, joined with about 75 ms of silence. Single-letter clips are never used for a callsign.
-  - Each clip may take up to 2.5 s from when it starts playing; the longest, "needs urgent assistance", is about 1.85 s.
+  - Each clip may take up to 2.5 s from when it starts playing; the longest (v2), "needs urgent assistance", is 1.593 s.
   - If a clip fails to start or stalls past that, the rest aren't played and the phone's voice says the whole sentence at once, once.
   - Mute (or navigation ending) during an EMER ends it quietly.
   - EMER never waits on the network.

@@ -314,6 +314,29 @@ describe("an EMER sounds in order: beeps, then the callsign (Josh, PM's review o
     hush();
   });
 
+  it("mute during the beeps stops the beeps too, and nothing else starts", async () => {
+    const { addStopHook, announceEmer, hush } = await import("../speaker");
+    hush();
+    const beepsStopped = vi.fn();
+    addStopHook(beepsStopped);
+    let beepsDone = () => {};
+    const emer = announceEmer(
+      ["phonetic-charlie", "needs-urgent-assistance"],
+      "Charlie, needs urgent assistance.",
+      () => new Promise<void>((r) => (beepsDone = r)),
+    );
+    beepsStopped.mockClear();
+    hush();
+    expect(beepsStopped).toHaveBeenCalled();
+    beepsDone();
+    await emer;
+    expect(clip.emer).not.toHaveBeenCalled();
+    expect(speech.speak).not.toHaveBeenCalled();
+    say("Turn right now.", "urgent");
+    expect(speech.speak.mock.calls[0]?.[0]).toBe("Turn right now.");
+    hush();
+  });
+
   it("mute during the beeps ends the EMER before any callsign", async () => {
     const { announceEmer, hush } = await import("../speaker");
     hush();

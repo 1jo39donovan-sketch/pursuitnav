@@ -265,12 +265,19 @@ function next() {
   if (item) sayNow(item.text);
 }
 
-/** Stops whatever is being said, by the voice or a clip; the current prompt's callbacks no longer count. */
+/** Other sounds that stop with the voice (the EMER beeps, registered by alertSound.ts). */
+const stopHooks = new Set<() => void>();
+export function addStopHook(stop: () => void) {
+  stopHooks.add(stop);
+}
+
+/** Stops whatever is being said, by the voice or a clip, and the EMER beeps; the current prompt's callbacks no longer count. */
 function stopAll() {
   current++;
   clearTimeout(stuck);
   speaking = false;
   stopClips();
+  for (const stop of stopHooks) stop();
   void Speech.stop();
 }
 
@@ -320,6 +327,7 @@ export async function announceEmer(
   beeps: () => Promise<void> = async () => {},
 ) {
   stopAll();
+  // From here on, only hush() stops the beeps.
   const run = ++emerRun;
   emerPlaying = true;
   let result: EmerClipsResult | "voice" = "voice";

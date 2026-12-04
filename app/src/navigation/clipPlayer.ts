@@ -31,7 +31,7 @@ export function setRecordedVoice(voice: RecordedVoice) {
 export const CLIP_MAX_MS = 3000;
 /**
  * An EMER clip (a NATO word, digit or shift word, or "needs urgent
- * assistance", the longest at about 1.85 s) not finished this long after it
+ * assistance", the longest at about 1.6 s) not finished this long after it
  * starts playing has stalled: the clips stop and the phone's voice says the
  * EMER at once. Above the longest clip with a clear margin, so a clip that
  * plays normally always counts as finished.
