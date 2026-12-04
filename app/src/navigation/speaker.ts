@@ -220,6 +220,9 @@ function sayNow(text: string, voice?: string, voiceName?: string | null) {
     heard?.("start", text, clip);
     return;
   }
+  // Next (docs/VOICE.md): a server-cached recording of this exact line in the
+  // chosen voice, if one is already on the phone (promptAudio.cachedAudio).
+  // Nothing is cached yet, so the phone's voice says it, without waiting.
   speakWithVoice(text, me, done, voice, voiceName);
 }
 

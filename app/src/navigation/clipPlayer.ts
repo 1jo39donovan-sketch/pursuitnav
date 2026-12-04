@@ -9,7 +9,7 @@ import { Platform } from "react-native";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 
 import { store } from "../storage/store";
-import { clipForText } from "./clips";
+import { clipForText, recordedVoiceOf, type RecordedVoice } from "./clips";
 
 /** Session → Account → Map and voice: "Natural recorded prompts" (on unless turned off). */
 export function naturalPromptsOn(): boolean {
@@ -17,6 +17,14 @@ export function naturalPromptsOn(): boolean {
 }
 export function setNaturalPrompts(on: boolean) {
   store.setSetting("naturalPrompts", on ? "" : "0");
+}
+
+/** Account → Map and voice: Emma (the default, also when nothing is stored) or George. */
+export function recordedVoice(): RecordedVoice {
+  return recordedVoiceOf(store.getSetting("recordedVoice"));
+}
+export function setRecordedVoice(voice: RecordedVoice) {
+  store.setSetting("recordedVoice", voice === "emma" ? "" : voice);
 }
 
 /** A routine clip running longer than this has failed: the queue moves on and the voice says it. */
@@ -36,9 +44,9 @@ function audioModule(): AudioModule {
   audio ??= require("expo-audio") as AudioModule;
   return audio;
 }
-/** The clips' files, loaded the same way. */
-let files: Record<string, number> | null = null;
-function clipFiles(): Record<string, number> {
+/** The clips' files per voice, loaded the same way. */
+let files: Record<RecordedVoice, Record<string, number>> | null = null;
+function clipFiles(): Record<RecordedVoice, Record<string, number>> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   files ??= (require("./clipFiles") as typeof import("./clipFiles")).CLIP_FILES;
   return files;
@@ -49,21 +57,25 @@ const players = new Map<string, AudioPlayer>();
 const playing = new Set<{ stop: () => void }>();
 
 /** For tests: stand-ins for the audio module and the clips' files. */
-export function setAudioForTests(module: AudioModule | null, clipSources: Record<string, number> | null) {
+export function setAudioForTests(
+  module: AudioModule | null,
+  clipSources: Record<RecordedVoice, Record<string, number>> | null,
+) {
   audio = module;
   files = clipSources;
   players.clear();
   playing.clear();
 }
 
-function playerFor(key: string): AudioPlayer | null {
+function playerFor(key: string, voice: RecordedVoice): AudioPlayer | null {
   try {
-    let p = players.get(key);
+    const id = `${voice}/${key}`;
+    let p = players.get(id);
     if (!p) {
-      const source = clipFiles()[key];
+      const source = clipFiles()[voice]?.[key];
       if (source == null) return null;
       p = audioModule().createAudioPlayer(source);
-      players.set(key, p);
+      players.set(id, p);
     }
     return p;
   } catch {
@@ -82,8 +94,8 @@ export function stopClips() {
  * if it can't be wound back to its start, can't play, errors, or isn't done
  * within `maxMs`. Called at most once, and never after stopClips().
  */
-function playClip(key: string, maxMs: number, onEnd: (ok: boolean) => void): boolean {
-  const p = playerFor(key);
+function playClip(key: string, voice: RecordedVoice, maxMs: number, onEnd: (ok: boolean) => void): boolean {
+  const p = playerFor(key, voice);
   if (!p) return false;
   let over = false;
   let sub: { remove: () => void } | undefined;
@@ -141,7 +153,8 @@ function playClip(key: string, maxMs: number, onEnd: (ok: boolean) => void): boo
  */
 export function playPromptClip(text: string, done: () => void, failed: () => void): boolean {
   if (Platform.OS === "web" || !naturalPromptsOn()) return false;
-  const key = clipForText(text);
+  const voice = recordedVoice();
+  const key = clipForText(text, voice);
   if (!key) return false;
   try {
     // Routine prompts follow the phone's silent switch; only EMER plays on silent.
@@ -149,7 +162,7 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
   } catch {
     return false;
   }
-  return playClip(key, CLIP_MAX_MS, (ok) => (ok ? done() : failed()));
+  return playClip(key, voice, CLIP_MAX_MS, (ok) => (ok ? done() : failed()));
 }
 
 /**
@@ -157,7 +170,10 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
  * silent too. False as soon as one fails to start or to finish within
  * EMER_CLIP_MAX_MS (the rest are stopped): say the EMER with the voice then.
  */
-export async function playEmerClips(keys: readonly string[]): Promise<boolean> {
+export async function playEmerClips(
+  keys: readonly string[],
+  voice: RecordedVoice = recordedVoice(),
+): Promise<boolean> {
   if (!naturalPromptsOn() || !keys.length) return false;
   try {
     await audioModule().setAudioModeAsync({ playsInSilentMode: true });
@@ -166,12 +182,33 @@ export async function playEmerClips(keys: readonly string[]): Promise<boolean> {
   }
   for (const key of keys) {
     const ok = await new Promise<boolean>((resolve) => {
-      if (!playClip(key, EMER_CLIP_MAX_MS, resolve)) resolve(false);
+      if (!playClip(key, voice, EMER_CLIP_MAX_MS, resolve)) resolve(false);
     });
     if (!ok) {
       stopClips();
       return false;
     }
+  }
+  return true;
+}
+
+/**
+ * The sample in Account → Map and voice: the chosen recorded voice saying two
+ * routine phrases, so the crew hear the voice the app will use. Played after
+ * a tap, so it works on the web app too. False if it couldn't play.
+ */
+export async function playVoiceSample(keys: readonly string[], voice: RecordedVoice): Promise<boolean> {
+  stopClips();
+  try {
+    await audioModule().setAudioModeAsync({ playsInSilentMode: false });
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    const ok = await new Promise<boolean>((resolve) => {
+      if (!playClip(key, voice, CLIP_MAX_MS, resolve)) resolve(false);
+    });
+    if (!ok) return false;
   }
   return true;
 }

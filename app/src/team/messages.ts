@@ -4,7 +4,7 @@
 // them, keeps them in memory only and deletes them after 12 hours at most.
 // Everyone holding the team code can read a team message: "to" only decides
 // whose screen it pops up on. Pure, so it can be tested.
-import { spokenCallsign } from "../navigation/spokenText";
+import { spokenCallsign } from "../navigation/callsign";
 
 
 export type MessageKind = "go" | "caution" | "note";

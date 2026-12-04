@@ -70,36 +70,8 @@ export function pronounced(text: string, engine: SpeechEngine = "phone"): string
   return s;
 }
 
-const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
-/** Groups of letters longer than this are read as a word ("CONTROL"), shorter ones spelt ("N I"). */
-export const SPELL_UP_TO = 4;
-
-/**
- * A callsign as the radio says it: letters one by one, digits one by one,
- * a short pause (a comma) between the parts. "NI-14" → "N I, one four",
- * "TEST-1" → "T E S T, one", "A1" → "A, one", "CONTROL-2" → "Control, two".
- * The same on every voice, and the same characters the recorded clips have.
- */
-export function spokenCallsign(callsign: string): string {
-  const groups = callsign.toUpperCase().match(/[A-Z]+|\d+/g) ?? [];
-  if (!groups.length) return callsign;
-  return groups
-    .map((g) =>
-      /\d/.test(g)
-        ? g.split("").map((d) => DIGIT_WORDS[Number(d)]).join(" ")
-        : g.length <= SPELL_UP_TO
-          ? g.split("").join(" ")
-          : g.charAt(0) + g.slice(1).toLowerCase(),
-    )
-    .join(", ");
-}
-
-/** The characters a callsign is spoken as, one by one (for recorded clips); null when a part is read as a word. */
-export function callsignCharacters(callsign: string): string[] | null {
-  const groups = callsign.toUpperCase().match(/[A-Z]+|\d+/g) ?? [];
-  if (!groups.length || groups.some((g) => /[A-Z]/.test(g) && g.length > SPELL_UP_TO)) return null;
-  return groups.flatMap((g) => g.split(""));
-}
+/** Callsigns: see callsign.ts (NATO words, BCU shift words). */
+export { spokenCallsign } from "./callsign";
 
 /** The road's name if it has one, else its number ("Clapham Road", "the A3"). */
 export function spokenRoad(streetNames: readonly string[]): string | null {

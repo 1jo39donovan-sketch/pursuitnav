@@ -1,46 +1,23 @@
 # Recorded voice clips
 
-BlueRoute plays these short recordings instead of the phone's voice for fixed
-phrases (EMER callsigns and "needs urgent assistance", "Turn left now",
-"Re-routing" and so on). Every file here is a **silent placeholder** until it
-is replaced with a real recording. Until then, the phone's voice says it.
+BlueRoute's recorded voices: **Emma** (the default; the files in this folder)
+and **George** (the files in `george/`, same names). The crew choose between
+them in Account → Map and voice. If a clip is missing or won't play, the
+phone's own voice says the prompt at once.
 
-## Format
+## What's here (87 per voice)
 
-- AAC in an .m4a file (Apple's "AAC", or export as .m4a), **mono**, 22.05 or 24 kHz, 48–64 kbps.
-- One phrase per file. No silence before it, and at most 0.1 s after.
-- Same voice, level and speed for every file.
-- Under 3 MB for all of them together (each is about 10–30 KB).
+- **Fixed prompts:** `needs-urgent-assistance`, `rerouting`, `new-route`, `you-have-arrived`, `its-on-the-left`, `its-on-the-right`, `voice-on`, `turn-left-now`, `turn-right-now`, `keep-left-now`, `keep-right-now` and `make-a-u-turn-now`.
+- **Callsign words:**
+  - `phonetic-alpha` to `phonetic-zulu`, with X-ray as `phonetic-xray`;
+  - `phonetic-zero` to `phonetic-nine` (plain "nine");
+  - `shift-earlies`, `shift-lates` and `shift-nights`.
+- **Single letters and digits:** `letter-a` to `letter-z` and `digit-0` to `digit-9`. They're kept but not used: callsigns use the word clips above, because single letters run together.
 
-## Files to supply (48), named exactly
+Format: `.m4a` (AAC), mono, 24 kHz. Both voices together must stay under 3 MB; today they come to about 1 MB.
 
-| File | Says |
-|---|---|
-| `needs-urgent-assistance.m4a` | "needs urgent assistance" |
-| `rerouting.m4a` | "Re-routing." |
-| `new-route.m4a` | "New route." |
-| `you-have-arrived.m4a` | "You have arrived." |
-| `its-on-the-left.m4a` | "It's on the left." |
-| `its-on-the-right.m4a` | "It's on the right." |
-| `voice-on.m4a` | "Voice on." |
-| `turn-left-now.m4a` | "Turn left now." |
-| `turn-right-now.m4a` | "Turn right now." |
-| `keep-left-now.m4a` | "Keep left now." |
-| `keep-right-now.m4a` | "Keep right now." |
-| `make-a-u-turn-now.m4a` | "Make a U-turn now." |
-| `letter-a.m4a` … `letter-z.m4a` (26) | the letter's name: "A", "B" … "Z" (said "zed") |
-| `digit-0.m4a` … `digit-9.m4a` (10) | "zero", "one" … "nine" |
+## Replacing or adding recordings
 
-Letters and digits are read one at a time for a callsign ("N I, one four"), so
-record each with a short, even, slightly falling tone. They are joined with
-no gap.
-
-## Putting them in
-
-1. Replace the placeholders in `app/assets/sounds/clips/` with the recordings,
-   same names. A missing or misnamed file stays silent and the phone's voice
-   is used.
-2. Opsvale engineering runs `npm run clips` in `app/`. That lists which files
-   are real recordings in `src/navigation/clipsRecorded.ts` and checks the
-   total is under 3 MB. Only listed clips are played.
-3. A new phone build carries them; the web app gets them on the next deploy.
+1. Put the files here (Emma) or in `george/` (George), with exactly these names.
+2. Run `npm run clips` in `app/`. It lists the real recordings per voice in `src/navigation/clipsRecorded.ts` and checks the 3 MB limit. Only listed clips are played.
+3. A new phone build carries them; the web app gets them on its next deploy.

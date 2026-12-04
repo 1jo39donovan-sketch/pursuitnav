@@ -27,20 +27,6 @@ describe("directions as they're said", () => {
   });
 });
 
-describe("callsigns as the radio says them", () => {
-  it("spells letters and reads digits one by one, with pauses", async () => {
-    const { spokenCallsign, callsignCharacters } = await import("../spokenText");
-    expect(spokenCallsign("NI-14")).toBe("N I, one four");
-    expect(spokenCallsign("TEST-1")).toBe("T E S T, one");
-    expect(spokenCallsign("A1")).toBe("A, one");
-    expect(spokenCallsign("ni31")).toBe("N I, three one");
-    expect(spokenCallsign("CONTROL-2")).toBe("Control, two");
-    expect(spokenCallsign("—")).toBe("—");
-    expect(callsignCharacters("NI-14")).toEqual(["N", "I", "1", "4"]);
-    expect(callsignCharacters("CONTROL-2")).toBeNull();
-  });
-});
-
 describe("respellings per engine", () => {
   it("respells for the phone's voice only", async () => {
     const { pronounced } = await import("../spokenText");

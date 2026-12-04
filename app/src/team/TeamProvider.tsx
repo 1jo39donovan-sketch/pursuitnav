@@ -14,7 +14,7 @@ import { useNavigation } from "../navigation/NavigationProvider";
 import { announceEmer, say } from "../navigation/speaker";
 import { playEmerBeeps } from "../navigation/alertSound";
 import { emerClips } from "../navigation/clips";
-import { callsignCharacters } from "../navigation/spokenText";
+import { recordedVoice } from "../navigation/clipPlayer";
 import { BOROUGHS } from "../search/boroughs";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
@@ -499,7 +499,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         // Then the callsign and "needs urgent assistance" from recorded clips
         // if all are recorded, else the phone's voice (speaker.announceEmer).
         if (seen.current && first)
-          void playEmerBeeps().then(() => announceEmer(emerClips(callsignCharacters(first.who)), spokenEmer(first)));
+          void playEmerBeeps().then(() => announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first)));
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
         setClock(Date.now());

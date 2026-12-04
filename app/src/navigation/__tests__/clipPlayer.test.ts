@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EMER_CLIP_MAX_MS, playEmerClips, setAudioForTests, stopClips } from "../clipPlayer";
+import { EMER_CLIP_MAX_MS, playEmerClips, recordedVoice, setAudioForTests, setRecordedVoice, stopClips } from "../clipPlayer";
 
 // Hoisted above the import by vitest.
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
-vi.mock("../../storage/store", () => ({ store: { getSetting: () => null, setSetting: () => {} } }));
+const settings = vi.hoisted(() => new Map<string, string>());
+vi.mock("../../storage/store", () => ({
+  store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => settings.set(k, v) },
+}));
 
 type Listener = (s: { didJustFinish: boolean }) => void;
 
@@ -34,7 +37,7 @@ function fakeAudio(behaviour: (key: string) => "finishes" | "stalls" | "seek-fai
   return { module, played, paused };
 }
 
-const SOURCES = { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 };
+const SOURCES = { emma: { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 }, george: { a: 11, b: 12, c: 13, d: 14, e: 15, f: 16 } };
 
 describe("EMER clips fail fast (PM's review of #174)", () => {
   beforeEach(() => vi.useFakeTimers());
@@ -75,9 +78,36 @@ describe("EMER clips fail fast (PM's review of #174)", () => {
   });
 
   it("says no at once when a clip has no file", async () => {
-    setAudioForTests(fakeAudio(() => "finishes").module as never, {});
+    setAudioForTests(fakeAudio(() => "finishes").module as never, { emma: {}, george: {} });
     const result = playEmerClips(["missing"]);
     await vi.advanceTimersByTimeAsync(0);
     expect(await result).toBe(false);
+  });
+});
+
+describe("Emma by default, George when chosen", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    stopClips();
+    settings.clear();
+    vi.useRealTimers();
+    setAudioForTests(null, null);
+  });
+
+  it("plays Emma's clips when nothing is chosen, George's once he is", async () => {
+    const audio = fakeAudio(() => "finishes");
+    setAudioForTests(audio.module as never, SOURCES);
+    expect(recordedVoice()).toBe("emma");
+    const first = playEmerClips(["a"]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await first).toBe(true);
+    setRecordedVoice("george");
+    expect(recordedVoice()).toBe("george");
+    const second = playEmerClips(["a"]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await second).toBe(true);
+    expect(audio.played).toEqual(["clip-1", "clip-11"]);
+    setRecordedVoice("emma");
+    expect(settings.get("recordedVoice")).toBe("");
   });
 });

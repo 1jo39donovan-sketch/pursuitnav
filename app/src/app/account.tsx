@@ -13,6 +13,7 @@ import { looksOffered, MAP_LOOK_NAMES, type MapLook } from "../components/mapLoo
 import { OfflineMapSection } from "../components/OfflineMapSection";
 import { Section, settingsStyles as baseStyles } from "../components/SettingsSection";
 import { ShareSettings } from "../components/TeamSection";
+import { RecordedVoicePicker } from "../components/RecordedVoicePicker";
 import { VoiceSettings } from "../components/VoiceSettings";
 import { timingsText, useRouteTimings } from "../navigation/timings";
 import { naturalPromptsOn, setNaturalPrompts } from "../navigation/clipPlayer";
@@ -310,6 +311,7 @@ export default function AccountScreen() {
                 trackColor={{ false: palette.line, true: palette.amber }}
               />
             </View>
+            {voice && <RecordedVoicePicker />}
             {voice && <VoiceSettings onChange={() => setVoiceTick((n) => n + 1)} />}
             <View style={styles.toggleRow}>
               <View style={styles.placeText}>
@@ -317,8 +319,8 @@ export default function AccountScreen() {
                   Natural recorded prompts
                 </Text>
                 <Text style={styles.placeMeta}>
-                  Short recorded phrases (EMER callsigns, “Turn left now”, “Re-routing”) instead of the phone’s voice,
-                  where a recording is in the app. Anything else, or if a recording won’t play, uses the phone’s voice.
+                  On: the recorded voice above says EMER callsigns and fixed prompts. Off, or if a recording won’t
+                  play, the phone’s voice says everything.
                 </Text>
               </View>
               <Switch
