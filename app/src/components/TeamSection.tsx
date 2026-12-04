@@ -11,7 +11,7 @@ import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
 import { SHARE_POLICIES } from "../team/sharePolicy";
 import { useFollowIn } from "../team/useFollowIn";
 import { SendToTeam } from "./SendToTeam";
-import { TeamSafetySection } from "./TeamSafety";
+import { Fold, TeamSafetySection } from "./TeamSafety";
 import { routeToMessage } from "../team/routeToMessage";
 import { colors, fonts } from "../theme";
 import { Button } from "./Button";
@@ -77,8 +77,15 @@ export function TeamSection() {
   if (!team.code) {
     return (
       <View style={styles.field}>
+        {team.teamEnded && (
+          <Text style={styles.error}>
+            Your last team ended 12 hours after it started. Everything shared in it has been deleted from this phone and
+            the server. Start or join a new one.
+          </Text>
+        )}
         <Text style={styles.meta}>
           On a job with others? See each other on the map, and follow a colleague’s way in to somewhere hard to find.
+          A team lasts 12 hours from when it’s started.
         </Text>
         {joining ? (
           <View style={styles.joinRow}>
@@ -185,34 +192,36 @@ export function TeamSection() {
       {others.length === 0 ? (
         <Text style={styles.meta}>Nobody else yet. Share the code with your colleagues.</Text>
       ) : (
-        others.map((m) => {
-          const borough = boroughAt(m.lat, m.lng);
-          return (
-            <View key={m.memberId} style={styles.member}>
-              <View style={styles.memberText}>
-                <Text style={styles.callsign}>{m.callsign}</Text>
-                <Text style={styles.meta}>
-                  {[borough, fix ? `${formatDistance(distanceM(fix, m))} away` : null, ago(now - m.at)]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-                {m.accuracy != null && (
-                  <Text style={roughFix(m.accuracy) ? styles.error : styles.meta}>
-                    GPS {accuracyText(m.accuracy)}
-                    {roughFix(m.accuracy) ? ": their position may be well off" : ""}
+        <Fold title="Follow in" count={others.length}>
+          {others.map((m) => {
+            const borough = boroughAt(m.lat, m.lng);
+            return (
+              <View key={m.memberId} style={styles.member}>
+                <View style={styles.memberText}>
+                  <Text style={styles.callsign}>{m.callsign}</Text>
+                  <Text style={styles.meta}>
+                    {[borough, fix ? `${formatDistance(distanceM(fix, m))} away` : null, ago(now - m.at)]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </Text>
+                  {m.accuracy != null && (
+                    <Text style={roughFix(m.accuracy) ? styles.error : styles.meta}>
+                      GPS {accuracyText(m.accuracy)}
+                      {roughFix(m.accuracy) ? ": their position may be well off" : ""}
+                    </Text>
+                  )}
+                </View>
+                {following === m.memberId ? (
+                  <ActivityIndicator color={palette.amber} />
+                ) : m.track.length >= 2 ? (
+                  <Button label="Follow in" variant="primary" onPress={() => void follow(m)} />
+                ) : (
+                  <Text style={styles.small}>No drive yet</Text>
                 )}
               </View>
-              {following === m.memberId ? (
-                <ActivityIndicator color={palette.amber} />
-              ) : m.track.length >= 2 ? (
-                <Button label="Follow in" variant="primary" onPress={() => void follow(m)} />
-              ) : (
-                <Text style={styles.small}>No drive yet</Text>
-              )}
-            </View>
-          );
-        })
+            );
+          })}
+        </Fold>
       )}
       {error && <Text style={styles.error}>{error}</Text>}
       <Text style={styles.small}>
@@ -247,8 +256,8 @@ function TeamMessages() {
               </Text>
               {m.text ? <Text style={styles.meta}>{m.text}</Text> : null}
               <Text style={styles.small}>
-                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${m.cs}${m.to ? " to you" : ""}`} · {ago(now - m.at)} ·
-                deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
+                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${m.cs}${m.to ? " to you" : ""}`} ·{" "}
+                {ago(now - m.at)} · deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
               </Text>
             </View>
             {m.mine ? (

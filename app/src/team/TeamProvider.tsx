@@ -86,7 +86,7 @@ interface TeamValue {
   status: TeamStatus;
   /** Everyone in the team, you included, most recently seen first. */
   members: TeamMember[];
-  /** When the team ends, ms since 1970 (a week after it started). */
+  /** When the team ends, ms since 1970 (12 hours after it started). */
   expiresAt: number | null;
   /** Colleagues seen in the last half hour, for a map's team prop. */
   mapPoints: GeoJSON.FeatureCollection;
@@ -116,6 +116,8 @@ interface TeamValue {
   withdraw: (id: string) => Promise<void>;
   /** Puts a message away (it stays in the list on Session until it runs out). */
   dismiss: (id: string) => void;
+  /** The last team ended (12 hours after it started) and was wiped from this phone. */
+  teamEnded: boolean;
   /** Lets team members ask this phone for its position now (Account; on by default). */
   allowLocate: boolean;
   setAllowLocate: (on: boolean) => void;
@@ -262,7 +264,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const [code, setCode] = useState(() => normaliseCode(store.getSetting("teamCode") ?? ""));
   const [status, setStatus] = useState<TeamStatus>(code ? "connecting" : "off");
   const [members, setMembers] = useState<TeamMember[]>([]);
-  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  // When the team ends: 12 hours after it was started. Kept on the phone, and
+  // never moved later: a server restart remakes the team with a fresh 12 hours,
+  // but the phones still end it at the first time they were told (4 Dec).
+  const [expiresAt, setExpiresAt] = useState<number | null>(() => Number(store.getSetting("teamExpiresAt")) || null);
+  useEffect(() => store.setSetting("teamExpiresAt", expiresAt ? String(expiresAt) : ""), [expiresAt]);
+  // The last team ended on time and its data was wiped from this phone: said once on Session.
+  const [teamEnded, setTeamEnded] = useState(false);
   const [mapPoints, setMapPoints] = useState<GeoJSON.FeatureCollection>(NO_POINTS);
   const [messages, setMessages] = useState<TeamMessage[]>([]);
   const [contacts, setContacts] = useState<TeamContact[]>([]);
@@ -330,6 +338,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     announced.current = new Set();
     warned.current = new Set();
     setExpiresAt(null);
+    setTeamEnded(false);
     setStatus("connecting");
     setCode(normalised);
   }, []);
@@ -357,19 +366,54 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     // Only on signing on or off.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedOff]);
-  const leave = useCallback(() => {
-    if (code) void deleteMember(teamKeys(code).teamId, me.current.memberId, me.current.token);
+  // Everything this phone holds about the team goes: positions, drives,
+  // messages, Locates, EMERs and searches, and what was put away. The crew's
+  // own callsign, profile and settings stay.
+  const wipe = useCallback(() => {
     store.setSetting("teamCode", "");
+    store.setSetting("teamMember", "");
+    store.setSetting("teamToken", "");
+    store.setSetting("teamStarter", "");
     track.current = [];
+    answered.current = new Set();
+    announced.current = new Set();
+    warned.current = new Set();
     setMembers([]);
+    setContacts([]);
     setMapPoints(NO_POINTS);
     setMessages([]);
     setSignals([]);
+    setMyTrack([]);
+    setNotices([]);
     setDismissed(new Set());
+    setAcknowledged(new Set());
+    setDeclined(new Set());
     setExpiresAt(null);
     setStatus("off");
     setCode(null);
-  }, [code]);
+  }, []);
+  const leave = useCallback(() => {
+    if (code) void deleteMember(teamKeys(code).teamId, me.current.memberId, me.current.token);
+    setTeamEnded(false);
+    wipe();
+  }, [code, wipe]);
+
+  // 12 hours after it started, the team ends: the server deletes it, and this
+  // phone wipes it too, even with no signal.
+  useEffect(() => {
+    if (!code || !expiresAt) return;
+    const end = () => {
+      setTeamEnded(true);
+      wipe();
+    };
+    const left = expiresAt - Date.now();
+    if (left <= 0) {
+      end();
+      return;
+    }
+    const t = setTimeout(end, Math.min(left, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [code, expiresAt, wipe]);
 
   // Share and refresh every 15 seconds while the app is open.
   useEffect(() => {
@@ -414,7 +458,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         }
         const team = await getMembers(teamId);
         if (stopped) return;
-        setExpiresAt(team.expiresAt);
+        setExpiresAt((prev) => (prev ? Math.min(prev, team.expiresAt) : team.expiresAt));
         const list = team.members
           .map((m) => toMember(m.memberId, open(key, m.blob), m.memberId === me.current.memberId))
           .filter((m): m is TeamMember => m !== null)
@@ -634,6 +678,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       setShareAtPolice,
       signedOff,
       setSignedOff,
+      teamEnded,
       allowLocate,
       setAllowLocate,
       locate,
@@ -693,6 +738,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       setShareAtPolice,
       signedOff,
       setSignedOff,
+      teamEnded,
       allowLocate,
       setAllowLocate,
       locate,

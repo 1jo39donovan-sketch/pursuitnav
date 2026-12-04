@@ -5,7 +5,10 @@
 // encrypted on the phone with a key that's in the team code and never sent
 // here. The server holds only sealed blobs, in memory, under a team ID that is
 // a hash of the code: it can't read them, and a restart forgets them all.
-// Teams last a week; a member who stops sharing drops off after a day.
+// A team ends 12 hours after it starts (4 Dec 2026; it was a week), and
+// everything in it (positions, tracks, messages, Locates, EMERs, area
+// searches) is deleted then. Its code can't start it again. A member who
+// stops sharing drops off after a day (in practice, when the team ends).
 //
 // Team messages (an address to go to, a caution, a note) are sealed the same
 // way. Only a member of the team can post one, only its sender can withdraw
@@ -13,7 +16,10 @@
 // the phone asks for.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-export const TEAM_DAYS = 7;
+/** How long a team lasts from when it's started. */
+export const TEAM_HOURS = 12;
+/** An ended team's ID is remembered this long, so its code can't start it again. */
+const ENDED_KEPT_MS = 24 * 3600_000;
 const MEMBER_STALE_MS = 24 * 3600_000;
 const MAX_TEAMS = 20_000;
 const MAX_MEMBERS = 50;
@@ -64,6 +70,8 @@ const hash = (s: string) => createHash("sha256").update(s).digest();
 
 export class TeamStore {
   private teams = new Map<string, Team>();
+  /** Teams that have ended (their hashed IDs only), and when: the code can't start them again. */
+  private ended = new Map<string, number>();
   private sweptAt = 0;
 
   constructor(private readonly now = () => Date.now()) {}
@@ -78,10 +86,14 @@ export class TeamStore {
   put(teamId: string, memberId: string, token: string, blob: string, create = false): { expiresAt: number } {
     this.sweep();
     let team = this.teams.get(teamId);
-    if (!team || team.expiresAt < this.now()) {
-      if (!create) throw new NoSuchTeamError("No such team, or it has ended.");
+    if (team && team.expiresAt < this.now()) {
+      this.end(teamId);
+      team = undefined;
+    }
+    if (!team) {
+      if (!create || this.ended.has(teamId)) throw new NoSuchTeamError("No such team, or it has ended.");
       if (this.teams.size >= MAX_TEAMS) throw new TeamFullError("Too many teams right now.");
-      team = { expiresAt: this.now() + TEAM_DAYS * 24 * 3600_000, members: new Map(), messages: [] };
+      team = { expiresAt: this.now() + TEAM_HOURS * 3600_000, members: new Map(), messages: [] };
       this.teams.set(teamId, team);
     }
     const existing = team.members.get(memberId);
@@ -160,13 +172,26 @@ export class TeamStore {
     this.teams.get(teamId)!.members.delete(memberId);
   }
 
+  /** A team's time is up: everything in it is deleted, and its code can't start it again. */
+  private end(teamId: string) {
+    this.teams.delete(teamId);
+    this.ended.set(teamId, this.now());
+  }
+
+  /** Deletes ended teams now. Called every minute by the server, and before each request. */
+  sweepNow() {
+    this.sweptAt = 0;
+    this.sweep();
+  }
+
   private sweep() {
     const now = this.now();
     if (now - this.sweptAt < 60_000) return;
     this.sweptAt = now;
+    for (const [id, at] of this.ended) if (now - at > ENDED_KEPT_MS) this.ended.delete(id);
     for (const [id, team] of this.teams) {
       if (team.expiresAt < now) {
-        this.teams.delete(id);
+        this.end(id);
         continue;
       }
       for (const [mid, m] of team.members) if (now - m.updatedAt > MEMBER_STALE_MS) team.members.delete(mid);

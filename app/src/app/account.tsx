@@ -129,19 +129,8 @@ export default function AccountScreen() {
     store.setSetting("accountOpen", JSON.stringify([...next]));
   };
   const recording = useRecorder();
-  // The area being worked, for the stations row: a BCU for police (and
-  // installs from before the service choice), else the first borough.
   const police = service === "police" || service === null;
   const bcu = useMemo(() => bcuFor(boroughs), [boroughs]);
-  const areaCode = police ? bcu?.code : boroughs[0];
-  const areaName = police ? (bcu?.name ?? "BCUs") : (boroughs[0] ?? "Your area");
-  const areaWhat = police
-    ? "Custody · stations · A&E"
-    : service === "ambulance"
-      ? "Ambulance stations · A&E"
-      : service === "fire"
-        ? "Fire stations · A&E"
-        : "Stations · A&E";
 
   const profileSummary = accountSummary({
     service: SERVICES.find((sv) => sv.id === service)?.label ?? null,
@@ -263,29 +252,6 @@ export default function AccountScreen() {
 
           <BoroughPicker />
 
-          {/* The area being worked: stations, A&Es (and custody, for police), one tap from a route. */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${areaName}: ${areaWhat}`}
-            onPress={() =>
-              router.push({
-                pathname: "/area",
-                params: areaCode ? { code: areaCode } : {},
-              })
-            }
-            style={({ pressed }) => [styles.logRow, pressed && { opacity: 0.7 }]}
-          >
-            {/* Name above what's in it, so a long BCU name doesn't squeeze either on a narrow phone. */}
-            <View style={styles.areaText}>
-              <Text style={styles.logText} numberOfLines={1}>
-                {areaName} {police && bcu && <Text style={styles.logMeta}>{bcu.code}</Text>}
-              </Text>
-              <Text style={styles.logMeta} numberOfLines={1}>
-                {areaWhat}
-              </Text>
-            </View>
-            <Text style={styles.chevron}>›</Text>
-          </Pressable>
 
           <View style={styles.field}>
             <Text style={styles.label}>Roads</Text>

@@ -21,18 +21,28 @@ describe("TeamStore", () => {
     expect(store.get(team).members).toEqual([]);
   });
 
-  it("ends a team after a week and drops members who stopped sharing after a day", () => {
+  it("ends a team 12 hours after it starts, deleting everything, and its code can't start it again", () => {
     let now = 0;
     const store = new TeamStore(() => now);
     const team = randomId();
-    store.put(team, randomId(), T, "a", true);
-    now = 25 * 3600_000;
-    store.put(team, randomId(), T, "b");
-    expect(store.get(team).members.map((m) => m.blob)).toEqual(["b"]);
-    now = 8 * 24 * 3600_000;
-    expect(() => store.get(team)).toThrow();
-    // An ended team's code doesn't quietly start it again.
+    const starter = randomId();
+    store.put(team, starter, T, "a", true);
+    store.postMessage(team, starter, T, "sealed note", 12 * 3600_000);
+    now = 11 * 3600_000;
+    expect(store.get(team).expiresAt).toBe(12 * 3600_000);
+    expect(store.get(team).messages).toHaveLength(1);
+    now = 12 * 3600_000 + 1;
+    expect(() => store.get(team)).toThrow(NoSuchTeamError);
+    // Not even its starter's phone, which normally remakes a team after a server restart.
+    expect(() => store.put(team, starter, T, "b", true)).toThrow(NoSuchTeamError);
     expect(() => store.put(team, randomId(), T, "c")).toThrow(NoSuchTeamError);
+    // Swept: nothing of it is left but the hashed ID, kept a day so the code stays dead.
+    store.sweepNow();
+    now += 25 * 3600_000;
+    store.sweepNow();
+    const fresh = store.put(team, starter, T, "d", true);
+    expect(fresh.expiresAt).toBe(now + 12 * 3600_000);
+    expect(store.get(team).messages).toEqual([]);
   });
 
   it("only makes a team when asked: a mistyped code is refused", () => {
@@ -113,9 +123,10 @@ describe("team messages", () => {
     now = 2 * 3600_000;
     store.put(team, me, T, "still here");
     expect(store.get(team).messages.map((m) => m.blob)).toEqual(["for a day"]);
+    // At 12 hours the team itself ends (4 Dec), taking its messages with it.
     now = 12 * 3600_000 + 1;
-    store.put(team, me, T, "still here");
-    expect(store.get(team).messages).toEqual([]);
+    expect(() => store.put(team, me, T, "still here")).toThrow(NoSuchTeamError);
+    expect(() => store.get(team)).toThrow(NoSuchTeamError);
   });
 
   it("over the API: posted sealed, read back sealed, refused to outsiders", async () => {

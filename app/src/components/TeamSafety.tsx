@@ -7,7 +7,18 @@
 // None of this replaces the radio: the screens say so.
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vibration, View } from "react-native";
+import {
+  Animated,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  Vibration,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchWhere } from "../api/where";
@@ -26,11 +37,9 @@ import { ago, useNow } from "./TeamSection";
 
 /** A place for a position: the address the server gives, else the borough and the coordinates. */
 export async function placeAt(lat: number, lng: number): Promise<MessagePlace> {
-  const answer = await Promise.race([
-    fetchWhere(lat, lng),
-    new Promise<null>((r) => setTimeout(() => r(null), 3000)),
-  ]);
-  const label = addressOf(answer) ?? [boroughAt(lat, lng), `${lat.toFixed(5)}, ${lng.toFixed(5)}`].filter(Boolean).join(" · ");
+  const answer = await Promise.race([fetchWhere(lat, lng), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+  const label =
+    addressOf(answer) ?? [boroughAt(lat, lng), `${lat.toFixed(5)}, ${lng.toFixed(5)}`].filter(Boolean).join(" · ");
   return { lat, lng, label };
 }
 
@@ -50,18 +59,36 @@ export function routeTo(place: MessagePlace, from: string, note?: string) {
 
 const RADIO = "Use your radio first: EMER only reaches team phones with BlueRoute open.";
 
+/** Lists longer than this start folded: a team can have many callsigns (4 Dec). */
+export const FOLD_OVER = 3;
+
+/** A heading that folds a list away, with how many are in it. */
+export function Fold({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+  const styles = useTextStyles(baseStyles);
+  const [open, setOpen] = useState(count <= FOLD_OVER);
+  return (
+    <View style={styles.block}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${title}, ${count}`}
+        onPress={() => setOpen(!open)}
+        style={styles.foldHead}
+      >
+        <Text style={[styles.label, styles.flex]}>
+          {title} ({count})
+        </Text>
+        <Text style={styles.foldChevron}>{open ? "▾" : "▸"}</Text>
+      </Pressable>
+      {open && children}
+    </View>
+  );
+}
+
 // ---------- Hold to send ----------
 
 /** A red button that sends only after being held for 2 seconds, so it can't go off in a pocket. */
-export function HoldToSend({
-  label,
-  onSend,
-  disabled,
-}: {
-  label: string;
-  onSend: () => void;
-  disabled?: boolean;
-}) {
+export function HoldToSend({ label, onSend, disabled }: { label: string; onSend: () => void; disabled?: boolean }) {
   const styles = useTextStyles(baseStyles);
   const progress = useState(() => new Animated.Value(0))[0];
   const [holding, setHolding] = useState(false);
@@ -90,10 +117,7 @@ export function HoldToSend({
       style={[styles.hold, disabled && styles.disabled]}
     >
       <Animated.View
-        style={[
-          styles.holdFill,
-          { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
-        ]}
+        style={[styles.holdFill, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}
       />
       <Text style={styles.holdText}>{holding ? "Keep holding…" : label}</Text>
     </Pressable>
@@ -135,7 +159,10 @@ export function EmerButton() {
         style={styles.emerButton}
       >
         <Animated.View
-          style={[styles.holdFill, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}
+          style={[
+            styles.holdFill,
+            { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
+          ]}
         />
         <Text style={styles.emerTitle}>EMER</Text>
         <Text style={styles.emerSub}>Tap for choices · hold 2 s to send on you</Text>
@@ -298,46 +325,47 @@ export function TeamSafetySection() {
         </View>
       )}
 
-      <Text style={styles.label}>Locate</Text>
-      <Text style={styles.meta}>
-        Asks a colleague’s phone for its position now, whatever their sharing setting. They’re told, and it only works
-        while BlueRoute is open on their phone.
-      </Text>
-      {people.length === 0 ? (
-        <Text style={styles.meta}>Nobody else in the team yet.</Text>
-      ) : (
-        people.map((c) => {
-          const l = lastLocate(c.memberId);
-          const answer = l?.answer;
-          return (
-            <View key={c.memberId} style={styles.row}>
-              <View style={styles.rowText}>
-                <Text style={styles.callsign}>{c.callsign}</Text>
-                {l && (
-                  <Text style={answer ? styles.meta : l.noAnswer ? styles.warn : styles.meta}>
-                    {answer
-                      ? answer.station
-                        ? `At a police station · ${ago(now - (answer.fixAt ?? answer.at))}`
-                        : `${answer.place?.label || "Position"} · ${
-                            fix && answer.place ? `${formatDistance(distanceM(fix, answer.place))} · ` : ""
-                          }${ago(now - (answer.fixAt ?? answer.at))}`
-                      : l.noAnswer
-                        ? "No answer: BlueRoute may not be open on their phone. Try the radio."
-                        : "Asking…"}
-                  </Text>
-                )}
+      <Fold title="Locate" count={people.length}>
+        <Text style={styles.meta}>
+          Asks a colleague’s phone for its position now, whatever their sharing setting. They’re told, and it only works
+          while BlueRoute is open on their phone.
+        </Text>
+        {people.length === 0 ? (
+          <Text style={styles.meta}>Nobody else in the team yet.</Text>
+        ) : (
+          people.map((c) => {
+            const l = lastLocate(c.memberId);
+            const answer = l?.answer;
+            return (
+              <View key={c.memberId} style={styles.row}>
+                <View style={styles.rowText}>
+                  <Text style={styles.callsign}>{c.callsign}</Text>
+                  {l && (
+                    <Text style={answer ? styles.meta : l.noAnswer ? styles.warn : styles.meta}>
+                      {answer
+                        ? answer.station
+                          ? `At a police station · ${ago(now - (answer.fixAt ?? answer.at))}`
+                          : `${answer.place?.label || "Position"} · ${
+                              fix && answer.place ? `${formatDistance(distanceM(fix, answer.place))} · ` : ""
+                            }${ago(now - (answer.fixAt ?? answer.at))}`
+                        : l.noAnswer
+                          ? "No answer: BlueRoute may not be open on their phone. Try the radio."
+                          : "Asking…"}
+                    </Text>
+                  )}
+                </View>
+                {answer?.place ? (
+                  <Button
+                    label="Show"
+                    onPress={() => routeTo(answer.place!, `located-${answer.id}`, `${c.callsign} located`)}
+                  />
+                ) : null}
+                <Button label="Locate" variant="primary" onPress={() => run(team.locate(c))} />
               </View>
-              {answer?.place ? (
-                <Button
-                  label="Show"
-                  onPress={() => routeTo(answer.place!, `located-${answer.id}`, `${c.callsign} located`)}
-                />
-              ) : null}
-              <Button label="Locate" variant="primary" onPress={() => run(team.locate(c))} />
-            </View>
-          );
-        })
-      )}
+            );
+          })
+        )}
+      </Fold>
 
       <Text style={styles.label}>Area search</Text>
       {team.searches.map((s) => (
@@ -373,7 +401,9 @@ export function TeamSafetySection() {
       ))}
       {starting ? (
         <View style={styles.card}>
-          <Text style={styles.meta}>Centred on your position. Units who join share their position while searching.</Text>
+          <Text style={styles.meta}>
+            Centred on your position. Units who join share their position while searching.
+          </Text>
           <TextInput
             accessibilityLabel="What's being searched for"
             value={name}
@@ -540,11 +570,7 @@ export function TeamAlerts() {
               >
                 <Text style={styles.alertPrimaryText}>Respond: route there</Text>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => close(alert.emer.id)}
-                style={styles.alertSecondary}
-              >
+              <Pressable accessibilityRole="button" onPress={() => close(alert.emer.id)} style={styles.alertSecondary}>
                 <Text style={styles.alertSecondaryText}>Seen: not responding</Text>
               </Pressable>
               {confirmStand ? (
@@ -569,7 +595,11 @@ export function TeamAlerts() {
                   </Pressable>
                 </View>
               ) : (
-                <Pressable accessibilityRole="button" onPress={() => setConfirmStand(true)} style={styles.alertSecondary}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setConfirmStand(true)}
+                  style={styles.alertSecondary}
+                >
                   <Text style={styles.alertSecondaryText}>Stand down EMER…</Text>
                 </Pressable>
               )}
@@ -692,6 +722,8 @@ const baseStyles = StyleSheet.create({
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   buttons: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   flex: { flex: 1 },
+  foldHead: { flexDirection: "row", alignItems: "center", minHeight: 44, gap: 8 },
+  foldChevron: { color: colors.muted, fontSize: 18 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10 },
   chipOn: { backgroundColor: colors.blue, borderColor: colors.blue },
