@@ -89,3 +89,24 @@ Added the same way as Kent, on the same server: Essex's 12 districts, Southend-o
 - Showing "—" for unknown speed limits.
 
 None of these depend on the region.
+
+## 3. Team safety and a lighter Session (December 2026)
+
+Built and live 3–4 December 2026 (PRs #170–#173), from testers' feedback that Session was too busy, and Josh's list. Details: `docs/TEAM_SHARING.md`.
+
+- **Session:** Sign on/off and EMER, then Start of shift, Team, Favourites and places (the BCU's stations, custody and A&E), Search log, Account.
+- **Account:** settings set once: Profile (service, vehicle, operating area with folding regions and BCUs, roads), Location sharing, Map and voice, Offline map, Saved blocks, Testing, Privacy and data.
+- **Sign on / Sign off:** stops all sharing at once.
+- **Locate:** ask a colleague's phone for its position now. They're told, and can turn it off.
+- **EMER (in development):** an emergency location for the team. It sends a full-screen alert, three beeps, then "(callsign) needs urgent assistance", and flashes on every map. It is not an emergency service: the terms (section 7) say so.
+- **Area search:** roads driven inside the circle coloured by age.
+- **Pursuit:** closest point of interest (school, park, square, estate, station…).
+- **Maps:** places only from street level.
+- **Teams:** each team lasts 12 hours, then it and everything in it is deleted everywhere.
+- **Speed (4 Dec):** the maps re-sent every layer on every GPS fix. Now each layer is sent only when it changes. In a production build on the Search screen with the demo drive, the main thread went from about 4.6 s busy in every 20 s to none.
+
+**Next:**
+- the PM's overnight findings;
+- a phone build;
+- then possibly push notifications for EMER and Locate (they only reach phones with BlueRoute open);
+- a "nearest unsearched road" button and drawing a search area.

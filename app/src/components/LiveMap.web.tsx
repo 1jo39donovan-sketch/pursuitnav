@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { DEMO_MODE, MAP_STYLES, region } from "../config";
 import { useImageryOffered } from "./imagery";
 import { hasEmer, useFlash } from "./useFlash";
+import { useMapData } from "./useMapData";
 import { useTransportLines } from "./transportLines";
 import { SERVICES_BADGE_LAYER } from "./mapServices";
 import { useSearch } from "../search/SearchProvider";
@@ -59,16 +60,13 @@ import {
   MARKER_MIN_ZOOM,
   MARKER_LABEL_LAYOUT,
   MARKER_LABEL_PAINT,
-  destinationGeoJSON,
   DESTINATION_NUMBER_LAYOUT,
   DESTINATION_NUMBER_PAINT,
-  pointsGeoJSON,
   RESTRICTION_CIRCLE_PAINT,
   RESTRICTION_LABEL_LAYOUT,
   RESTRICTION_LABEL_PAINT,
   ROUTE_CASING_PAINT,
   ROUTE_LINE_PAINT,
-  routesGeoJSON,
   type LiveMapProps,
   type MarkerProperties,
   VEHICLE_IMAGE,
@@ -484,17 +482,21 @@ export function LiveMap({
     }
   }, [rotates, loaded]);
 
-  useEffect(() => {
+  // Each layer is sent to MapLibre only when its own data changes: sending
+  // them all on every GPS fix made phones lag (4 Dec).
+  const { routesData, destinationData, restrictionsData } = useMapData(routes, destination, destinationNumber, restrictions);
+  const setSource = (id: string, data: GeoJSON.GeoJSON) => {
     const m = map.current;
-    if (!m || !loaded) return;
-    const set = (id: string, data: GeoJSON.GeoJSON) => (m.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
-    set("routes", routesGeoJSON(routes));
-    set("destination", destinationGeoJSON(destination, destinationNumber));
-    set("places", markers ?? EMPTY_COLLECTION);
-    set("restrictions", pointsGeoJSON(restrictions));
-    set("labels", labels ?? EMPTY_COLLECTION);
-    set("team", team ?? EMPTY_COLLECTION);
-  }, [routes, destination, destinationNumber, markers, restrictions, labels, team, loaded, styleVersion]);
+    if (m && loaded) (m.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
+  };
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => setSource("routes", routesData), [routesData, loaded, styleVersion]);
+  useEffect(() => setSource("destination", destinationData), [destinationData, loaded, styleVersion]);
+  useEffect(() => setSource("places", markers ?? EMPTY_COLLECTION), [markers, loaded, styleVersion]);
+  useEffect(() => setSource("restrictions", restrictionsData), [restrictionsData, loaded, styleVersion]);
+  useEffect(() => setSource("labels", labels ?? EMPTY_COLLECTION), [labels, loaded, styleVersion]);
+  useEffect(() => setSource("team", team ?? EMPTY_COLLECTION), [team, loaded, styleVersion]);
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   // An EMER flashes red and white.
   const flash = useFlash(hasEmer(team));
