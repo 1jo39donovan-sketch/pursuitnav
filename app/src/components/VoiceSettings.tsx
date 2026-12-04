@@ -61,7 +61,7 @@ export function VoiceSettings({ onChange }: { onChange?: () => void }) {
   );
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>Voice</Text>
+      <Text style={styles.label}>Phone voice (when a recording isn’t available)</Text>
       {voices && voices.length === 0 ? (
         <Text style={styles.meta}>This phone didn’t list its voices: its default voice is used.</Text>
       ) : (

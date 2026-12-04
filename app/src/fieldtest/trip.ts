@@ -67,7 +67,15 @@ export type TripEvent = { t: number } & (
   | { type: "reroute"; trigger: RerouteTrigger; startedAt: number; ms: number; outcome: RerouteOutcome; kindBefore: string; kindAfter: string }
   | { type: "speech"; text: string }
   /** What the phone did with a prompt: started it, finished it, or cut it off. */
-  | { type: "speech-state"; state: "start" | "done" | "stopped"; text: string }
+  | {
+      type: "speech-state";
+      state: "start" | "done" | "stopped";
+      text: string;
+      /** How it was spoken: a recorded clip or the phone's voice (newer recordings). */
+      path?: "clip" | "phone voice";
+      /** The phone voice's name ("Martha (Enhanced)", "en-gb-x-gba-local"); null for a clip. */
+      voice?: string | null;
+    }
   | { type: "signal"; state: "no-signal" | "no-answer" | "online" }
   | ({ type: "mark"; tag: MarkTag } & Pos)
   | { type: "eta"; etaS: number }

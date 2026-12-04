@@ -4,6 +4,8 @@
 // them, keeps them in memory only and deletes them after 12 hours at most.
 // Everyone holding the team code can read a team message: "to" only decides
 // whose screen it pops up on. Pure, so it can be tested.
+import { spokenCallsign } from "../navigation/callsign";
+
 
 export type MessageKind = "go" | "caution" | "note";
 
@@ -94,7 +96,7 @@ export function spokenArrival(m: TeamMessage): string {
   const what = m.kind === "go" ? "Go to" : m.kind === "caution" ? "Caution at" : "Note";
   const where = m.place ? ` ${m.place.label}` : "";
   const note = m.text ? `${m.kind === "note" ? ": " : ". "}${m.text.slice(0, 120)}` : "";
-  return `Team message from ${m.cs}. ${what}${where}${note}`.replace(/\s+/g, " ").trim();
+  return `Team message from ${spokenCallsign(m.cs)}. ${what}${where}${note}`.replace(/\s+/g, " ").trim();
 }
 
 function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {

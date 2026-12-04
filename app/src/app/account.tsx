@@ -13,8 +13,10 @@ import { looksOffered, MAP_LOOK_NAMES, type MapLook } from "../components/mapLoo
 import { OfflineMapSection } from "../components/OfflineMapSection";
 import { Section, settingsStyles as baseStyles } from "../components/SettingsSection";
 import { ShareSettings } from "../components/TeamSection";
+import { RecordedVoicePicker } from "../components/RecordedVoicePicker";
 import { VoiceSettings } from "../components/VoiceSettings";
 import { timingsText, useRouteTimings } from "../navigation/timings";
+import { naturalPromptsOn, setNaturalPrompts } from "../navigation/clipPlayer";
 import { voiceSettings } from "../navigation/speaker";
 import { store } from "../storage/store";
 import { useTeam } from "../team/TeamProvider";
@@ -103,6 +105,7 @@ export default function AccountScreen() {
   }, []);
   const { savedPlaces, deletePlace, places } = useSearch();
   const team = useTeam();
+  const [naturalPrompts, setNaturalPromptsState] = useState(() => naturalPromptsOn());
   // The voice and speed live outside the session: re-read for the summary when changed.
   const [, setVoiceTick] = useState(0);
   // Which sections are open, kept for next time. At first: the profile until
@@ -308,7 +311,28 @@ export default function AccountScreen() {
                 trackColor={{ false: palette.line, true: palette.amber }}
               />
             </View>
+            {voice && <RecordedVoicePicker />}
             {voice && <VoiceSettings onChange={() => setVoiceTick((n) => n + 1)} />}
+            <View style={styles.toggleRow}>
+              <View style={styles.placeText}>
+                <Text style={styles.placeName} nativeID="clips-label">
+                  Natural recorded prompts
+                </Text>
+                <Text style={styles.placeMeta}>
+                  On: the recorded voice above says EMER callsigns and fixed prompts. Off, or if a recording won’t
+                  play, the phone’s voice says everything.
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabelledBy="clips-label"
+                value={naturalPrompts}
+                onValueChange={(on) => {
+                  setNaturalPrompts(on);
+                  setNaturalPromptsState(on);
+                }}
+                trackColor={{ false: palette.line, true: palette.amber }}
+              />
+            </View>
             <View style={styles.toggleRow}>
               <Text style={[styles.placeName, styles.placeText]} nativeID="pursuit-label">
                 Pursuit tab

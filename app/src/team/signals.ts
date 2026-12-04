@@ -3,6 +3,7 @@
 // them; in memory only; gone after 12 hours at most), but they drive the app
 // rather than being read as notes. An older app can't read them and ignores
 // them. Pure, so it can be tested.
+import { spokenCallsign } from "../navigation/callsign";
 import type { MessagePlace, SealedMessage } from "./messages";
 
 export type SignalKind =
@@ -192,9 +193,13 @@ export function emerHeadline(e: EmerState): string {
   return `${e.who} needs urgent assistance`;
 }
 
-/** What's said aloud when an EMER arrives, after three beeps: just "NI-14 needs urgent assistance". */
+/**
+ * What's said aloud when an EMER arrives, after three beeps, by the phone's
+ * voice when the recorded clips can't: the same sentence the clips make,
+ * "Charlie November two one Earlies, needs urgent assistance."
+ */
 export function spokenEmer(e: EmerState): string {
-  return emerHeadline(e);
+  return `${spokenCallsign(e.who)}, needs urgent assistance.`;
 }
 
 // ---- Area search ----

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Maneuver } from "../../api/routes";
 import type { Progress } from "../progress";
-import { nextCallout, promptDistances, spokenDistance, spokenPlace } from "../voice";
+import { CHAIN_WITHIN_M, nextCallout, nowPhrase, promptDistances, spokenDistance, spokenPlace } from "../voice";
 
 const m = (instruction: string, beginShapeIndex: number): Maneuver => ({
   type: 10,
@@ -63,7 +63,7 @@ describe("calls scaled to speed", () => {
     expect(fast).toEqual([
       "Drive north on Holloway Road.",
       "In half a mile, turn right onto Seven Sisters Road.",
-      "Turn right onto Seven Sisters Road.",
+      "Turn right now.",
     ]);
     // The "now" call at 100 m, not 60 m as in town.
     const said = new Set(["start", "turn:5:early"]);
@@ -77,7 +77,7 @@ describe("spoken directions", () => {
     expect(drive([900, 800, 400, 380, 300, 120, 60, 40, 10])).toEqual([
       "Drive north on Holloway Road.",
       "In a quarter of a mile, turn right onto Seven Sisters Road.",
-      "Turn right onto Seven Sisters Road.",
+      "Turn right now.",
     ]);
   });
 
@@ -136,8 +136,9 @@ describe("prompts that don't cut each other off", () => {
     first.covers?.forEach((k) => said.add(k));
     expect(nextCallout(at(130), said)).toBeNull();
     // The turn itself is still called, and may cut in.
+    // The road was named in the first line: now just the manoeuvre.
     expect(nextCallout(at(50), said)).toMatchObject({
-      text: "Turn right onto Seven Sisters Road.",
+      text: "Turn right now.",
       priority: "urgent",
     });
   });
@@ -156,7 +157,7 @@ describe("prompts that don't cut each other off", () => {
     later.add(start.key);
     start.covers?.forEach((k) => later.add(k));
     expect(nextCallout(at(100), later)).toBeNull();
-    expect(nextCallout(at(50), later)?.text).toBe("Turn right onto Seven Sisters Road.");
+    expect(nextCallout(at(50), later)?.text).toBe("Turn right now.");
   });
 
   it("starts with the road's name, never a slash", () => {
@@ -169,5 +170,78 @@ describe("prompts that don't cut each other off", () => {
     expect(nextCallout({ ...p, distanceToNextM: 300 } as Progress, new Set(["start"]))?.text).toBe(
       "In 350 yards, turn left onto Union Road.",
     );
+  });
+});
+
+describe("the turn-now call and close turns", () => {
+  it("says only the manoeuvre and 'now' once the road has been named", () => {
+    expect(drive([400, 300, 60])).toEqual([
+      "Drive north on Holloway Road.",
+      "In 350 yards, turn right onto Seven Sisters Road.",
+      "Turn right now.",
+    ]);
+  });
+
+  it("keeps the full instruction when the road was never named", () => {
+    const said = new Set(["start"]);
+    expect(nextCallout(at(50), said)?.text).toBe("Turn right onto Seven Sisters Road.");
+  });
+
+  it("words each manoeuvre type from the table", () => {
+    expect(nowPhrase({ type: 15 })).toBe("Turn left now.");
+    expect(nowPhrase({ type: 10 })).toBe("Turn right now.");
+    expect(nowPhrase({ type: 16 })).toBe("Bear left now.");
+    expect(nowPhrase({ type: 11 })).toBe("Turn sharp right now.");
+    expect(nowPhrase({ type: 12 })).toBe("Make a U-turn now.");
+    expect(nowPhrase({ type: 24 })).toBe("Keep left now.");
+    expect(nowPhrase({ type: 23 })).toBe("Keep right now.");
+    expect(nowPhrase({ type: 20 })).toBe("Take the exit on the right now.");
+    expect(nowPhrase({ type: 19 })).toBe("Take the slip road on the left now.");
+    // Roundabouts, straight on and arrivals keep their full wording.
+    expect(nowPhrase({ type: 26 })).toBeNull();
+    expect(nowPhrase({ type: 22 })).toBeNull();
+    expect(nowPhrase({ type: 5 })).toBeNull();
+  });
+
+  it("chains a second turn close behind into the approach call, naming its road", () => {
+    const next = { ...m("Turn left onto Clapham Road.", 5), type: 15, lengthM: CHAIN_WITHIN_M - 30 };
+    const after = { ...m("Turn right onto Union Road.", 8), type: 10, streetNames: ["Union Road"] };
+    const p = { ...at(300), next, after } as unknown as Progress;
+    const c = nextCallout(p, new Set(["start"]))!;
+    expect(c.text).toBe("In 350 yards, turn left onto Clapham Road, then turn right onto Union Road.");
+    expect(c.covers).toEqual(["turn:8:early"]);
+    // Further apart: no chain.
+    const far = { ...p, next: { ...next, lengthM: CHAIN_WITHIN_M + 100 } } as unknown as Progress;
+    expect(nextCallout(far, new Set(["start"]))?.text).toBe("In 350 yards, turn left onto Clapham Road.");
+  });
+});
+
+describe("a chained turn's own 'now' call (PM's review of #174)", () => {
+  const next = { ...m("Turn left onto Clapham Road.", 5), type: 15, lengthM: CHAIN_WITHIN_M - 30 };
+  /** The approach to the first turn (chaining the second), then the second turn's "now" call. */
+  function playChain(after: Maneuver) {
+    const said = new Set<string>(["start"]);
+    const early = nextCallout({ ...at(300), next, after } as unknown as Progress, said)!;
+    said.add(early.key);
+    early.covers?.forEach((k) => said.add(k));
+    // Past the first turn: the second is next, 60 m away.
+    const now = nextCallout({ ...at(60), current: next, next: after, after: null } as unknown as Progress, said)!;
+    return { early: early.text, now: now.text };
+  }
+
+  it("names the second road on the approach, so its 'now' call can be short", () => {
+    const after = { ...m("Turn right onto Union Road.", 8), type: 10, streetNames: ["Union Road"] };
+    expect(playChain(after)).toEqual({
+      early: "In 350 yards, turn left onto Clapham Road, then turn right onto Union Road.",
+      now: "Turn right now.",
+    });
+  });
+
+  it("keeps the full instruction when the chain couldn't name the road", () => {
+    const after = { ...m("Turn right onto Union Road.", 8), type: 10, streetNames: [] };
+    expect(playChain(after)).toEqual({
+      early: "In 350 yards, turn left onto Clapham Road, then turn right.",
+      now: "Turn right onto Union Road.",
+    });
   });
 });

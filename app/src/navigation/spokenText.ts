@@ -5,12 +5,17 @@
 /** A road number: A3, B221, M25, A40(M). */
 const REF = String.raw`[ABM]\d{1,4}(?:\(M\))?`;
 
+/** Who speaks: the phone's own voice, or recorded clips / a better engine later. */
+export type SpeechEngine = "phone" | "recorded";
+
 /**
  * London names a phone's voice often says wrongly, spelt as they sound (a
  * British voice already gets most, like Clapham, right). Whole
  * words only, so "Southwark Bridge Road" becomes "Suthuck Bridge Road".
+ * Respellings like "Hoe-bun" are for the phone's voice only: a recorded or
+ * better voice says the real name properly, so its list is empty.
  */
-const SAY_AS: Record<string, string> = {
+const PHONE_SAY_AS: Record<string, string> = {
   Southwark: "Suthuck",
   Marylebone: "Marli-bun",
   Holborn: "Hoe-bun",
@@ -27,6 +32,12 @@ const SAY_AS: Record<string, string> = {
   Ruislip: "Rye-slip",
   Streatham: "Stret-um",
   Fulham: "Fullum",
+};
+
+/** Respellings per engine. */
+export const LEXICON: Record<SpeechEngine, Record<string, string>> = {
+  phone: PHONE_SAY_AS,
+  recorded: {},
 };
 
 /** "A40(M)" read as "A40 motorway", and a bare number on a road as "the A3". */
@@ -52,12 +63,15 @@ export function speakable(text: string): string {
     .trim();
 }
 
-/** London names spelt as they're said, for whatever the voice reads. */
-export function pronounced(text: string): string {
+/** London names spelt as they're said, for the engine that will say them (the phone's voice by default). */
+export function pronounced(text: string, engine: SpeechEngine = "phone"): string {
   let s = text;
-  for (const [word, said] of Object.entries(SAY_AS)) s = s.replace(new RegExp(`\\b${word}\\b`, "g"), said);
+  for (const [word, said] of Object.entries(LEXICON[engine])) s = s.replace(new RegExp(`\\b${word}\\b`, "g"), said);
   return s;
 }
+
+/** Callsigns: see callsign.ts (NATO words, BCU shift words). */
+export { spokenCallsign } from "./callsign";
 
 /** The road's name if it has one, else its number ("Clapham Road", "the A3"). */
 export function spokenRoad(streetNames: readonly string[]): string | null {

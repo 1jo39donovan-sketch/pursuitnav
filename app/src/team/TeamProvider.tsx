@@ -11,8 +11,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { deleteMember, deleteMessage, getMembers, NoTeamError, postMessage, putMember } from "../api/teams";
 import { useLocation } from "../location/LocationProvider";
 import { useNavigation } from "../navigation/NavigationProvider";
-import { say, sayEmer } from "../navigation/speaker";
+import { announceEmer, say } from "../navigation/speaker";
 import { playEmerBeeps } from "../navigation/alertSound";
+import { emerClips } from "../navigation/clips";
+import { recordedVoice } from "../navigation/clipPlayer";
 import { BOROUGHS } from "../search/boroughs";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
@@ -492,9 +494,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         const freshEmers = liveEmers(sigs, Date.now()).filter(
           (e) => !e.emer.mine && !announced.current.has(e.emer.id),
         );
-        // Three beeps, then "NI-14 needs urgent assistance" in the good voice.
+        // Three beeps, then the callsign and "needs urgent assistance" from
+        // recorded clips if all are recorded, else the phone's voice. Nothing
+        // else is said in between (speaker.announceEmer).
         const first = freshEmers[0];
-        if (seen.current && first) void playEmerBeeps().then(() => sayEmer(spokenEmer(first)));
+        if (seen.current && first)
+          void announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first), playEmerBeeps);
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
         setClock(Date.now());
