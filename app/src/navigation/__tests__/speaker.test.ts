@@ -10,6 +10,9 @@ const speech = vi.hoisted(() => ({
 }));
 vi.mock("expo-speech", () => speech);
 vi.mock("../../storage/store", () => ({ store: { getSetting: () => null, setSetting: () => {} } }));
+// Recorded clips: none by default; a test can say one played.
+const clip = vi.hoisted(() => ({ play: vi.fn((_text: string, _done: () => void) => false) }));
+vi.mock("../clipPlayer", () => ({ playPromptClip: (text: string, done: () => void) => clip.play(text, done) }));
 
 describe("choosing a voice", () => {
   it("puts the phone's best British voices first and leaves out novelty voices", () => {
@@ -82,5 +85,75 @@ describe("natural or basic voice", () => {
     ]);
     expect(premium[0]!.name).toBe("Serena (Premium)");
     expect(hasNaturalVoice(premium)).toBe(true);
+  });
+});
+
+describe("Android voices", () => {
+  // As expo-speech lists them on an Android phone with Google's speech engine:
+  // identifier = name, quality "Enhanced" or "Default", "-local" or "-network".
+  const android = [
+    { identifier: "en-gb-x-gba-network", name: "en-gb-x-gba-network", language: "en-GB", quality: "Enhanced" },
+    { identifier: "en-gb-x-gba-local", name: "en-gb-x-gba-local", language: "en-GB", quality: "Enhanced" },
+    { identifier: "en-gb-x-rjs-local", name: "en-gb-x-rjs-local", language: "en-GB", quality: "Default" },
+    { identifier: "en-gb-x-gbd-network", name: "en-gb-x-gbd-network", language: "en-GB", quality: "Enhanced" },
+    { identifier: "en-us-x-sfg-local", name: "en-us-x-sfg-local", language: "en-US", quality: "Enhanced" },
+  ];
+
+  it("puts an Enhanced voice on the phone first, then Enhanced network voices, then Default", () => {
+    expect(rankVoices(android).map((v) => v.name)).toEqual([
+      "en-gb-x-gba-local",
+      "en-gb-x-gba-network",
+      "en-gb-x-gbd-network",
+      "en-gb-x-rjs-local",
+    ]);
+  });
+
+  it("leaves network voices out with no signal", () => {
+    expect(rankVoices(android, { online: false }).map((v) => v.name)).toEqual(["en-gb-x-gba-local", "en-gb-x-rjs-local"]);
+  });
+
+  it("says truthfully whether the best is natural", async () => {
+    const { hasNaturalVoice } = await import("../speaker");
+    expect(hasNaturalVoice(rankVoices(android))).toBe(true);
+    const basicOnly = rankVoices([
+      { identifier: "en-gb-x-rjs-local", name: "en-gb-x-rjs-local", language: "en-GB", quality: "Default" },
+    ]);
+    expect(hasNaturalVoice(basicOnly)).toBe(false);
+  });
+
+  it("keeps iPhone Premium above Enhanced with the Android rules added", () => {
+    const ios = [
+      { identifier: "com.apple.voice.enhanced.en-GB.Martha", name: "Martha (Enhanced)", language: "en-GB", quality: "Enhanced" },
+      { identifier: "com.apple.voice.premium.en-GB.Malcolm", name: "Malcolm (Premium)", language: "en-GB" },
+      { identifier: "com.apple.voice.compact.en-GB.Daniel", name: "Daniel", language: "en-GB", quality: "Default" },
+    ];
+    expect(rankVoices(ios, { online: false }).map((v) => v.name)).toEqual([
+      "Malcolm (Premium)",
+      "Martha (Enhanced)",
+      "Daniel",
+    ]);
+  });
+});
+
+describe("recorded clips", () => {
+  it("plays a recorded clip instead of the voice, and tells the recorder which path spoke", async () => {
+    const { onSpeech } = await import("../speaker");
+    const events: string[] = [];
+    onSpeech((state, text, by) => events.push(`${state}:${by.path}:${text}`));
+    speech.speak.mockClear();
+    let finish = () => {};
+    clip.play.mockImplementationOnce((_t, done) => {
+      finish = done;
+      return true;
+    });
+    say("Turn left now.", "urgent");
+    finish();
+    expect(speech.speak).not.toHaveBeenCalled();
+    expect(events).toEqual(["start:clip:Turn left now.", "done:clip:Turn left now."]);
+    // No clip (or it won't play): the phone's voice, at once.
+    events.length = 0;
+    say("Turn left onto Clapham Road.", "urgent");
+    expect(speech.speak).toHaveBeenCalledTimes(1);
+    onSpeech(null);
   });
 });

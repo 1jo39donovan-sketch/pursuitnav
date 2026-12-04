@@ -285,8 +285,8 @@ export function briefInstruction(text: string): string {
 
 const ROAD_REF = String.raw`[ABM]\d{1,4}(?:\(M\))?`;
 
-/** The way to go, for a turn that stays on the road you're already on. */
-const VERB: Record<number, string> = {
+/** The way to go, for a turn that stays on the road you're already on (also the spoken "now" call). */
+export const VERB: Record<number, string> = {
   9: "slight right",
   10: "right",
   11: "sharp right",

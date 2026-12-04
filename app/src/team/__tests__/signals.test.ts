@@ -75,7 +75,7 @@ describe("EMER", () => {
     expect(live[0]!.who).toBe("NI14");
     expect(live[0]!.responders).toEqual(["NW30", "ME"]);
     expect(live[0]!.imResponding).toBe(true);
-    expect(spokenEmer(live[0]!)).toBe("NI14 needs urgent assistance");
+    expect(spokenEmer(live[0]!)).toBe("N I, one four, needs urgent assistance");
     const end = sig({ sig: "emer-end", ref: e.id }, "nw30");
     expect(liveEmers([e, going, end], NOW)).toHaveLength(0);
   });

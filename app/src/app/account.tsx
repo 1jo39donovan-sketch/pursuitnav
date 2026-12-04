@@ -15,6 +15,7 @@ import { Section, settingsStyles as baseStyles } from "../components/SettingsSec
 import { ShareSettings } from "../components/TeamSection";
 import { VoiceSettings } from "../components/VoiceSettings";
 import { timingsText, useRouteTimings } from "../navigation/timings";
+import { naturalPromptsOn, setNaturalPrompts } from "../navigation/clipPlayer";
 import { voiceSettings } from "../navigation/speaker";
 import { store } from "../storage/store";
 import { useTeam } from "../team/TeamProvider";
@@ -103,6 +104,7 @@ export default function AccountScreen() {
   }, []);
   const { savedPlaces, deletePlace, places } = useSearch();
   const team = useTeam();
+  const [naturalPrompts, setNaturalPromptsState] = useState(() => naturalPromptsOn());
   // The voice and speed live outside the session: re-read for the summary when changed.
   const [, setVoiceTick] = useState(0);
   // Which sections are open, kept for next time. At first: the profile until
@@ -309,6 +311,26 @@ export default function AccountScreen() {
               />
             </View>
             {voice && <VoiceSettings onChange={() => setVoiceTick((n) => n + 1)} />}
+            <View style={styles.toggleRow}>
+              <View style={styles.placeText}>
+                <Text style={styles.placeName} nativeID="clips-label">
+                  Natural recorded prompts
+                </Text>
+                <Text style={styles.placeMeta}>
+                  Short recorded phrases (EMER callsigns, “Turn left now”, “Re-routing”) instead of the phone’s voice,
+                  where a recording is in the app. Anything else, or if a recording won’t play, uses the phone’s voice.
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabelledBy="clips-label"
+                value={naturalPrompts}
+                onValueChange={(on) => {
+                  setNaturalPrompts(on);
+                  setNaturalPromptsState(on);
+                }}
+                trackColor={{ false: palette.line, true: palette.amber }}
+              />
+            </View>
             <View style={styles.toggleRow}>
               <Text style={[styles.placeName, styles.placeText]} nativeID="pursuit-label">
                 Pursuit tab

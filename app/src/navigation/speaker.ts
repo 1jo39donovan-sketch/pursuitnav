@@ -6,6 +6,7 @@
 import * as Speech from "expo-speech";
 
 import { store } from "../storage/store";
+import { playPromptClip } from "./clipPlayer";
 import { pronounced } from "./spokenText";
 
 export interface VoiceOption {
@@ -26,6 +27,10 @@ function scoreOf(v: { identifier: string; name: string; quality?: string; langua
   if (/google/.test(id)) s += 20;
   // The default where there is a choice (17 Nov 2026): Chrome's male British Google voice over its female one.
   if (/google uk english male/.test(id)) s += 3;
+  // Android (expo-speech gives identifier = name, e.g. "en-gb-x-gbb-local",
+  // with quality "Enhanced" or "Default": never "google" or "premium").
+  // Voices on the phone first: they work with no signal.
+  if (/-local\b/.test(id)) s += 5;
   if (/network/.test(id)) s -= 5; // needs signal
   // Apple's novelty voices aren't for directions.
   if (
@@ -49,9 +54,12 @@ export function hasNaturalVoice(ranked: readonly VoiceOption[]): boolean {
 /** British English voices on the phone, best first (other English as a fallback when there are none). */
 export function rankVoices(
   voices: readonly { identifier: string; name: string; quality?: string; language: string }[],
+  /** Without signal, network voices (Android's "-network") can't speak: left out. */
+  opts: { online?: boolean } = {},
 ): VoiceOption[] {
-  const gb = voices.filter((v) => /^en[-_]gb/i.test(v.language));
-  const pool = gb.length ? gb : voices.filter((v) => /^en/i.test(v.language));
+  const usable = opts.online === false ? voices.filter((v) => !isNetworkVoice(v)) : voices;
+  const gb = usable.filter((v) => /^en[-_]gb/i.test(v.language));
+  const pool = gb.length ? gb : usable.filter((v) => /^en/i.test(v.language));
   const ranked = pool
     .map((v) => ({ id: v.identifier, name: cleanName(v.name), language: v.language, score: scoreOf(v) }))
     .filter((v) => v.score > -50)
@@ -59,6 +67,11 @@ export function rankVoices(
   // Safari lists some voices twice ("Daniel", "Daniel"): keep the better of each name.
   const seen = new Set<string>();
   return ranked.filter((v) => !seen.has(v.name) && seen.add(v.name));
+}
+
+/** A voice that needs signal to speak (Android's "en-gb-x-gbd-network"). */
+export function isNetworkVoice(v: { identifier: string; name: string }): boolean {
+  return /network/i.test(`${v.identifier} ${v.name}`);
 }
 
 /** "Serena (Enhanced)" stays; "com.apple.voice.compact.en-GB.Daniel" becomes "Daniel". */
@@ -105,14 +118,28 @@ const VOICES_WAIT_MS = 1500;
 // else the best there is. Speaking never waits for it; until it's known the
 // phone's default voice speaks.
 let best: string | undefined;
+/** Its name, for the field-test recorder. */
+let bestName: string | null = null;
 let looked = false;
+/** Whether the phone has signal (navigation tells us): network voices only then. */
+let online = true;
+
+/** Navigation's link state: with no signal, the voice is chosen from those on the phone. */
+export function setVoiceOnline(on: boolean) {
+  if (on === online) return;
+  online = on;
+  best = undefined;
+  looked = false;
+  lookForVoice();
+}
 function lookForVoice() {
   if (looked) return;
   looked = true;
   void voicesSoon().then((voices) => {
-    const ranked = rankVoices(voices);
+    const ranked = rankVoices(voices, { online });
     const chosen = voiceSettings().voiceId;
     best = ranked.find((v) => v.id === chosen)?.id ?? ranked[0]?.id;
+    bestName = ranked.find((v) => v.id === best)?.name ?? null;
     // Nothing listed yet (Safari fills the list late): look again next time.
     if (!voices.length) looked = false;
   });
@@ -134,16 +161,22 @@ let speaking = false;
 let queue: Queued[] = [];
 
 export type SpeechState = "start" | "done" | "stopped";
-let heard: ((state: SpeechState, text: string) => void) | null = null;
-/** Tells the field-test recorder when each prompt starts, finishes or is cut off. */
-export function onSpeech(listener: ((state: SpeechState, text: string) => void) | null) {
+/** Which way a prompt was spoken, for the field-test recorder: a recorded clip or the phone's voice (and which). */
+export interface SpokenBy {
+  path: "clip" | "phone voice";
+  voice: string | null;
+}
+type Heard = (state: SpeechState, text: string, by: SpokenBy) => void;
+let heard: Heard | null = null;
+/** Tells the field-test recorder when each prompt starts, finishes or is cut off, and how it was spoken. */
+export function onSpeech(listener: Heard | null) {
   heard = listener;
 }
 /** If the phone never says a prompt finished, carry on after this. */
 const STUCK_MS = 12_000;
 let stuck: ReturnType<typeof setTimeout> | undefined;
 
-function sayNow(text: string, voice?: string) {
+function sayNow(text: string, voice?: string, voiceName?: string | null) {
   lookForVoice();
   speaking = true;
   clearTimeout(stuck);
@@ -154,6 +187,19 @@ function sayNow(text: string, voice?: string) {
     next();
   };
   stuck = setTimeout(done, STUCK_MS);
+  // A recorded clip for exactly this prompt, if there is one: started at once,
+  // or not at all (then the phone's voice, below). Same queue either way.
+  const clip: SpokenBy = { path: "clip", voice: null };
+  if (
+    playPromptClip(text, () => {
+      heard?.("done", text, clip);
+      done();
+    })
+  ) {
+    heard?.("start", text, clip);
+    return;
+  }
+  const by: SpokenBy = { path: "phone voice", voice: (voice ? voiceName : bestName) ?? "phone default" };
   // Called straight away, not after waiting for anything: Safari only lets a
   // page speak promptly, and a prompt said late is about a junction passed.
   Speech.speak(pronounced(text), {
@@ -162,18 +208,18 @@ function sayNow(text: string, voice?: string) {
     rate: RATES[voiceSettings().rate],
     // iOS: its own audio session, so music or a radio app is lowered, not stopped.
     useApplicationAudioSession: false,
-    onStart: () => heard?.("start", text),
+    onStart: () => heard?.("start", text, by),
     onDone: () => {
-      heard?.("done", text);
+      heard?.("done", text, by);
       done();
     },
     onStopped: () => {
-      heard?.("stopped", text);
+      heard?.("stopped", text, by);
       clearTimeout(stuck);
       speaking = false;
     },
     onError: () => {
-      heard?.("stopped", text);
+      heard?.("stopped", text, by);
       done();
     },
   });
@@ -261,7 +307,7 @@ export function testVoice(onState: (s: TestState) => void = () => {}) {
  * out in the phone's basic voice (4 Dec). Cuts off anything being said.
  */
 export async function sayEmer(text: string) {
-  const ranked = rankVoices(await voicesSoon());
+  const ranked = rankVoices(await voicesSoon(), { online });
   const chosen = voiceSettings().voiceId;
   const voice =
     ranked.find((v) => v.id === chosen) ??
@@ -271,5 +317,5 @@ export async function sayEmer(text: string) {
   queue = [];
   void Speech.stop();
   speaking = false;
-  sayNow(text, voice?.id);
+  sayNow(text, voice?.id, voice?.name ?? null);
 }

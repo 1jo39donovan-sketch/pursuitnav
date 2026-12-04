@@ -28,7 +28,7 @@ import {
   type LastReroute,
   type RerouteFailure,
 } from "../navigation/reroute";
-import { hush, onSpeech, say } from "../navigation/speaker";
+import { hush, onSpeech, say, setVoiceOnline } from "../navigation/speaker";
 import { speakable } from "../navigation/spokenText";
 import { arrivalSide, instructionWithPlace, nextCallout } from "../navigation/voice";
 import { noteTurnCard } from "../navigation/timings";
@@ -245,6 +245,8 @@ export default function NavigateScreen() {
   // re-routes need it. When it comes back: re-route at once if off the line,
   // otherwise make the refresh that failed, quietly (navigation/connectivity.ts).
   const [linkState, setLinkState] = useState<LinkState>(ONLINE);
+  // With no signal, the voice comes from those on the phone (Android's network voices can't speak).
+  useEffect(() => setVoiceOnline(linkState.link === "online"), [linkState.link]);
   const linkRef = useRef(linkState);
   const onLink = useCallback((event: LinkEvent) => {
     linkRef.current = nextLink(linkRef.current, event);
@@ -499,7 +501,7 @@ export default function NavigateScreen() {
   // recorder hears what the phone actually did with each prompt.
   useEffect(() => {
     hush();
-    onSpeech((state, text) => recorder.event({ type: "speech-state", state, text }));
+    onSpeech((state, text, by) => recorder.event({ type: "speech-state", state, text, path: by.path, voice: by.voice }));
     return () => {
       onSpeech(null);
       hush();

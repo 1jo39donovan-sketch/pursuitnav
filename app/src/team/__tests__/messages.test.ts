@@ -31,7 +31,7 @@ describe("team messages", () => {
 
   it("says who it's from and where, briefly", () => {
     const m = toMessage(sealed(), go, "me", 2000)!;
-    expect(spokenArrival(m)).toBe("Team message from DESK-1. Go to 54 Caledonian Road. Concern for welfare");
+    expect(spokenArrival(m)).toBe("Team message from D E S K, one. Go to 54 Caledonian Road. Concern for welfare");
   });
 
   it("finds a colleague's caution within 150 m, never your own", () => {
