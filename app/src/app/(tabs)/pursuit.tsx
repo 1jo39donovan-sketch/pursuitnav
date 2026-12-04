@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchPursuitInfo } from "../../api/pursuit";
 import { boroughAt, cardinal, generallyTowards } from "../../area/area";
+import { closestLandmark, LANDMARK_TYPES, landmarkName } from "../../area/closest";
 import { GpsStatus } from "../../components/GpsStatus";
 import { LiveMap } from "../../components/LiveMap";
 import { formatDistance } from "../../format";
@@ -159,6 +160,11 @@ export default function PursuitScreen() {
     () => (data.status === "ready" && places.status === "ready" ? data.index.namedAreas() : []),
     [data, places],
   );
+  // Places anyone on the radio would know, for "Closest".
+  const landmarks = useMemo(
+    () => (data.status === "ready" && places.status === "ready" ? data.index.pointsOfInterestOfType(LANDMARK_TYPES) : []),
+    [data, places],
+  );
 
 
   // A fix now and then comes without a speed: show the last one for a moment rather than "—".
@@ -180,6 +186,7 @@ export default function PursuitScreen() {
   const borough = fix ? boroughAt(fix.lat, fix.lng) : null;
   const heading = trace.course;
   const towards = fix && heading != null ? generallyTowards(fix.lat, fix.lng, heading, areas) : null;
+  const closest = fix ? closestLandmark(landmarks, fix, heading) : null;
 
   const speedCell = (
     <View style={[styles.cell, styles.speedCell]}>
@@ -256,6 +263,22 @@ export default function PursuitScreen() {
       </Text>
     </View>
   );
+  const closestCell = (
+    <View style={[styles.cell, styles.grow]}>
+      <Text style={styles.label} numberOfLines={1}>
+        Closest
+      </Text>
+      <Text style={styles.big} numberOfLines={1}>
+        {closest ? landmarkName(closest) : "—"}
+      </Text>
+      {closest && (
+        <Text style={styles.dist}>
+          {formatDistance(closest.distanceM)}
+          {closest.side ? ` ${closest.side}` : ""}
+        </Text>
+      )}
+    </View>
+  );
   const note = fix ? feedNote(feed, now) : null;
   const serverNote =
     note &&
@@ -284,6 +307,7 @@ export default function PursuitScreen() {
         {junctionCell}
         {towardsCell}
       </View>
+      <View style={styles.pair}>{closestCell}</View>
       {serverNote}
     </>
   );

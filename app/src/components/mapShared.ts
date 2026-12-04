@@ -1,6 +1,7 @@
 // Pieces shared by the phone (LiveMap.tsx) and browser (LiveMap.web.tsx) maps.
 import type {
   CircleLayerSpecification,
+  FilterSpecification,
   LineLayerSpecification,
   LngLat,
   SymbolLayerSpecification,
@@ -358,10 +359,47 @@ export const TEAM_LABEL_LAYOUT: SymbolLayerSpecification["layout"] = {
   "text-ignore-placement": true,
 };
 export function teamLabelPaint(theme: "night" | "day"): SymbolLayerSpecification["paint"] {
+  // An EMER's label is red.
+  const emer = ["boolean", ["get", "emer"], false] as ["boolean", ["get", string], boolean];
   return theme === "night"
-    ? { "text-color": "#86efac", "text-halo-color": "#0c1220", "text-halo-width": 2 }
-    : { "text-color": "#15803d", "text-halo-color": "#ffffff", "text-halo-width": 2 };
+    ? { "text-color": ["case", emer, "#ff8a8d", "#86efac"], "text-halo-color": "#0c1220", "text-halo-width": 2 }
+    : { "text-color": ["case", emer, "#c62828", "#15803d"], "text-halo-color": "#ffffff", "text-halo-width": 2 };
 }
+
+// The team source also carries lines (an area search's circle and the roads
+// driven in it) and EMERs: each layer takes only its own.
+const isPoint = ["==", ["geometry-type"], "Point"];
+const isEmer = ["boolean", ["get", "emer"], false];
+/** Colleagues and cautions (not EMERs). */
+export const TEAM_DOT_FILTER = ["all", isPoint, ["!", isEmer]] as unknown as FilterSpecification;
+/** Every point's label, EMERs included. */
+export const TEAM_LABEL_FILTER = isPoint as unknown as FilterSpecification;
+export const EMER_FILTER = ["all", isPoint, isEmer] as unknown as FilterSpecification;
+/** An EMER: big, flashing red and white (the map flips `flash` about every 0.7 s). */
+export function emerPaint(flash: boolean): CircleLayerSpecification["paint"] {
+  return {
+    "circle-color": flash ? "#ff2d2d" : "#ffffff",
+    "circle-radius": 13,
+    "circle-stroke-color": flash ? "#ffffff" : "#ff2d2d",
+    "circle-stroke-width": 5,
+  };
+}
+export const FLASH_MS = 700;
+/** An area search's edge: a dashed blue circle. */
+export const SEARCH_EDGE_FILTER = ["==", ["get", "line"], "search"] as unknown as FilterSpecification;
+export const SEARCH_EDGE_PAINT: LineLayerSpecification["paint"] = {
+  "line-color": "#3d8bff",
+  "line-width": 2.5,
+  "line-dasharray": [2, 2],
+};
+/** Roads driven in a search: green in the last 10 min, amber 10–30, brown after. */
+export const SEARCH_COVERED_FILTER = ["in", ["get", "line"], ["literal", ["fresh", "recent", "old"]]] as unknown as FilterSpecification;
+export const SEARCH_COVERED_PAINT: LineLayerSpecification["paint"] = {
+  "line-color": ["match", ["get", "line"], "fresh", "#3ccf8e", "recent", "#ffb627", "#b9822a"],
+  "line-width": 7,
+  "line-opacity": 0.85,
+};
+export const SEARCH_COVERED_LAYOUT: LineLayerSpecification["layout"] = { "line-cap": "round", "line-join": "round" };
 
 /** Points with a name, for the labels prop. */
 export function namedPoints(items: { name: string; lat: number; lng: number }[]): GeoJSON.FeatureCollection {

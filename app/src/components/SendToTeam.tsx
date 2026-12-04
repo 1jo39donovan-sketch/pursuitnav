@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { MAX_TEXT, MESSAGE_KINDS, type MessageKind, type MessagePlace } from "../team/messages";
+import { SEARCH_RADII } from "../team/signals";
+import { EmerSheet } from "./TeamSafety";
 import { useSession } from "../session/SessionProvider";
 import { useTeam, type TeamContact } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
@@ -21,12 +23,15 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   const hasCallsign = callsign.trim().length > 0;
   const kinds = MESSAGE_KINDS.filter((k) => (place ? k.needsPlace : !k.needsPlace));
   const [kind, setKind] = useState<MessageKind>(kinds[0]!.id);
+  // On a place: also an EMER there, or an area search around it.
+  const [special, setSpecial] = useState<"emer" | "search" | null>(null);
+  const [radius, setRadius] = useState<number>(600);
   const [to, setTo] = useState<TeamContact | null>(null);
   const [text, setText] = useState("");
   const [state, setState] = useState<{ status: "idle" | "sending" | "sent" | "error"; error?: string }>({ status: "idle" });
   // Only colleagues with a callsign can be picked: "No callsign" says nothing about who it is.
   const others = team.contacts.filter((m) => !m.me && m.callsign.trim() && m.callsign !== "No callsign");
-  const needsText = kind !== "go";
+  const needsText = special !== "search" && kind !== "go";
   const done = state.status === "sent";
   const canSend = hasCallsign && state.status !== "sending" && !done && (!needsText || text.trim().length > 0);
 
@@ -45,7 +50,8 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   const send = async () => {
     setState({ status: "sending" });
     try {
-      await team.send({ kind, to, text, place });
+      if (special === "search" && place) await team.startSearch({ place, r: radius, text });
+      else await team.send({ kind, to, text, place });
       setState({ status: "sent" });
       // Long enough to read; the button itself says so (PM desk test, 28 Nov:
       // a Go here sheet closed with "Sent." scrolled out of sight).
@@ -79,17 +85,52 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
             </>
           )}
           {place && <Text style={styles.place}>{place.label}</Text>}
-          <View style={styles.row}>{kinds.map((k) => chip(k.id, k.label, kind === k.id, () => setKind(k.id)))}</View>
-          <Text style={styles.label}>To</Text>
           <View style={styles.row}>
-            {chip("all", "Everyone", to === null, () => setTo(null))}
-            {others.map((m) => chip(m.memberId, m.callsign, to?.memberId === m.memberId, () => setTo(m)))}
+            {kinds.map((k) =>
+              chip(k.id, k.label, !special && kind === k.id, () => {
+                setSpecial(null);
+                setKind(k.id);
+              }),
+            )}
+            {place && chip("search", "Area search here", special === "search", () => setSpecial("search"))}
+            {place && chip("emer", "EMER here", special === "emer", () => setSpecial("emer"))}
           </View>
+          {special === "emer" && place && <EmerSheet place={place} onClose={onClose} />}
+          {special === "search" ? (
+            <>
+              <Text style={styles.label}>Radius</Text>
+              <View style={styles.row}>
+                {SEARCH_RADII.map((r) =>
+                  chip(`r${r}`, r < 1000 ? `${r} m` : `${r / 1000} km`, radius === r, () => setRadius(r)),
+                )}
+              </View>
+              <Text style={styles.small}>
+                The whole team is invited. Units who join share their position while searching, and the roads they
+                drive inside the circle are coloured by how long ago.
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.label}>To</Text>
+              <View style={styles.row}>
+                {chip("all", "Everyone", to === null, () => setTo(null))}
+                {others.map((m) => chip(m.memberId, m.callsign, to?.memberId === m.memberId, () => setTo(m)))}
+              </View>
+            </>
+          )}
           <TextInput
             accessibilityLabel="Message"
             value={text}
             onChangeText={(t) => setText(t.slice(0, MAX_TEXT))}
-            placeholder={kind === "caution" ? "What to watch for, e.g. dog loose, side gate" : kind === "go" ? "Note (optional)" : "Note"}
+            placeholder={
+              special === "search"
+                ? "What's being searched for, e.g. shoplifter, grey hoodie"
+                : kind === "caution"
+                  ? "What to watch for, e.g. dog loose, side gate"
+                  : kind === "go"
+                    ? "Note (optional)"
+                    : "Note"
+            }
             placeholderTextColor={palette.muted}
             multiline
             style={styles.input}
@@ -114,7 +155,13 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
               ]}
             >
               <Text style={styles.sendText}>
-                {state.status === "sending" ? "Sending…" : state.status === "sent" ? "Sent ✓" : "Send"}
+                {state.status === "sending"
+                  ? "Sending…"
+                  : state.status === "sent"
+                    ? "Sent ✓"
+                    : special === "search"
+                      ? "Start search"
+                      : "Send"}
               </Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={onClose} style={styles.cancel}>

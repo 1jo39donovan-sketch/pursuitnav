@@ -129,6 +129,22 @@ not to share your position at all (Never (desk)), for example in an office, and 
 <p>Senders decide what goes in a message. Don’t put anything in one that your service doesn’t allow on this app,
 including personal details about members of the public, unless your service has authorised you to.</p>
 
+<h2>Locate, EMER and area searches (only in a team)</h2>
+<p>These go out like team messages: encrypted on the sender’s phone with the team key, kept by the server in memory
+only, and deleted within 4 hours at most (a Locate request within 2 minutes, its answer within 15 minutes, an EMER within
+an hour).</p>
+<p><strong>Locate.</strong> Anyone in your team can ask your phone for its position now, even if you’ve chosen not to
+share it. Your phone answers once, to whoever asked, with your position and the nearest address, and tells you who
+asked. It never answers while you’re signed off or with Locate turned off (Account → Location sharing). At a police
+station, unless you share there, it says only that you’re at a police station.</p>
+<p><strong>EMER.</strong> Anyone in a team can send an emergency location to the whole team: their own position, a
+colleague’s last shared position, or a place. Everyone in the team sees it until someone stands it down or an hour
+passes. EMER is not an emergency service: it only reaches team phones with BlueRoute open, and can be late. Always use
+your radio.</p>
+<p><strong>Area searches.</strong> When you join an area search, your position and the times of the roads you drive
+are shared with the team while you’re in it, whatever you chose for sharing, so everyone can see which roads have been
+searched. Leave the search, or sign off, to stop.</p>
+
 <h2>Helping improve journey times (only if you turn it on)</h2>
 <p>Off unless you turn it on in Account → Privacy and data. While you navigate, the phone times each road it drives along and
 keeps only the road’s OpenStreetMap ID, the seconds it took, its length, and whether it was night, rush hour or

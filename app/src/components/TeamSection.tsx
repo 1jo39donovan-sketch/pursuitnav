@@ -11,6 +11,7 @@ import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
 import { SHARE_POLICIES } from "../team/sharePolicy";
 import { useFollowIn } from "../team/useFollowIn";
 import { SendToTeam } from "./SendToTeam";
+import { TeamSafetySection } from "./TeamSafety";
 import { routeToMessage } from "../team/routeToMessage";
 import { colors, fonts } from "../theme";
 import { Button } from "./Button";
@@ -157,7 +158,15 @@ export function TeamSection() {
         )}
         {confirmLeave ? (
           <>
-            <Button label="Yes, leave" variant="danger" onPress={team.leave} />
+            <Button
+              label="Yes, leave"
+              variant="danger"
+              onPress={() => {
+                // Joining again later shouldn't find "Yes, leave" still showing.
+                setConfirmLeave(false);
+                team.leave();
+              }}
+            />
             <Button label="Stay" onPress={() => setConfirmLeave(false)} />
           </>
         ) : (
@@ -170,6 +179,7 @@ export function TeamSection() {
         {team.sharing.why}. To change it: Account › Location sharing.
       </Text>
       <TeamMessages />
+      <TeamSafetySection />
       {copied === "copied" && <Text style={styles.meta}>Copied. Paste it in a message to your colleagues.</Text>}
       {copied === "failed" && <Text style={styles.error}>Couldn’t copy: press and hold the code to select it.</Text>}
       {others.length === 0 ? (
@@ -304,6 +314,23 @@ export function ShareSettings() {
           accessibilityLabelledBy="battery-label"
           value={team.batterySaver}
           onValueChange={team.setBatterySaver}
+          trackColor={{ false: palette.line, true: palette.amber }}
+        />
+      </View>
+      <View style={styles.toggle}>
+        <View style={styles.memberText}>
+          <Text style={styles.toggleName} nativeID="locate-label">
+            Allow Locate
+          </Text>
+          <Text style={styles.meta}>
+            On: anyone in your team can ask your phone for its position now, whatever you chose above. You’re told each
+            time. Never while you’re signed off; at a police station it says so instead of giving the spot.
+          </Text>
+        </View>
+        <Switch
+          accessibilityLabelledBy="locate-label"
+          value={team.allowLocate}
+          onValueChange={team.setAllowLocate}
           trackColor={{ false: palette.line, true: palette.amber }}
         />
       </View>
