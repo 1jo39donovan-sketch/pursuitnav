@@ -3,6 +3,7 @@
 // places from OpenStreetMap (shops, cafés, schools, parks, blocks…).
 
 import type { Borough } from "./boroughs";
+import { mapInSlices, Slicer } from "./chunked";
 import { expandNicknames } from "./nicknames";
 import { formatPostcode, parseQuery } from "./parse";
 import { splitKind, stationName, typesForQuery, type PlaceGroup, type PointOfInterest } from "./places";
@@ -148,6 +149,15 @@ export class SearchIndex {
     this.setPlaces(places);
   }
 
+  /** The same index, built in slices so the screen keeps moving (start-up). */
+  static async build(roads: Road[], postcodes: PostcodePoint[]): Promise<SearchIndex> {
+    const index = new SearchIndex([], []);
+    index.roads = await mapInSlices(roads, (item) => ({ item, norm: normalise(item.name) }));
+    const byCode = await mapInSlices(postcodes, (p) => [p.postcode.replace(/\s/g, ""), p] as const);
+    index.postcodes = new Map(byCode);
+    return index;
+  }
+
   /** Replace the estates and saved places (call after the officer adds one). */
   setPlaces(places: Place[]) {
     this.places = places.map((item) => ({ item, norm: normalise(item.name) }));
@@ -158,7 +168,7 @@ export class SearchIndex {
    * batches, yielding between them, so the screen stays responsive while
    * a couple of hundred thousand names are indexed.
    */
-  async setPointsOfInterest(pois: PointOfInterest[], batch = 5000): Promise<void> {
+  async setPointsOfInterest(pois: PointOfInterest[], batch = 1500): Promise<void> {
     const indexed: typeof this.pois = [];
     const byWordStart = new Map<string, number[]>();
     for (let start = 0; start < pois.length; start += batch) {
@@ -222,6 +232,49 @@ export class SearchIndex {
       added++;
     }
     return added;
+  }
+
+  /** addRoads, in slices so the screen keeps moving (the server's road list arrives at start-up). */
+  async addRoadsInSlices(extra: Road[]): Promise<number> {
+    const slicer = new Slicer();
+    const have = new Map<string, Road[]>();
+    for (const { item, norm } of this.roads) {
+      const key = `${norm}|${item.borough}`;
+      const list = have.get(key);
+      if (list) list.push(item);
+      else have.set(key, [item]);
+      await slicer.tick();
+    }
+    await this.buildPostcodeGrid(slicer);
+    // New roads go in together at the end, so a search never sees half of them.
+    const fresh: Indexed<Road>[] = [];
+    for (const road of extra) {
+      await slicer.tick();
+      const norm = normalise(road.name);
+      const key = `${norm}|${road.borough}`;
+      const same = have.get(key);
+      if (same?.some((r) => distanceKm(r, road) < 1)) continue;
+      const nearest = this.nearestPostcode(road);
+      const item = { ...road, outcodes: nearest ? [nearest.postcode.split(" ")[0]!] : [] };
+      fresh.push({ item, norm });
+      if (same) same.push(item);
+      else have.set(key, [item]);
+    }
+    this.roads.push(...fresh);
+    return fresh.length;
+  }
+
+  private async buildPostcodeGrid(slicer: Slicer): Promise<void> {
+    if (this.postcodeGrid) return;
+    const grid = new Map<string, PostcodePoint[]>();
+    for (const pc of this.postcodes.values()) {
+      const k = `${Math.floor(pc.lat * 100)}|${Math.floor(pc.lng * 100)}`;
+      const list = grid.get(k);
+      if (list) list.push(pc);
+      else grid.set(k, [pc]);
+      await slicer.tick();
+    }
+    this.postcodeGrid ??= grid;
   }
 
   private postcodeGrid: Map<string, PostcodePoint[]> | null = null;
