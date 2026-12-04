@@ -8,7 +8,10 @@
 import { getRandomBytes } from "expo-crypto";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { deleteMember, deleteMessage, getMembers, NoTeamError, postMessage, putMember } from "../api/teams";
+import { deleteMember, deleteMessage, getMembers, NoTeamError, postMessage, putMember, TeamError } from "../api/teams";
+import { newRequestId, sendOnce, UNCONFIRMED } from "./sendOnce";
+import { onePerPerson } from "./people";
+import { noTeamAnswer } from "./rejoin";
 import { useLocation } from "../location/LocationProvider";
 import { useNavigation } from "../navigation/NavigationProvider";
 import { announceEmer, say } from "../navigation/speaker";
@@ -33,6 +36,8 @@ import {
 } from "./messages";
 import { atPoliceStation, shareDecision, type SharePolicy } from "./sharePolicy";
 import {
+  autoEndedText,
+  coverageSummary,
   liveEmers,
   liveSearches,
   locatedForMe,
@@ -48,6 +53,7 @@ import {
   type SearchState,
   type Signal,
   type SignalBody,
+  type SignalKind,
   type Freshness,
 } from "./signals";
 import { addFix, decodeTrack, encodeTimes, encodeTrack, withTimes, type TrackPoint } from "./track";
@@ -76,6 +82,10 @@ export interface TeamContact {
   memberId: string;
   callsign: string;
   me: boolean;
+  /** When the server last heard from them, ms since 1970. */
+  updatedAt?: number;
+  /** Signed off: nothing shared, Locate not answered (B12). */
+  signedOff?: boolean;
 }
 
 // "notfound": no team has this code (yet), so nothing is shared. Joining
@@ -107,7 +117,7 @@ interface TeamValue {
   signedOff: boolean;
   setSignedOff: (off: boolean) => void;
   /** Everyone in the team, sharing their position or not (a desk member), to address messages to. */
-  contacts: { memberId: string; callsign: string; me: boolean }[];
+  contacts: TeamContact[];
   /** Team messages this phone can see (sent to everyone, to it, or by it), newest first. */
   messages: TeamMessage[];
   /** Messages from colleagues not yet put away, newest first. */
@@ -120,6 +130,8 @@ interface TeamValue {
   dismiss: (id: string) => void;
   /** The last team ended (12 hours after it started) and was wiped from this phone. */
   teamEnded: boolean;
+  /** Tries again to reach (or remake) the team now. */
+  retry: () => void;
   /** Lets team members ask this phone for its position now (Account; on by default). */
   allowLocate: boolean;
   setAllowLocate: (on: boolean) => void;
@@ -130,7 +142,7 @@ interface TeamValue {
   /** Answers to this phone's Locates, newest first. */
   located: Signal[];
   /** "NI-31 located you": shown to whoever was located, newest first. */
-  notices: { id: string; text: string; at: number }[];
+  notices: { id: string; text: string; at: number; kind?: "located" | "info" }[];
   dismissNotice: (id: string) => void;
   /** Live EMERs, newest first. */
   emers: EmerState[];
@@ -141,7 +153,9 @@ interface TeamValue {
   acknowledged: ReadonlySet<string>;
   acknowledge: (emerId: string) => void;
   /** Area searches going on, newest first, with what's been driven. */
-  searches: (SearchState & { coverage: Record<Freshness, number> })[];
+  searches: (SearchState & { coverage: Record<Freshness, number>; coverageLine: string })[];
+  /** "Seen, can't attend" for an EMER: shown to the team (B7). */
+  markSeen: (emerId: string) => void;
   startSearch: (s: { place: MessagePlace; r: number; text?: string }) => Promise<void>;
   joinSearch: (searchId: string) => Promise<void>;
   leaveSearch: (searchId: string) => Promise<void>;
@@ -156,6 +170,20 @@ interface TeamValue {
 }
 
 const SHARE_EVERY_MS = 15_000;
+
+/** What the crew are told once an unconfirmed action is confirmed, or isn't after 2 minutes. */
+const SIGNAL_WORDS: Record<SignalKind, { ok: string; failed: string }> = {
+  locate: { ok: "Locate sent", failed: "Locate not confirmed" },
+  located: { ok: "Position sent", failed: "Position not confirmed" },
+  emer: { ok: "EMER sent", failed: "EMER not confirmed: use your radio" },
+  "emer-end": { ok: "EMER stood down", failed: "Stand-down not confirmed: try again" },
+  responding: { ok: "Marked as responding", failed: "Responding not confirmed" },
+  "emer-seen": { ok: "Marked as seen", failed: "Seen not confirmed" },
+  search: { ok: "Search started", failed: "Search not confirmed: check the Team list" },
+  "search-join": { ok: "You've joined the search", failed: "Join not confirmed" },
+  "search-leave": { ok: "You left the search", failed: "Leave not confirmed: try again" },
+  "search-end": { ok: "Search ended", failed: "End not confirmed: try again" },
+};
 const random = (n: number) => getRandomBytes(n);
 
 interface Shared {
@@ -177,6 +205,8 @@ interface Hidden {
   cs: string;
   t: number;
   hidden: true;
+  /** Signed off: colleagues show "Signed off" rather than a Locate button that can't be answered (B12). */
+  off?: true;
 }
 
 /** Standing still, a share is sent at most this often (moving: every 15 s). */
@@ -212,6 +242,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     store.setSetting("teamShareAtPolice", on ? "1" : "");
   }, []);
   const [signedOff, setSignedOffState] = useState(() => store.getSetting("signedOff") === "1");
+  const signedOffRef = useRef(signedOff);
+  useEffect(() => {
+    signedOffRef.current = signedOff;
+  }, [signedOff]);
   const [allowLocate, setAllowLocateState] = useState(() => store.getSetting("allowLocate") !== "0");
   const setAllowLocate = useCallback((on: boolean) => {
     setAllowLocateState(on);
@@ -219,12 +253,18 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, []);
   // Locate, EMER and area searches (team/signals.ts).
   const [signals, setSignals] = useState<Signal[]>([]);
-  const [notices, setNotices] = useState<{ id: string; text: string; at: number }[]>([]);
+  const [notices, setNotices] = useState<{ id: string; text: string; at: number; kind?: "located" | "info" }[]>(
+    [],
+  );
   // EMER alerts put away, kept on the phone: a reload or restart doesn't sound one again.
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => loadIds("emerSeen"));
   useEffect(() => saveIds("emerSeen", acknowledged), [acknowledged]);
-  const [declined, setDeclined] = useState<ReadonlySet<string>>(new Set());
+  // Search invitations put away with "Not now" (or left), kept on the phone: not shown again after a reload (UX25).
+  const [declined, setDeclined] = useState<ReadonlySet<string>>(() => loadIds("searchDeclined"));
+  useEffect(() => saveIds("searchDeclined", declined), [declined]);
   const answered = useRef(new Set<string>());
+  // The live EMERs at the last refresh, to tell when one ends by itself (B15).
+  const liveBefore = useRef(new Map<string, Signal>());
   // The time of the last share and refresh, and this phone's own drive then
   // (for its part of an area search): both set by the 15-second tick.
   const [clock, setClock] = useState(() => Date.now());
@@ -271,6 +311,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // but the phones still end it at the first time they were told (4 Dec).
   const [expiresAt, setExpiresAt] = useState<number | null>(() => Number(store.getSetting("teamExpiresAt")) || null);
   useEffect(() => store.setSetting("teamExpiresAt", expiresAt ? String(expiresAt) : ""), [expiresAt]);
+  const endsAtRef = useRef<number | null>(expiresAt);
+  useEffect(() => {
+    endsAtRef.current = expiresAt;
+  }, [expiresAt]);
   // The last team ended on time and its data was wiped from this phone: said once on Session.
   const [teamEnded, setTeamEnded] = useState(false);
   const [mapPoints, setMapPoints] = useState<GeoJSON.FeatureCollection>(NO_POINTS);
@@ -284,7 +328,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const announced = useRef(new Set<string>());
   const warned = useRef(new Set<string>());
   // A share-and-refresh now (after sending), set by the polling effect.
-  const refreshNow = useRef<() => void>(() => {});
+  const refreshNow = useRef<() => Promise<void> | void>(() => {});
+  // Request IDs of this phone's own messages and signals, as seen in the
+  // team, and actions sent but not yet confirmed (H1, stress test 4 Dec).
+  const seenRids = useRef(new Set<string>());
+  const pending = useRef(
+    new Map<string, { ok: string; failed: string; post: () => Promise<void>; until: number }>(),
+  );
 
   // This phone's place in the team; made on joining, kept until leaving.
   const me = useRef({
@@ -295,7 +345,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // the team comes back if the server restarts; nobody else's can.
   const starter = useRef(store.getSetting("teamStarter") === "1");
   // Whether this team has been seen, so a 404 after that means it ended.
-  const seen = useRef(false);
+  const seen = useRef(store.getSetting("teamCode") ? store.getSetting("teamSeen") === "1" : false);
+  // Remaking the team after the server forgot it, and how often that's been tried.
+  const remake = useRef(false);
+  const remakeTries = useRef(0);
   const track = useRef<TrackPoint[]>([]);
   const latest = useRef({ fix, callsign, share: sharing.share, slow: batterySaver, voice });
   useEffect(() => {
@@ -321,6 +374,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const enter = useCallback((normalised: string, started: boolean) => {
     starter.current = started;
     seen.current = false;
+    store.setSetting("teamSeen", "");
+    remake.current = false;
+    remakeTries.current = 0;
     store.setSetting("teamStarter", started ? "1" : "");
     me.current = {
       memberId: randomHex(random, 16),
@@ -373,6 +429,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // own callsign, profile and settings stay.
   const wipe = useCallback(() => {
     store.setSetting("teamCode", "");
+    store.setSetting("teamSeen", "");
     store.setSetting("teamMember", "");
     store.setSetting("teamToken", "");
     store.setSetting("teamStarter", "");
@@ -433,8 +490,21 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           // taking this phone off colleagues' maps, then now and then to stay
           // in the team, so it can still send and receive messages.
           if (!last?.hidden || now - last.at >= STILL_SHARE_MS) {
-            const hidden: Hidden = { v: 1, cs: cs || "No callsign", t: now, hidden: true };
-            await putMember(teamId, me.current.memberId, me.current.token, seal(key, hidden, random), starter.current);
+            const hidden: Hidden = {
+              v: 1,
+              cs: cs || "No callsign",
+              t: now,
+              hidden: true,
+              ...(signedOffRef.current ? { off: true as const } : {}),
+            };
+            await putMember(
+              teamId,
+              me.current.memberId,
+              me.current.token,
+              seal(key, hidden, random),
+              starter.current || remake.current,
+              endsAtRef.current,
+            );
             last = { at: now, lat: f?.lat ?? 0, lng: f?.lng ?? 0, hidden: true };
           }
         } else {
@@ -455,28 +525,46 @@ export function TeamProvider({ children }: { children: ReactNode }) {
               tt: encodeTimes(track.current, now),
               ...(f.accuracy != null ? { a: Math.round(f.accuracy) } : {}),
             };
-            await putMember(teamId, me.current.memberId, me.current.token, seal(key, shared, random), starter.current);
+            await putMember(
+              teamId,
+              me.current.memberId,
+              me.current.token,
+              seal(key, shared, random),
+              starter.current || remake.current,
+              endsAtRef.current,
+            );
           }
         }
         const team = await getMembers(teamId);
         if (stopped) return;
         setExpiresAt((prev) => (prev ? Math.min(prev, team.expiresAt) : team.expiresAt));
-        const list = team.members
+        const all = team.members
           .map((m) => toMember(m.memberId, open(key, m.blob), m.memberId === me.current.memberId))
           .filter((m): m is TeamMember => m !== null)
           .sort((a, b) => b.at - a.at);
+        // One row per person, this phone kept apart, stale entries left out (H4).
+        const others = onePerPerson(all, (m) => m.at, latest.current.callsign, Date.now());
+        const list = [...all.filter((m) => m.me), ...others];
         setMembers(list);
         setMapPoints(teamPoints(list, Date.now()));
-        setContacts(
-          team.members
-            .map((m) => {
-              const raw = open(key, m.blob) as { cs?: unknown } | null;
-              return raw && typeof raw.cs === "string"
-                ? { memberId: m.memberId, callsign: raw.cs.slice(0, 20), me: m.memberId === me.current.memberId }
-                : null;
-            })
-            .filter((c): c is TeamContact => c !== null),
-        );
+        const everyone = team.members
+          .map((m) => {
+            const raw = open(key, m.blob) as { cs?: unknown; off?: unknown } | null;
+            return raw && typeof raw.cs === "string"
+              ? {
+                  memberId: m.memberId,
+                  callsign: raw.cs.slice(0, 20),
+                  me: m.memberId === me.current.memberId,
+                  updatedAt: m.updatedAt,
+                  signedOff: raw.off === true,
+                }
+              : null;
+          })
+          .filter((c): c is TeamContact & { updatedAt: number; signedOff: boolean } => c !== null);
+        setContacts([
+          ...everyone.filter((c) => c.me),
+          ...onePerPerson(everyone, (c) => c.updatedAt, latest.current.callsign, Date.now()),
+        ]);
         const msgs = team.messages
           .map((m) => toMessage(m, open(key, m.blob), me.current.memberId, Date.now()))
           .filter((m): m is TeamMessage => m !== null)
@@ -487,6 +575,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         if (seen.current && speak && fresh[0]) say(spokenArrival(fresh[0]), fresh[0].kind === "caution" ? "urgent" : "normal");
         msgs.forEach((m) => announced.current.add(m.id));
         setMessages(msgs);
+        for (const m of msgs) if (m.mine && m.rid) seenRids.current.add(m.rid);
         const sigs = team.messages
           .map((m) => toSignal(m, open(key, m.blob), me.current.memberId, Date.now()))
           .filter((s): s is Signal => s !== null);
@@ -502,22 +591,55 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           void announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first), playEmerBeeps);
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
+        for (const s of sigs) if (s.mine && s.rid) seenRids.current.add(s.rid);
+        // An EMER that vanished because its hour ran out (not stood down) is said (B15).
+        const liveNow = new Map(liveEmers(sigs, Date.now()).map((e) => [e.emer.id, e.emer]));
+        const stood = new Set(sigs.filter((s) => s.sig === "emer-end").map((s) => s.ref));
+        for (const [id, e] of liveBefore.current) {
+          if (!liveNow.has(id) && !stood.has(id) && e.expiresAt <= Date.now() + SHARE_EVERY_MS) {
+            setNotices((n) => [{ id: `auto:${id}`, text: autoEndedText(e), at: Date.now(), kind: "info" }, ...n]);
+          }
+        }
+        liveBefore.current = liveNow;
+        // Actions sent without an answer: confirmed once they show up; else
+        // posted again (stored once, whatever) until they do or 2 min pass.
+        for (const [rid, p] of pending.current) {
+          if (seenRids.current.has(rid)) {
+            pending.current.delete(rid);
+            setNotices((n) => [{ id: `ok:${rid}`, text: p.ok, at: Date.now(), kind: "info" }, ...n]);
+          } else if (Date.now() > p.until) {
+            pending.current.delete(rid);
+            setNotices((n) => [{ id: `failed:${rid}`, text: p.failed, at: Date.now(), kind: "info" }, ...n]);
+          } else void p.post().catch(() => {});
+        }
         setClock(Date.now());
         setMyTrack([...track.current]);
+        if (!seen.current) store.setSetting("teamSeen", "1");
         seen.current = true;
+        remake.current = false;
+        remakeTries.current = 0;
         setStatus("live");
       } catch (err) {
         if (stopped) return;
         if (!(err instanceof NoTeamError)) setStatus("offline");
-        // Your new team is made with your first position.
-        else if (starter.current) setStatus(f ? "ended" : "connecting");
-        // Keep checking: the code may be wrong, or whoever started the team
-        // hasn't shared yet. Once it's live, a 404 means it ended.
-        else setStatus(seen.current ? "ended" : "notfound");
+        else {
+          // The server forgot a team this phone was in (a restart): remade
+          // with its original end time on the next share (team/rejoin.ts).
+          const answer = noTeamAnswer({
+            seen: seen.current,
+            starter: starter.current,
+            endsAt: endsAtRef.current,
+            now: Date.now(),
+            tries: ++remakeTries.current,
+            hasFix: !!f,
+          });
+          remake.current = answer.remake;
+          setStatus(answer.status);
+        }
       }
     };
     void tick();
-    refreshNow.current = () => void tick();
+    refreshNow.current = () => tick();
     const timer = setInterval(() => void tick(), SHARE_EVERY_MS);
     return () => {
       stopped = true;
@@ -535,6 +657,28 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setDismissed((d) => new Set([...d].filter((id) => !near.some((m) => m.id === id))));
   }, [fix, messages, voice]);
 
+  /**
+   * Posts an action once (see sendOnce): after no answer it checks the team
+   * for the action's request ID before saying anything. Unconfirmed: it's
+   * kept and checked (and safely re-posted) every refresh, and the crew are
+   * told "Couldn't confirm: checking again", then the real outcome.
+   */
+  const deliver = useCallback(
+    async (rid: string, words: { ok: string; failed: string }, post: () => Promise<void>) => {
+      const outcome = await sendOnce(post, async () => {
+        await refreshNow.current();
+        return seenRids.current.has(rid);
+      });
+      if (outcome === "sent") {
+        void refreshNow.current();
+        return;
+      }
+      pending.current.set(rid, { ...words, post, until: Date.now() + 120_000 });
+      throw new TeamError(UNCONFIRMED, true);
+    },
+    [],
+  );
+
   const send = useCallback(
     async ({ kind, to, text, place }: { kind: MessageKind; to: TeamContact | null; text: string; place?: MessagePlace }) => {
       if (!code) throw new Error("Not in a team.");
@@ -542,6 +686,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       const cs = latest.current.callsign.trim();
       if (!cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
       const { teamId, key } = teamKeys(code);
+      const rid = newRequestId();
       const body: MessageBody = {
         v: 1,
         kind,
@@ -550,11 +695,14 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         ...(to ? { toCs: to.callsign } : {}),
         text: text.trim().slice(0, MAX_TEXT),
         ...(place ? { place } : {}),
+        rid,
       };
-      await postMessage(teamId, me.current.memberId, me.current.token, seal(key, body, random), MESSAGE_KEEP_MS);
-      refreshNow.current();
+      const blob = seal(key, body, random);
+      await deliver(rid, { ok: "Message sent", failed: "Message not confirmed: send it again if needed" }, () =>
+        postMessage(teamId, me.current.memberId, me.current.token, blob, MESSAGE_KEEP_MS, rid),
+      );
     },
-    [code],
+    [code, deliver],
   );
   const withdraw = useCallback(
     async (id: string) => {
@@ -573,13 +721,25 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       const cs = latest.current.callsign.trim();
       if (!cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
       const { teamId, key } = teamKeys(code);
-      const sealed: SignalBody = { v: 1, cs, to: null, ...body };
-      await postMessage(teamId, me.current.memberId, me.current.token, seal(key, sealed, random), SIGNAL_KEEP_MS[body.sig]);
-      refreshNow.current();
+      // One request ID per action: a retry of this one is stored once.
+      const rid = newRequestId();
+      const sealed: SignalBody = { v: 1, cs, to: null, ...body, rid };
+      const blob = seal(key, sealed, random);
+      await deliver(rid, SIGNAL_WORDS[body.sig], () =>
+        postMessage(teamId, me.current.memberId, me.current.token, blob, SIGNAL_KEEP_MS[body.sig], rid),
+      );
     },
-    [code],
+    [code, deliver],
   );
-  const locate = useCallback((to: TeamContact) => sendSignal({ sig: "locate", to: to.memberId }), [sendSignal]);
+  // After asking, check every 3 s for 45 s rather than every 15 s, so the
+  // answer shows as soon as it's there (B17).
+  const locate = useCallback(
+    async (to: TeamContact) => {
+      await sendSignal({ sig: "locate", to: to.memberId });
+      for (let i = 1; i <= 15; i++) setTimeout(() => void refreshNow.current(), i * 3000);
+    },
+    [sendSignal],
+  );
   const raiseEmer = useCallback(
     (e: { place: MessagePlace; onCs?: string; fixAt?: number; text?: string }) =>
       sendSignal({
@@ -594,15 +754,49 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const standDown = useCallback((ref: string) => sendSignal({ sig: "emer-end", ref }), [sendSignal]);
   const respond = useCallback((ref: string) => sendSignal({ sig: "responding", ref }), [sendSignal]);
   const acknowledge = useCallback((id: string) => setAcknowledged((a) => new Set(a).add(id)), []);
-  const startSearch = useCallback(
-    (s: { place: MessagePlace; r: number; text?: string }) =>
-      sendSignal({ sig: "search", place: s.place, r: s.r, ...(s.text?.trim() ? { text: s.text.trim().slice(0, 140) } : {}) }),
+  /** "Seen, can't attend": put away here, and shown to the team as "Seen by …" (B7). */
+  const markSeen = useCallback(
+    (id: string) => {
+      setAcknowledged((a) => new Set(a).add(id));
+      void sendSignal({ sig: "emer-seen", ref: id }).catch(() => {});
+    },
     [sendSignal],
   );
-  const joinSearch = useCallback((ref: string) => sendSignal({ sig: "search-join", ref }), [sendSignal]);
-  const leaveSearch = useCallback((ref: string) => sendSignal({ sig: "search-leave", ref }), [sendSignal]);
-  const endSearch = useCallback((ref: string) => sendSignal({ sig: "search-end", ref }), [sendSignal]);
+  // Search actions say what happened once confirmed ("Search started"…).
+  const confirmed = useCallback((text: string) => {
+    setNotices((n) => [{ id: `ok:${Date.now()}`, text, at: Date.now(), kind: "info" }, ...n]);
+  }, []);
+  const startSearch = useCallback(
+    (s: { place: MessagePlace; r: number; text?: string }) =>
+      sendSignal({
+        sig: "search",
+        place: s.place,
+        r: s.r,
+        ...(s.text?.trim() ? { text: s.text.trim().slice(0, 140) } : {}),
+      }).then(() => confirmed("Search started")),
+    [sendSignal, confirmed],
+  );
+  const joinSearch = useCallback(
+    (ref: string) => sendSignal({ sig: "search-join", ref }).then(() => confirmed("You've joined the search")),
+    [sendSignal, confirmed],
+  );
+  const leaveSearch = useCallback(
+    (ref: string) =>
+      sendSignal({ sig: "search-leave", ref }).then(() => {
+        setDeclined((d) => new Set(d).add(ref));
+        confirmed("You left the search");
+      }),
+    [sendSignal, confirmed],
+  );
+  const endSearch = useCallback(
+    (ref: string) => sendSignal({ sig: "search-end", ref }).then(() => confirmed("Search ended")),
+    [sendSignal, confirmed],
+  );
   const decline = useCallback((id: string) => setDeclined((d) => new Set(d).add(id)), []);
+  const retry = useCallback(() => {
+    remakeTries.current = 0;
+    void refreshNow.current();
+  }, []);
   const dismissNotice = useCallback((id: string) => setNotices((n) => n.filter((x) => x.id !== id)), []);
 
   // Answering a Locate: one position, sent once, and the crew is told. Not
@@ -620,7 +814,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       void (async () => {
         const label = hide
           ? "At a police station"
-          : (addressOf(await fetchWhere(f.lat, f.lng)) ??
+          : (addressOf(
+              // The address only if it comes quickly: the answer isn't held up for it (B17).
+              await Promise.race([fetchWhere(f.lat, f.lng), new Promise<null>((r) => setTimeout(() => r(null), 2000))]),
+            ) ??
             [boroughAt(f.lat, f.lng), `${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}`].filter(Boolean).join(" · "));
         await sendSignal({
           sig: "located",
@@ -630,7 +827,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           ...(hide ? { station: true } : { place: { lat: f.lat, lng: f.lng, label } }),
         }).catch(() => {});
       })();
-      setNotices((n) => [{ id: req.id, text: `${req.cs} located you. Your position was sent once.`, at: Date.now() }, ...n]);
+      setNotices((n) => [
+        { id: req.id, text: `${req.cs} located you. Your position was sent once.`, at: Date.now(), kind: "located" },
+        ...n,
+      ]);
     }
   }, [signals, code, signedOff, allowLocate, atPolice, shareAtPolice, sendSignal]);
 
@@ -651,6 +851,21 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         return { ...state, pieces, coverage: metres };
       }),
     [searchStates, members, myTrack, clock],
+  );
+  // The most each search has had driven: its total never goes down as old
+  // points drop off the shared drives (B10).
+  // Updated while rendering, only when a total has grown (as atPolice is, above).
+  const [mostDriven, setMostDriven] = useState<Record<string, number>>({});
+  let grown: Record<string, number> | null = null;
+  for (const s of searches) {
+    const total = s.coverage.fresh + s.coverage.recent + s.coverage.old;
+    if (total > ((grown ?? mostDriven)[s.search.id] ?? 0)) grown = { ...(grown ?? mostDriven), [s.search.id]: total };
+  }
+  if (grown) setMostDriven(grown);
+  const searchesShown = useMemo(
+    () =>
+      searches.map((s) => ({ ...s, coverageLine: coverageSummary(s.coverage, mostDriven[s.search.id] ?? 0).text })),
+    [searches, mostDriven],
   );
   const locates = useMemo(() => myLocates(signals, clock), [signals, clock]);
   const located = useMemo(() => locatedForMe(signals), [signals]);
@@ -684,6 +899,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       signedOff,
       setSignedOff,
       teamEnded,
+      retry,
       allowLocate,
       setAllowLocate,
       locate,
@@ -697,7 +913,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       respond,
       acknowledged: seenEmers,
       acknowledge,
-      searches,
+      searches: searchesShown,
+      markSeen,
       startSearch,
       joinSearch,
       leaveSearch,
@@ -744,6 +961,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       signedOff,
       setSignedOff,
       teamEnded,
+      retry,
       allowLocate,
       setAllowLocate,
       locate,
@@ -757,7 +975,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       respond,
       seenEmers,
       acknowledge,
-      searches,
+      searchesShown,
+      markSeen,
       startSearch,
       joinSearch,
       leaveSearch,

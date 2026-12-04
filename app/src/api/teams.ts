@@ -3,7 +3,7 @@
 import { API_URL } from "../config";
 import type { RoadChoice } from "../session/SessionProvider";
 import type { VehicleType } from "../vehicles";
-import { ROUTE_TIMEOUT_MS, serverJson } from "./http";
+import { isNoAnswer, isNoSignal, ROUTE_TIMEOUT_MS, serverJson } from "./http";
 import { RouteError, routeFailure, type PoliceRoute } from "./routes";
 
 export interface SealedMember {
@@ -24,8 +24,30 @@ export interface SealedMessageView {
 
 type Answer = { ok: boolean; status: number; body: unknown };
 
-async function call(path: string, init?: RequestInit, timeoutMs?: number): Promise<Answer> {
-  if (!API_URL) throw new RouteError("Team sessions need the BlueRoute server, which isn't set up in this build.");
+/**
+ * A team request that didn't go through. `unsure`: no answer came (a timeout
+ * or no signal), so it may have arrived after all: check before saying it
+ * failed. Team requests (EMER, notes, searches, Locate) never say anything
+ * about routing (stress test, 4 Dec).
+ */
+export class TeamError extends Error {
+  constructor(
+    message: string,
+    readonly unsure = false,
+  ) {
+    super(message);
+  }
+}
+
+/** The team's own wording for a request that got no answer. */
+export function teamFailure(err: unknown): unknown {
+  if (isNoSignal(err)) return new TeamError("No signal: not confirmed yet.", true);
+  if (isNoAnswer(err)) return new TeamError("No answer from the BlueRoute server: not confirmed yet.", true);
+  return err;
+}
+
+async function call(path: string, init?: RequestInit, timeoutMs?: number, routing = false): Promise<Answer> {
+  if (!API_URL) throw new TeamError("Team sessions need the BlueRoute server, which isn't set up in this build.");
   try {
     return await serverJson(
       `${API_URL}${path}`,
@@ -33,7 +55,7 @@ async function call(path: string, init?: RequestInit, timeoutMs?: number): Promi
       { timeoutMs },
     );
   } catch (err) {
-    throw routeFailure(err);
+    throw routing ? routeFailure(err) : teamFailure(err);
   }
 }
 
@@ -44,13 +66,15 @@ export async function putMember(
   token: string,
   blob: string,
   create: boolean,
+  /** Remaking a team the server forgot: when it was due to end, so every phone keeps the same end time. */
+  endsAt?: number | null,
 ): Promise<void> {
   const res = await call(`/v1/teams/${teamId}/members/${memberId}`, {
     method: "PUT",
-    body: JSON.stringify({ token, blob, create }),
+    body: JSON.stringify({ token, blob, create, ...(create && endsAt ? { endsAt: Math.round(endsAt) } : {}) }),
   });
   if (res.status === 404) throw new NoTeamError("No team with this code.");
-  if (!res.ok) throw new RouteError(`Couldn't share with the team (${res.status}).`);
+  if (!res.ok) throw new TeamError(`Couldn't share with the team (${res.status}).`);
 }
 
 export async function getMembers(
@@ -58,21 +82,32 @@ export async function getMembers(
 ): Promise<{ expiresAt: number; members: SealedMember[]; messages: SealedMessageView[] }> {
   const res = await call(`/v1/teams/${teamId}`);
   if (res.status === 404) throw new NoTeamError("This team has ended.");
-  if (!res.ok) throw new RouteError(`Couldn't load the team (${res.status}).`);
+  if (!res.ok) throw new TeamError(`Couldn't load the team (${res.status}).`);
   const body = res.body as { expiresAt: number; members: SealedMember[]; messages?: SealedMessageView[] };
   // Older servers don't have messages.
   return { ...body, messages: body.messages ?? [] };
 }
 
-/** Posts a sealed team message, kept for `keepMs` (the server allows 12 hours at most). */
-export async function postMessage(teamId: string, memberId: string, token: string, blob: string, keepMs: number) {
+/**
+ * Posts a sealed team message, kept for `keepMs` (the server allows 12 hours
+ * at most). `requestId` is made once per action (one EMER hold, one send) and
+ * reused on a retry: the server stores the action once however often it's sent.
+ */
+export async function postMessage(
+  teamId: string,
+  memberId: string,
+  token: string,
+  blob: string,
+  keepMs: number,
+  requestId?: string,
+) {
   const res = await call(`/v1/teams/${teamId}/messages`, {
     method: "POST",
-    body: JSON.stringify({ memberId, token, blob, keepMs }),
+    body: JSON.stringify({ memberId, token, blob, keepMs, ...(requestId ? { requestId } : {}) }),
   });
   if (res.status === 404) throw new NoTeamError("This team has ended.");
-  if (res.status === 403) throw new RouteError("Not sent: this phone isn't in the team yet. Try again in a moment.");
-  if (!res.ok) throw new RouteError(`Not sent (${res.status}). Use your radio if it's urgent.`);
+  if (res.status === 403) throw new TeamError("Not sent: this phone isn't in the team yet. Try again in a moment.");
+  if (!res.ok) throw new TeamError(`Not sent (${res.status}). Use your radio if it's urgent.`);
 }
 
 /** Withdraws a message this phone sent. */
@@ -81,7 +116,7 @@ export async function deleteMessage(teamId: string, messageId: string, memberId:
     method: "DELETE",
     body: JSON.stringify({ memberId, token }),
   });
-  if (!res.ok && res.status !== 404) throw new RouteError(`Couldn't withdraw it (${res.status}).`);
+  if (!res.ok && res.status !== 404) throw new TeamError(`Couldn't withdraw it (${res.status}).`);
 }
 
 export async function deleteMember(teamId: string, memberId: string, token: string): Promise<void> {
@@ -107,7 +142,7 @@ export async function fetchFollow(
     method: "POST",
     body: JSON.stringify({ from, track: track.map((p) => [p.lng, p.lat]), vehicle, roads }),
     signal,
-  }, ROUTE_TIMEOUT_MS);
+  }, ROUTE_TIMEOUT_MS, true);
   if (!res.ok || !res.body) {
     const message = (res.body as { message?: string } | null)?.message;
     throw new RouteError(message ?? `Couldn't work out their way in (${res.status}).`);

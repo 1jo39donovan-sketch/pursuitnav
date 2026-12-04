@@ -28,8 +28,18 @@ import { distanceM } from "../geo";
 import { useLocation } from "../location/LocationProvider";
 import { addressOf } from "../location/whereDetails";
 import type { MessagePlace } from "../team/messages";
-import { coverageText, emerHeadline, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
+import { emerHeadline, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
+import { ALREADY_ASKING, locateRow } from "../team/locateRow";
+import { useSession } from "../session/SessionProvider";
+import { store } from "../storage/store";
 import { useTeam } from "../team/TeamProvider";
+import {
+  openStandDown,
+  STAND_DOWN_YES,
+  standDownQuestion,
+  standDownTarget,
+  type StandDownConfirm,
+} from "../team/standDown";
 import { colors, fonts } from "../theme";
 import { useColors, useTextStyles } from "../textSize";
 import { Button } from "./Button";
@@ -39,8 +49,9 @@ import { ago, useNow } from "./TeamSection";
 /** A place for a position: the address the server gives, else the borough and the coordinates. */
 export async function placeAt(lat: number, lng: number): Promise<MessagePlace> {
   const answer = await Promise.race([fetchWhere(lat, lng), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
-  const label =
-    addressOf(answer) ?? [boroughAt(lat, lng), `${lat.toFixed(5)}, ${lng.toFixed(5)}`].filter(Boolean).join(" · ");
+  // Never raw coordinates (UX26): the address, else "near <area>".
+  const area = boroughAt(lat, lng);
+  const label = addressOf(answer) ?? (area ? `near ${area}` : "near here");
   return { lat, lng, label };
 }
 
@@ -321,17 +332,46 @@ export function TeamSafetySection() {
   const [radius, setRadius] = useState<number>(600);
   const [name, setName] = useState("");
   const [starting, setStarting] = useState(false);
+  // While a search is being started: the button is off, so one tap is one search (H1).
+  const [startingSending, setStartingSending] = useState(false);
   const palette = useColors();
   const run = (p: Promise<unknown>) => void p.then(() => setError(null)).catch((e: Error) => setError(e.message));
   const people = team.contacts.filter((c) => !c.me && c.callsign && c.callsign !== "No callsign");
+  const [standConfirm, setStandConfirm] = useState<StandDownConfirm | null>(null);
+  const [confirmSearch, setConfirmSearch] = useState<string | null>(null);
+  const standTarget = standDownTarget(standConfirm, team.emers);
   const lastLocate = (memberId: string) => team.locates.find((l) => l.request.to === memberId);
   return (
     <View style={styles.block}>
       {team.emers.length > 0 && (
         <View style={styles.block}>
           <Text style={styles.label}>EMER live</Text>
+          {/* One confirm, naming its EMER; it closes if the list changes (H2). */}
+          {standTarget && (
+            <View style={[styles.card, styles.confirmCard]} accessibilityRole="alert">
+              <Text style={styles.callsign}>{standDownQuestion(standTarget)}</Text>
+              <View style={styles.buttons}>
+                <Button
+                  label={STAND_DOWN_YES}
+                  variant="danger"
+                  onPress={() => {
+                    const id = standTarget.emer.id;
+                    setStandConfirm(null);
+                    void team.standDown(id).catch((x: Error) => setError(x.message));
+                  }}
+                />
+                <Button label="No" onPress={() => setStandConfirm(null)} />
+              </View>
+            </View>
+          )}
           {team.emers.map((e) => (
-            <EmerRow key={e.emer.id} e={e} now={now} onError={setError} />
+            <EmerRow
+              key={e.emer.id}
+              e={e}
+              now={now}
+              onError={setError}
+              onStandDown={() => setStandConfirm(openStandDown(e.emer.id, team.emers))}
+            />
           ))}
         </View>
       )}
@@ -347,23 +387,18 @@ export function TeamSafetySection() {
           people.map((c) => {
             const l = lastLocate(c.memberId);
             const answer = l?.answer;
+            const row = locateRow(l, c, now, (a) =>
+              a.station
+                ? `At a police station · ${ago(now - (a.fixAt ?? a.at))}`
+                : `${a.place?.label || "Position"} · ${
+                    fix && a.place ? `${formatDistance(distanceM(fix, a.place))} · ` : ""
+                  }${ago(now - (a.fixAt ?? a.at))}`,
+            );
             return (
               <View key={c.memberId} style={styles.row}>
                 <View style={styles.rowText}>
                   <Text style={styles.callsign}>{c.callsign}</Text>
-                  {l && (
-                    <Text style={answer ? styles.meta : l.noAnswer ? styles.warn : styles.meta}>
-                      {answer
-                        ? answer.station
-                          ? `At a police station · ${ago(now - (answer.fixAt ?? answer.at))}`
-                          : `${answer.place?.label || "Position"} · ${
-                              fix && answer.place ? `${formatDistance(distanceM(fix, answer.place))} · ` : ""
-                            }${ago(now - (answer.fixAt ?? answer.at))}`
-                        : l.noAnswer
-                          ? "No answer: BlueRoute may not be open on their phone. Try the radio."
-                          : "Asking…"}
-                    </Text>
-                  )}
+                  {row.text && <Text style={row.tone === "warn" ? styles.warn : styles.meta}>{row.text}</Text>}
                 </View>
                 {answer?.place ? (
                   <Button
@@ -371,7 +406,14 @@ export function TeamSafetySection() {
                     onPress={() => routeTo(answer.place!, `located-${answer.id}`, `${c.callsign} located`)}
                   />
                 ) : null}
-                <Button label="Locate" variant="primary" onPress={() => run(team.locate(c))} />
+                {!c.signedOff && (
+                  <Button
+                    label={row.button}
+                    variant={row.canLocate ? "primary" : "secondary"}
+                    accessibilityLabel={row.canLocate ? `Locate ${c.callsign}` : `${ALREADY_ASKING} ${c.callsign}`}
+                    onPress={() => (row.canLocate ? run(team.locate(c)) : setError(ALREADY_ASKING))}
+                  />
+                )}
               </View>
             );
           })
@@ -381,12 +423,14 @@ export function TeamSafetySection() {
       <Text style={styles.label}>Area search</Text>
       {team.searches.map((s) => (
         <View key={s.search.id} style={styles.card}>
-          <Text style={styles.callsign}>{s.search.text || "Area search"}</Text>
+          <Text style={styles.callsign}>
+            {s.search.text || `Area search near ${s.search.place?.label || "here"}`}
+          </Text>
           <Text style={styles.meta}>
             {s.search.place?.label} · {s.search.r ?? 600} m · started by {s.search.cs} {ago(now - s.search.at)}
           </Text>
           <Text style={styles.meta}>
-            {s.units.length} unit{s.units.length === 1 ? "" : "s"} searching · {coverageText(s.coverage)}
+            {unitsText(s.units, s.search, team.contacts, team.members)} · {s.coverageLine}
           </Text>
           <View style={styles.legend}>
             {(["fresh", "recent", "old"] as const).map((f) => (
@@ -399,11 +443,29 @@ export function TeamSafetySection() {
           <View style={styles.buttons}>
             <Button label="Show on map" onPress={() => routeTo(s.search.place!, `search-${s.search.id}`)} />
             {s.imIn ? (
-              s.search.mine ? (
-                <Button label="End search" variant="danger" onPress={() => run(team.endSearch(s.search.id))} />
+              // End or leave asks first (UX24), and says what happened.
+              confirmSearch === s.search.id ? (
+                <>
+                  <Button
+                    label={s.search.mine ? "Yes, end it for everyone" : "Yes, leave"}
+                    variant="danger"
+                    onPress={() => {
+                      setConfirmSearch(null);
+                      run(s.search.mine ? team.endSearch(s.search.id) : team.leaveSearch(s.search.id));
+                    }}
+                  />
+                  <Button label="No" onPress={() => setConfirmSearch(null)} />
+                </>
               ) : (
-                <Button label="Leave" onPress={() => run(team.leaveSearch(s.search.id))} />
+                <Button
+                  label={s.search.mine ? "End search…" : "Leave…"}
+                  variant={s.search.mine ? "danger" : "secondary"}
+                  onPress={() => setConfirmSearch(s.search.id)}
+                />
               )
+            ) : team.signedOff ? (
+              // A signed-off phone shares nothing, so it can't search (B13).
+              <Button label="Sign on to join" onPress={() => setError("Sign on (top of Session) to join the search.")} />
             ) : (
               <Button label="Join search" variant="primary" onPress={() => run(team.joinSearch(s.search.id))} />
             )}
@@ -441,20 +503,33 @@ export function TeamSafetySection() {
           </View>
           <View style={styles.buttons}>
             <Button
-              label="Start and invite the team"
+              label={startingSending ? "Starting…" : "Start and invite the team"}
               variant="primary"
-              onPress={() =>
-                fix
-                  ? run(
-                      placeAt(fix.lat, fix.lng)
-                        .then((place) => team.startSearch({ place, r: radius, text: name }))
-                        .then(() => {
-                          setStarting(false);
-                          setName("");
-                        }),
-                    )
-                  : setError("No position yet. Or start one on a place: Search → Send to team → Area search.")
-              }
+              onPress={() => {
+                if (startingSending) return;
+                if (!fix) {
+                  setError("No position yet. Or start one on a place: Search → Send to team → Area search.");
+                  return;
+                }
+                setStartingSending(true);
+                const done = () => {
+                  setStartingSending(false);
+                  setStarting(false);
+                  setName("");
+                };
+                void placeAt(fix.lat, fix.lng)
+                  .then((place) => team.startSearch({ place, r: radius, text: name }))
+                  .then(() => {
+                    done();
+                    setError(null);
+                  })
+                  .catch((e: Error & { unsure?: boolean }) => {
+                    // Unconfirmed: the form closes and the outcome follows; a real failure keeps it open.
+                    if (e.unsure) done();
+                    else setStartingSending(false);
+                    setError(e.message);
+                  });
+              }}
             />
             <Button label="Cancel" onPress={() => setStarting(false)} />
           </View>
@@ -467,10 +542,20 @@ export function TeamSafetySection() {
   );
 }
 
-function EmerRow({ e, now, onError }: { e: EmerState; now: number; onError: (m: string) => void }) {
+function EmerRow({
+  e,
+  now,
+  onError,
+  onStandDown,
+}: {
+  e: EmerState;
+  now: number;
+  onError: (m: string) => void;
+  onStandDown: () => void;
+}) {
   const styles = useTextStyles(baseStyles);
   const team = useTeam();
-  const [confirm, setConfirm] = useState(false);
+  const { callsign } = useSession();
   return (
     <View style={[styles.card, styles.emerCard]}>
       <Text style={styles.emerCardTitle}>EMER {e.who}</Text>
@@ -481,30 +566,71 @@ function EmerRow({ e, now, onError }: { e: EmerState; now: number; onError: (m: 
       <Text style={styles.metaLight}>
         {e.responders.length ? `Responding: ${e.responders.join(", ")}` : "Nobody responding yet"}
       </Text>
+      {e.seenBy.length > 0 && <Text style={styles.metaLight}>Seen by {e.seenBy.join(", ")}</Text>}
       <View style={styles.buttons}>
-        <Button
-          label={e.imResponding ? "Route there" : "Respond"}
-          variant="primary"
-          onPress={() => {
-            if (!e.imResponding) void team.respond(e.emer.id).catch((x: Error) => onError(x.message));
-            routeTo(e.emer.place!, `emer-${e.emer.id}`, `EMER ${e.who}`);
-          }}
-        />
-        {confirm ? (
+        {aboutMe(e, callsign) ? (
+          // Their own EMER: no route to themselves (UX18).
           <>
-            <Button
-              label="Yes, stand down"
-              variant="danger"
-              onPress={() => void team.standDown(e.emer.id).catch((x: Error) => onError(x.message))}
-            />
-            <Button label="No" onPress={() => setConfirm(false)} />
+            <Text style={styles.metaLight}>Colleagues have been told.</Text>
+            <Button label="I’m OK, stand down" variant="primary" onPress={onStandDown} />
           </>
         ) : (
-          <Button label="Stand down" onPress={() => setConfirm(true)} />
+          <>
+            <Button
+              label={e.imResponding ? "Route there" : "Respond"}
+              variant="primary"
+              onPress={() => {
+                if (!e.imResponding) void team.respond(e.emer.id).catch((x: Error) => onError(x.message));
+                routeTo(e.emer.place!, `emer-${e.emer.id}`, `EMER ${e.who}`);
+              }}
+            />
+            <Button label="Stand down…" onPress={onStandDown} />
+          </>
         )}
       </View>
     </View>
   );
+}
+
+/**
+ * How many units are searching: only phones still in the team (not stale or
+ * gone), and those outside the circle said separately (B8).
+ */
+function unitsText(
+  units: readonly string[],
+  search: { place?: { lat: number; lng: number }; r?: number },
+  contacts: readonly { memberId: string; me: boolean }[],
+  members: readonly { memberId: string; lat: number; lng: number }[],
+): string {
+  const here = units.filter((u) => contacts.some((c) => c.memberId === u));
+  const outside = search.place
+    ? here.filter((u) => {
+        const m = members.find((x) => x.memberId === u);
+        return m ? distanceM(m, search.place!) > (search.r ?? 600) : false;
+      }).length
+    : 0;
+  const n = here.length;
+  return `${n} unit${n === 1 ? "" : "s"} searching${outside ? ` (${outside} not inside the area yet)` : ""}`;
+}
+
+/** The EMER is about this phone's crew: raised on them, or by them on themselves (UX18). */
+function aboutMe(e: EmerState, callsign: string): boolean {
+  const mine = callsign.trim().toUpperCase();
+  if (!mine) return e.emer.mine && !e.emer.onCs;
+  return e.who.trim().toUpperCase() === mine || (e.emer.mine && !e.emer.onCs);
+}
+
+const SEEN_LOCATED_KEY = "locatedSeen";
+function loadSeenLocated(): ReadonlySet<string> {
+  try {
+    const raw = JSON.parse(store.getSetting(SEEN_LOCATED_KEY) ?? "[]") as unknown;
+    return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveSeenLocated(ids: ReadonlySet<string>) {
+  store.setSetting(SEEN_LOCATED_KEY, JSON.stringify([...ids].slice(-100)));
 }
 
 // ---------- Over every screen ----------
@@ -514,14 +640,26 @@ export function TeamAlerts() {
   const insets = useSafeAreaInsets();
   const team = useTeam();
   const { fix } = useLocation();
+  const { callsign } = useSession();
   const now = useNow();
-  const [confirmStand, setConfirmStand] = useState(false);
-  const [seenLocated, setSeenLocated] = useState<ReadonlySet<string>>(new Set());
+  // The alert's stand-down confirm, for the EMER it was opened on only (H2).
+  const [confirmStand, setConfirmStand] = useState<string | null>(null);
+  // Locate answers shown, kept on the phone: none replays after a reload (B11).
+  const [seenLocated, setSeenLocatedState] = useState<ReadonlySet<string>>(() => loadSeenLocated());
+  const setSeenLocated = (f: (s: ReadonlySet<string>) => ReadonlySet<string>) =>
+    setSeenLocatedState((s) => {
+      const next = f(s);
+      saveSeenLocated(next);
+      return next;
+    });
   // Tapping the red bar opens the alert again (yours too).
   const [reopened, setReopened] = useState<string | null>(null);
   const alert =
     team.emers.find((e) => e.emer.id === reopened) ??
     team.emers.find((e) => !e.emer.mine && !team.acknowledged.has(e.emer.id));
+  const alsoNew = alert
+    ? team.emers.filter((e) => e.emer.id !== alert.emer.id && !e.emer.mine && !team.acknowledged.has(e.emer.id))
+    : [];
   const close = (id: string) => {
     team.acknowledge(id);
     setReopened(null);
@@ -544,6 +682,19 @@ export function TeamAlerts() {
   }, [notice, team]);
 
   const answer = team.located.find((l) => !seenLocated.has(l.id) && now - l.at < 5 * 60_000);
+  // One toast per answer, gone by itself after 10 s (B11).
+  const answerId = answer?.id;
+  useEffect(() => {
+    if (!answerId) return;
+    const t = setTimeout(() => {
+      setSeenLocatedState((s) => {
+        const next = new Set(s).add(answerId);
+        saveSeenLocated(next);
+        return next;
+      });
+    }, 10_000);
+    return () => clearTimeout(t);
+  }, [answerId]);
   const invite = team.searches.find((s) => !s.imIn && !s.search.mine && !team.declined.has(s.search.id));
 
   return (
@@ -570,45 +721,94 @@ export function TeamAlerts() {
               {alert.responders.length > 0 && (
                 <Text style={styles.alertMeta}>Responding: {alert.responders.join(", ")}</Text>
               )}
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  close(alert.emer.id);
-                  void team.respond(alert.emer.id).catch(() => {});
-                  routeTo(alert.emer.place!, `emer-${alert.emer.id}`, `EMER ${alert.who}`);
-                }}
-                style={styles.alertPrimary}
-              >
-                <Text style={styles.alertPrimaryText}>Respond: route there</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" onPress={() => close(alert.emer.id)} style={styles.alertSecondary}>
-                <Text style={styles.alertSecondaryText}>Seen: not responding</Text>
-              </Pressable>
-              {confirmStand ? (
-                <View style={styles.buttons}>
+              {alert.seenBy.length > 0 && <Text style={styles.alertMeta}>Seen by {alert.seenBy.join(", ")}</Text>}
+              {/* Several new at once: listed here, one tap each, not one alert after another (UX23). */}
+              {alsoNew.length > 0 && (
+                <View style={styles.block}>
+                  <Text style={styles.alertText}>Also new:</Text>
+                  {alsoNew.map((e) => (
+                    <Pressable
+                      key={e.emer.id}
+                      accessibilityRole="button"
+                      onPress={() => setReopened(e.emer.id)}
+                      style={styles.alertSecondary}
+                    >
+                      <Text style={styles.alertSecondaryText}>
+                        EMER {e.who} · {e.emer.place?.label} ›
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+              {aboutMe(alert, callsign) ? (
+                // Their own EMER (reopened from the pill): no route to themselves (UX18).
+                <>
+                  <Text style={styles.alertText}>Colleagues have been told.</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setConfirmStand(alert.emer.id)}
+                    style={styles.alertPrimary}
+                  >
+                    <Text style={styles.alertPrimaryText}>I’m OK, stand down</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => close(alert.emer.id)} style={styles.alertSecondary}>
+                    <Text style={styles.alertSecondaryText}>Close</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
                       close(alert.emer.id);
-                      setConfirmStand(false);
-                      void team.standDown(alert.emer.id).catch(() => {});
+                      void team.respond(alert.emer.id).catch(() => {});
+                      routeTo(alert.emer.place!, `emer-${alert.emer.id}`, `EMER ${alert.who}`);
                     }}
-                    style={[styles.alertSecondary, styles.flex]}
+                    style={styles.alertPrimary}
                   >
-                    <Text style={styles.alertSecondaryText}>Yes, stand down for everyone</Text>
+                    <Text style={styles.alertPrimaryText}>Respond: route there</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => setConfirmStand(false)}
-                    style={[styles.alertSecondary, styles.flex]}
+                    onPress={() => {
+                      team.markSeen(alert.emer.id);
+                      setReopened(null);
+                    }}
+                    style={styles.alertSecondary}
                   >
-                    <Text style={styles.alertSecondaryText}>No</Text>
+                    <Text style={styles.alertSecondaryText}>Seen, can’t attend</Text>
                   </Pressable>
+                </>
+              )}
+              {confirmStand === alert.emer.id ? (
+                <View style={styles.block}>
+                  <Text style={styles.alertText}>{standDownQuestion(alert)}</Text>
+                  <View style={styles.buttons}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        const id = alert.emer.id;
+                        close(id);
+                        setConfirmStand(null);
+                        void team.standDown(id).catch(() => {});
+                      }}
+                      style={[styles.alertSecondary, styles.flex]}
+                    >
+                      <Text style={styles.alertSecondaryText}>{STAND_DOWN_YES}</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setConfirmStand(null)}
+                      style={[styles.alertSecondary, styles.flex]}
+                    >
+                      <Text style={styles.alertSecondaryText}>No</Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setConfirmStand(true)}
+                  onPress={() => setConfirmStand(alert.emer.id)}
                   style={styles.alertSecondary}
                 >
                   <Text style={styles.alertSecondaryText}>Stand down EMER…</Text>
@@ -622,6 +822,7 @@ export function TeamAlerts() {
 
       {/* While an EMER is live: a small red pill, below Search's box, that opens it again. */}
       {live && !alert && (
+        // Left, below the header: clear of Sign off and the search box (UX19).
         <View pointerEvents="box-none" style={[styles.pillWrap, { top: insets.top + 68 }]}>
           <Pressable
             accessibilityRole="button"
@@ -636,11 +837,14 @@ export function TeamAlerts() {
           </Pressable>
         </View>
       )}
-      <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + 4 }]}>
+      {/* Toasts sit below the EMER pill when one is live, so they never hide it (UX19). */}
+      <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + (live && !alert ? 120 : 4) }]}>
         {notice && (
           <Pressable accessibilityRole="alert" onPress={() => team.dismissNotice(notice.id)} style={styles.toast}>
             <Text style={styles.toastText}>{notice.text}</Text>
-            <Text style={styles.small}>Turn Locate off in Account › Location sharing.</Text>
+            {notice.kind === "located" && (
+              <Text style={styles.small}>Turn Locate off in Account › Location sharing.</Text>
+            )}
           </Pressable>
         )}
         {answer && (
@@ -729,6 +933,7 @@ const baseStyles = StyleSheet.create({
   callsign: { color: colors.fg, fontFamily: fonts.bodySemiBold, fontSize: 16 },
   card: { borderColor: colors.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   emerCard: { backgroundColor: "#3a0d0d", borderColor: colors.warn, borderWidth: 2 },
+  confirmCard: { borderColor: colors.warn, borderWidth: 2 },
   emerCardTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 18, letterSpacing: 1 },
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   buttons: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
@@ -789,7 +994,8 @@ const baseStyles = StyleSheet.create({
   sheetBody: { padding: 16, gap: 12, paddingBottom: 32 },
   sheetTitle: { color: colors.warn, fontFamily: fonts.displayBold, fontSize: 22 },
   option: { borderColor: colors.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 2 },
-  optionOn: { borderColor: colors.warn, borderWidth: 2, backgroundColor: "#2a0f0f" },
+  // Readable in day and night: a tint, not a dark fill under day-theme text (B20).
+  optionOn: { borderColor: colors.warn, borderWidth: 2, backgroundColor: "rgba(255,90,79,0.14)" },
   optionTitle: { color: colors.fg, fontFamily: fonts.bodySemiBold, fontSize: 16 },
   alertBody: { padding: 20, gap: 14, paddingBottom: 40 },
   alertTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 44, letterSpacing: 8 },
@@ -816,7 +1022,7 @@ const baseStyles = StyleSheet.create({
   },
   alertSecondaryText: { color: "#ffffff", fontFamily: fonts.displaySemiBold, fontSize: 16 },
   overlay: { position: "absolute", left: 12, right: 12, gap: 8 },
-  pillWrap: { position: "absolute", right: 12, left: 12, alignItems: "flex-end" },
+  pillWrap: { position: "absolute", right: 12, left: 12, alignItems: "flex-start" },
   emerBar: {
     minHeight: 44,
     maxWidth: 240,

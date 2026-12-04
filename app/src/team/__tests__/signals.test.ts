@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  autoEnded,
+  autoEndedText,
   coverageText,
   freshness,
   liveEmers,
@@ -140,5 +142,41 @@ describe("on the maps", () => {
       ["LineString", { line: "fresh" }],
       ["Point", { id: `emer:${e.id}`, name: "EMER NI14", emer: true }],
     ]);
+  });
+});
+
+describe("stress-test fixes (4 Dec)", () => {
+  it("B7: 'Seen, can't attend' reaches everyone, the raiser included", () => {
+    const e = sig({ sig: "emer", place: here, onCs: "TEST-6" }, "t6");
+    const seen = sig({ sig: "emer-seen", ref: e.id }, "t5");
+    const seen2 = sig({ sig: "emer-seen", ref: e.id }, "me");
+    const [state] = liveEmers([e, seen, seen2], NOW);
+    expect(state!.seenBy).toEqual(["T5", "ME"]);
+    expect(state!.responders).toEqual([]);
+  });
+
+  it("B16: a new raise from the same phone replaces its older EMER", () => {
+    const old = sig({ sig: "emer", place: here }, "t2", NOW - 120_000);
+    const newer = sig({ sig: "emer", place: here }, "t2", NOW - 10_000);
+    const other = sig({ sig: "emer", place: here }, "t3", NOW - 60_000);
+    expect(liveEmers([old, newer, other], NOW).map((e) => e.emer.id)).toEqual([newer.id, other.id]);
+  });
+
+  it("B15: an EMER that ran out by itself is said to have ended automatically", () => {
+    const m = { id: "x", from: "t6", blob: "", at: NOW - 3600_000, expiresAt: NOW - 1 };
+    const e = { ...sig({ sig: "emer", place: here, onCs: "TEST-6" }, "t6"), ...m };
+    expect(autoEnded([e], NOW).map(autoEndedText)).toEqual(["EMER TEST-6 ended automatically (1 h)"]);
+    const end = sig({ sig: "emer-end", ref: "x" }, "t5");
+    expect(autoEnded([e, end], NOW)).toEqual([]);
+  });
+
+  it("B10: the driven total never goes down, and says when driving has stopped", async () => {
+    const { coverageSummary } = await import("../signals");
+    const first = coverageSummary({ fresh: 800, recent: 0, old: 0 }, 0);
+    expect(first.text).toBe("800 m driven inside the area: 800 m in the last 10 min");
+    // Later the oldest points have dropped off the shared drive: the total stays.
+    const later = coverageSummary({ fresh: 0, recent: 0, old: 300 }, first.total);
+    expect(later.total).toBe(800);
+    expect(later.text).toBe("800 m driven inside the area: no driving in the last 10 min");
   });
 });

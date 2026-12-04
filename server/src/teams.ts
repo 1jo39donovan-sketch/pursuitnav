@@ -20,7 +20,12 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 export const TEAM_HOURS = 12;
 /** An ended team's ID is remembered this long, so its code can't start it again. */
 const ENDED_KEPT_MS = 24 * 3600_000;
-const MEMBER_STALE_MS = 24 * 3600_000;
+/**
+ * A member that hasn't shared in this long drops off the list (a phone shares
+ * at least once a minute while BlueRoute is open). It was a day, which left a
+ * rejoined phone's old entry listed twice (stress test, 4 Dec).
+ */
+export const MEMBER_STALE_MS = 10 * 60_000;
 const MAX_TEAMS = 20_000;
 const MAX_MEMBERS = 50;
 /** Largest sealed blob a member may store (a track of a few hundred points fits easily). */
@@ -56,11 +61,18 @@ interface Member {
   updatedAt: number;
 }
 
+/** A message as kept: with the sender's request ID, so a retried send isn't stored twice. Never sent out. */
+interface StoredMessage extends MessageView {
+  requestId?: string;
+}
+
 interface Team {
   expiresAt: number;
   members: Map<string, Member>;
-  messages: MessageView[];
+  messages: StoredMessage[];
 }
+
+const view = ({ requestId: _r, ...m }: StoredMessage): MessageView => m;
 
 export class TeamFullError extends Error {}
 export class TeamTokenError extends Error {}
@@ -83,7 +95,20 @@ export class TeamStore {
    * sets its token; later writes must carry the same one, so nobody else in
    * the team can overwrite you.
    */
-  put(teamId: string, memberId: string, token: string, blob: string, create = false): { expiresAt: number } {
+  /**
+   * `endsAt`, with `create`: when the team was due to end. A phone remaking a
+   * team the server forgot (a restart: teams are in memory only) sends the
+   * end time it was told, so the team still ends 12 hours after it was first
+   * started, the same on every phone (stress test, 4 Dec: 23:01 and 23:35).
+   */
+  put(
+    teamId: string,
+    memberId: string,
+    token: string,
+    blob: string,
+    create = false,
+    endsAt?: number,
+  ): { expiresAt: number } {
     this.sweep();
     let team = this.teams.get(teamId);
     if (team && team.expiresAt < this.now()) {
@@ -93,7 +118,9 @@ export class TeamStore {
     if (!team) {
       if (!create || this.ended.has(teamId)) throw new NoSuchTeamError("No such team, or it has ended.");
       if (this.teams.size >= MAX_TEAMS) throw new TeamFullError("Too many teams right now.");
-      team = { expiresAt: this.now() + TEAM_HOURS * 3600_000, members: new Map(), messages: [] };
+      const latest = this.now() + TEAM_HOURS * 3600_000;
+      const expiresAt = endsAt && endsAt > this.now() ? Math.min(endsAt, latest) : latest;
+      team = { expiresAt, members: new Map(), messages: [] };
       this.teams.set(teamId, team);
     }
     const existing = team.members.get(memberId);
@@ -117,7 +144,7 @@ export class TeamStore {
       members: [...team.members]
         .filter(([, m]) => now - m.updatedAt <= MEMBER_STALE_MS)
         .map(([memberId, m]) => ({ memberId, blob: m.blob, updatedAt: m.updatedAt })),
-      messages: [...team.messages],
+      messages: team.messages.map(view),
     };
   }
 
@@ -125,21 +152,39 @@ export class TeamStore {
    * Posts a sealed message from a member (checked by their token). Kept for
    * `keepMs`, never more than MESSAGE_MAX_MS, and never past the team's end.
    */
-  postMessage(teamId: string, memberId: string, token: string, blob: string, keepMs = MESSAGE_MAX_MS): MessageView {
+  /**
+   * Stores a sealed message. With a `requestId`, a second post of the same
+   * request from the same member (a retry after a timeout, where the first
+   * did arrive) returns the message already stored instead of adding another:
+   * one EMER per hold, one note per send (stress test, 4 Dec).
+   */
+  postMessage(
+    teamId: string,
+    memberId: string,
+    token: string,
+    blob: string,
+    keepMs = MESSAGE_MAX_MS,
+    requestId?: string,
+  ): MessageView {
     this.sweep();
     const team = this.live(teamId);
     this.checkToken(team, memberId, token);
     const now = this.now();
+    if (requestId) {
+      const already = team.messages.find((m) => m.from === memberId && m.requestId === requestId && m.expiresAt > now);
+      if (already) return view(already);
+    }
     const keep = Math.max(60_000, Math.min(MESSAGE_MAX_MS, Number.isFinite(keepMs) ? keepMs : MESSAGE_MAX_MS));
-    const message: MessageView = {
+    const message: StoredMessage = {
       id: randomBytes(12).toString("hex"),
       from: memberId,
       blob,
       at: now,
       expiresAt: Math.min(now + keep, team.expiresAt),
+      ...(requestId ? { requestId } : {}),
     };
     team.messages = [...team.messages.filter((m) => m.expiresAt > now), message].slice(-MAX_MESSAGES);
-    return message;
+    return view(message);
   }
 
   /** Withdraws a message: only its sender can. */
