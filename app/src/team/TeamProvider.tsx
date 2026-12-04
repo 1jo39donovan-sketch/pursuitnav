@@ -77,6 +77,9 @@ interface TeamValue {
   /** Shares even at a police station (off by default). */
   shareAtPolice: boolean;
   setShareAtPolice: (on: boolean) => void;
+  /** Signed off (Session): nothing shared, off colleagues' maps, the drive forgotten. Kept for next time. */
+  signedOff: boolean;
+  setSignedOff: (off: boolean) => void;
   /** Everyone in the team, sharing their position or not (a desk member), to address messages to. */
   contacts: { memberId: string; callsign: string; me: boolean }[];
   /** Team messages this phone can see (sent to everyone, to it, or by it), newest first. */
@@ -149,6 +152,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setShareAtPoliceState(on);
     store.setSetting("teamShareAtPolice", on ? "1" : "");
   }, []);
+  const [signedOff, setSignedOffState] = useState(() => store.getSetting("signedOff") === "1");
 
   // Police stations from OpenStreetMap (public: amenity=police, in the weekly
   // places list). Inside one, by default, this phone isn't shown to the team.
@@ -170,6 +174,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     if (now !== atPolice) setAtPolice(now);
   }
   const sharing = shareDecision({
+    signedOff,
     policy,
     batterySaver,
     shareAtPolice,
@@ -261,6 +266,19 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     },
     [code, enter],
   );
+  // Signing off forgets the drive and takes this phone off colleagues' maps
+  // straight away, not at the next 15-second share.
+  const setSignedOff = useCallback((off: boolean) => {
+    setSignedOffState(off);
+    store.setSetting("signedOff", off ? "1" : "");
+    if (off) track.current = [];
+  }, []);
+  useEffect(() => {
+    latest.current = { ...latest.current, share: sharing.share };
+    refreshNow.current();
+    // Only on signing on or off.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedOff]);
   const leave = useCallback(() => {
     if (code) void deleteMember(teamKeys(code).teamId, me.current.memberId, me.current.token);
     store.setSetting("teamCode", "");
@@ -421,6 +439,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       setBatterySaver,
       shareAtPolice,
       setShareAtPolice,
+      signedOff,
+      setSignedOff,
       status,
       members,
       expiresAt,
@@ -458,6 +478,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       setBatterySaver,
       shareAtPolice,
       setShareAtPolice,
+      signedOff,
+      setSignedOff,
     ],
   );
   return <TeamContext.Provider value={value}>{children}</TeamContext.Provider>;

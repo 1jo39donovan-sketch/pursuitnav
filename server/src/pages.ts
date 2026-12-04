@@ -113,9 +113,9 @@ driven in the last two hours with the others in the team, every 15 seconds. It�
 code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory only (a
 restart forgets it), drops your entry when you leave or a day after you stop sharing, and ends the team after a week.
 Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
-<p>You choose when it shares (Session → Team): always while BlueRoute is open, only while navigating, or only once
+<p>You choose when it shares (Account → Location sharing): always while BlueRoute is open, only while navigating, or only once
 you’re within 150 m of where you navigated to. Battery saver shares only while navigating, and less often when you’re
-standing still. At a police station (public locations from OpenStreetMap) you’re hidden from the team and your drive
+standing still. <strong>Sign off</strong>, at the top of Session, stops all sharing at once until you sign on again. At a police station (public locations from OpenStreetMap) you’re hidden from the team and your drive
 there isn’t kept, unless you turn on sharing there. When you’re not sharing, your position isn’t sent and you drop off
 the others’ maps and team list. Nothing is shared while BlueRoute isn’t open on screen.</p>
 
@@ -130,7 +130,7 @@ not to share your position at all (Never (desk)), for example in an office, and 
 including personal details about members of the public, unless your service has authorised you to.</p>
 
 <h2>Helping improve journey times (only if you turn it on)</h2>
-<p>Off unless you turn it on in the Session tab. While you navigate, the phone times each road it drives along and
+<p>Off unless you turn it on in Account → Privacy and data. While you navigate, the phone times each road it drives along and
 keeps only the road’s OpenStreetMap ID, the seconds it took, its length, and whether it was night, rush hour or
 daytime. The first and last 500 m of every drive are left out. These wait on your phone for at least 6 hours and are
 then sent mixed with your other drives, with no position, route, time, callsign or device ID. The server adds them to
@@ -139,7 +139,7 @@ Turning it off deletes anything not yet sent.</p>
 
 <h2>Usage counts</h2>
 <p>So we know how many crews use BlueRoute, every request to the server carries a random install ID, made on your
-phone the first time the app runs, and the app's version number. You can reset the ID in the Session tab, after which
+phone the first time the app runs, and the app's version number. You can reset the ID in Account → Privacy and data, after which
 the app counts as a new install, or switch usage counting off there (Privacy and data → Count my usage): then no
 install ID is sent and the app reports nothing, and the server only adds each route planned to its daily total. The app also reports how many navigation and pursuit sessions were started and how
 many requests got no answer in time, as plain numbers.</p>
@@ -210,7 +210,7 @@ and what happened, but please don’t send real addresses from jobs.</p>
 <ul>
   <li><strong>No blue-light route showing?</strong> Blue-light routes are on unless you’ve turned them off in the Session tab.
     One is only shown when it’s meaningfully faster than the standard route.</li>
-  <li><strong>Not in London?</strong> Turn on <em>Demo drive</em> in the Session tab to try the app with a simulated
+  <li><strong>Not in London?</strong> Turn on <em>Demo drive</em> in Account to try the app with a simulated
     drive through London.</li>
   <li><strong>Search can’t find a block or estate?</strong> Save it in the Search tab with the road it’s on.</li>
   <li><strong>Team sessions?</strong> Start a team in the Session tab and share the code. You see each other only while

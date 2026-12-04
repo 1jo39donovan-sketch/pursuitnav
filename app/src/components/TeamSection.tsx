@@ -165,7 +165,10 @@ export function TeamSection() {
         )}
       </View>
 
-      <ShareSettings />
+      <Text style={[styles.meta, !team.sharing.share && styles.error]}>
+        {team.sharing.share ? "● " : "○ "}
+        {team.sharing.why}. To change it: Account › Location sharing.
+      </Text>
       <TeamMessages />
       {copied === "copied" && <Text style={styles.meta}>Copied. Paste it in a message to your colleagues.</Text>}
       {copied === "failed" && <Text style={styles.error}>Couldn’t copy: press and hold the code to select it.</Text>}
@@ -258,7 +261,7 @@ function TeamMessages() {
 }
 
 /** What this phone shares, said plainly, and the crew's choices about it. */
-function ShareSettings() {
+export function ShareSettings() {
   const palette = useColors();
   const styles = useTextStyles(baseStyles);
   const team = useTeam();
