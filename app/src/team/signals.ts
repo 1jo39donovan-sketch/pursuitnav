@@ -16,6 +16,8 @@ export type SignalKind =
   | "emer-end"
   /** This crew is going to an EMER (ref: the EMER). */
   | "responding"
+  /** This crew has seen an EMER but can't attend (ref: the EMER). */
+  | "emer-seen"
   /** An area search: a centre and a radius, for the team to join. */
   | "search"
   | "search-join"
@@ -28,6 +30,7 @@ const KINDS: readonly SignalKind[] = [
   "emer",
   "emer-end",
   "responding",
+  "emer-seen",
   "search",
   "search-join",
   "search-leave",
@@ -41,6 +44,7 @@ export const SIGNAL_KEEP_MS: Record<SignalKind, number> = {
   emer: 60 * 60_000,
   "emer-end": 60 * 60_000,
   responding: 60 * 60_000,
+  "emer-seen": 60 * 60_000,
   search: 4 * 3600_000,
   "search-join": 4 * 3600_000,
   "search-leave": 4 * 3600_000,
@@ -98,7 +102,8 @@ export function toSignal(m: SealedMessage, raw: unknown, me: string, now: number
     p && finite(p.lat) && finite(p.lng) ? { lat: p.lat, lng: p.lng, label: String(p.label ?? "").slice(0, 120) } : undefined;
   const sig = b.sig as SignalKind;
   if ((sig === "emer" || sig === "search") && !place) return null;
-  if ((sig === "emer-end" || sig === "responding" || sig.startsWith("search-")) && typeof b.ref !== "string") return null;
+  if ((sig === "emer-end" || sig === "responding" || sig === "emer-seen" || sig.startsWith("search-")) && typeof b.ref !== "string")
+    return null;
   return {
     v: 1,
     sig,
@@ -162,25 +167,63 @@ export interface EmerState {
   /** The EMER's callsign: whose emergency it is, else who raised it. */
   who: string;
   responders: string[];
+  /** Crews who've seen it but can't attend (B7): shown to everyone, the raiser included. */
+  seenBy: string[];
   /** Responding from this phone. */
   imResponding: boolean;
 }
 
 /** EMERs still live (not stood down, not run out), newest first. */
+/**
+ * EMERs still live (not stood down, not run out), newest first. One per
+ * sender: a new raise from the same phone replaces its older one (B16,
+ * stress test 4 Dec: one phone had five live EMERs).
+ */
 export function liveEmers(signals: readonly Signal[], now: number): EmerState[] {
   const ended = new Set(signals.filter((s) => s.sig === "emer-end").map((s) => s.ref));
-  return signals
-    .filter((s) => s.sig === "emer" && !ended.has(s.id) && s.expiresAt > now)
+  const newestFrom = new Map<string, Signal>();
+  for (const s of signals) {
+    if (s.sig !== "emer" || ended.has(s.id) || s.expiresAt <= now) continue;
+    const had = newestFrom.get(s.from);
+    if (!had || s.at > had.at) newestFrom.set(s.from, s);
+  }
+  return [...newestFrom.values()]
     .sort((a, b) => b.at - a.at)
     .map((emer) => {
       const going = signals.filter((s) => s.sig === "responding" && s.ref === emer.id);
+      const goingCs = new Set(going.map((s) => s.cs));
+      const seen = signals.filter((s) => s.sig === "emer-seen" && s.ref === emer.id && !goingCs.has(s.cs));
       return {
         emer,
         who: emer.onCs || emer.cs,
-        responders: [...new Set(going.map((s) => s.cs))],
+        responders: [...goingCs],
+        seenBy: [...new Set(seen.map((s) => s.cs))],
         imResponding: going.some((s) => s.mine),
       };
     });
+}
+
+/** EMERs that ran out by themselves (an hour), not stood down: said when they go (B15). */
+export function autoEnded(signals: readonly Signal[], now: number): Signal[] {
+  const ended = new Set(signals.filter((s) => s.sig === "emer-end").map((s) => s.ref));
+  return signals.filter((s) => s.sig === "emer" && !ended.has(s.id) && s.expiresAt <= now);
+}
+
+/** "EMER TEST-6 ended automatically (1 h)". */
+export function autoEndedText(e: Signal): string {
+  return `EMER ${e.onCs || e.cs} ended automatically (1 h)`;
+}
+
+/** What a search card says about its driving: never less than before (B10), and when it's stopped. */
+export function coverageSummary(
+  m: Record<Freshness, number>,
+  mostSoFar: number,
+): { text: string; total: number } {
+  const total = Math.max(mostSoFar, m.fresh + m.recent + m.old);
+  const km = (n: number) => (n < 1000 ? `${Math.round(n / 10) * 10} m` : `${(n / 1000).toFixed(1)} km`);
+  if (total < 25) return { text: "Nothing driven inside the area yet", total };
+  const lately = m.fresh >= 25 ? `${km(m.fresh)} in the last 10 min` : "no driving in the last 10 min";
+  return { text: `${km(total)} driven inside the area: ${lately}`, total };
 }
 
 /** Who stood an EMER down, for the crews who saw it: "Stood down by NI-31". */

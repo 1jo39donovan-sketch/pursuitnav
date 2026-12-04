@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { areaSummary } from "../search/boroughGroups";
+import { areaSummary, bcuFor } from "../search/boroughGroups";
 import { useSession } from "../session/SessionProvider";
 import { colors, fonts } from "../theme";
 import { useThemed } from "../textSize";
@@ -9,8 +9,10 @@ import { useThemed } from "../textSize";
 export function Header() {
   const styles = useThemed(baseStyles);
   const insets = useSafeAreaInsets();
-  const { callsign, boroughs } = useSession();
-  const area = areaSummary(boroughs, true);
+  const { callsign, boroughs, service } = useSession();
+  // The same area name as Profile and Favourites: the BCU for police (W34).
+  const bcu = service === "police" || service === null ? bcuFor(boroughs) : null;
+  const area = bcu?.name ?? areaSummary(boroughs, true);
   return (
     <View
       style={[

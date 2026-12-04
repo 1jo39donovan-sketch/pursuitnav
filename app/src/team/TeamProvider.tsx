@@ -34,6 +34,8 @@ import {
 } from "./messages";
 import { atPoliceStation, shareDecision, type SharePolicy } from "./sharePolicy";
 import {
+  autoEndedText,
+  coverageSummary,
   liveEmers,
   liveSearches,
   locatedForMe,
@@ -80,6 +82,8 @@ export interface TeamContact {
   me: boolean;
   /** When the server last heard from them, ms since 1970. */
   updatedAt?: number;
+  /** Signed off: nothing shared, Locate not answered (B12). */
+  signedOff?: boolean;
 }
 
 // "notfound": no team has this code (yet), so nothing is shared. Joining
@@ -111,7 +115,7 @@ interface TeamValue {
   signedOff: boolean;
   setSignedOff: (off: boolean) => void;
   /** Everyone in the team, sharing their position or not (a desk member), to address messages to. */
-  contacts: { memberId: string; callsign: string; me: boolean }[];
+  contacts: TeamContact[];
   /** Team messages this phone can see (sent to everyone, to it, or by it), newest first. */
   messages: TeamMessage[];
   /** Messages from colleagues not yet put away, newest first. */
@@ -147,7 +151,9 @@ interface TeamValue {
   acknowledged: ReadonlySet<string>;
   acknowledge: (emerId: string) => void;
   /** Area searches going on, newest first, with what's been driven. */
-  searches: (SearchState & { coverage: Record<Freshness, number> })[];
+  searches: (SearchState & { coverage: Record<Freshness, number>; coverageLine: string })[];
+  /** "Seen, can't attend" for an EMER: shown to the team (B7). */
+  markSeen: (emerId: string) => void;
   startSearch: (s: { place: MessagePlace; r: number; text?: string }) => Promise<void>;
   joinSearch: (searchId: string) => Promise<void>;
   leaveSearch: (searchId: string) => Promise<void>;
@@ -170,6 +176,7 @@ const SIGNAL_WORDS: Record<SignalKind, { ok: string; failed: string }> = {
   emer: { ok: "EMER sent", failed: "EMER not confirmed: use your radio" },
   "emer-end": { ok: "EMER stood down", failed: "Stand-down not confirmed: try again" },
   responding: { ok: "Marked as responding", failed: "Responding not confirmed" },
+  "emer-seen": { ok: "Marked as seen", failed: "Seen not confirmed" },
   search: { ok: "Search started", failed: "Search not confirmed: check the Team list" },
   "search-join": { ok: "You've joined the search", failed: "Join not confirmed" },
   "search-leave": { ok: "You left the search", failed: "Leave not confirmed: try again" },
@@ -196,6 +203,8 @@ interface Hidden {
   cs: string;
   t: number;
   hidden: true;
+  /** Signed off: colleagues show "Signed off" rather than a Locate button that can't be answered (B12). */
+  off?: true;
 }
 
 /** Standing still, a share is sent at most this often (moving: every 15 s). */
@@ -231,6 +240,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     store.setSetting("teamShareAtPolice", on ? "1" : "");
   }, []);
   const [signedOff, setSignedOffState] = useState(() => store.getSetting("signedOff") === "1");
+  const signedOffRef = useRef(signedOff);
+  useEffect(() => {
+    signedOffRef.current = signedOff;
+  }, [signedOff]);
   const [allowLocate, setAllowLocateState] = useState(() => store.getSetting("allowLocate") !== "0");
   const setAllowLocate = useCallback((on: boolean) => {
     setAllowLocateState(on);
@@ -244,8 +257,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // EMER alerts put away, kept on the phone: a reload or restart doesn't sound one again.
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => loadIds("emerSeen"));
   useEffect(() => saveIds("emerSeen", acknowledged), [acknowledged]);
-  const [declined, setDeclined] = useState<ReadonlySet<string>>(new Set());
+  // Search invitations put away with "Not now" (or left), kept on the phone: not shown again after a reload (UX25).
+  const [declined, setDeclined] = useState<ReadonlySet<string>>(() => loadIds("searchDeclined"));
+  useEffect(() => saveIds("searchDeclined", declined), [declined]);
   const answered = useRef(new Set<string>());
+  // The live EMERs at the last refresh, to tell when one ends by itself (B15).
+  const liveBefore = useRef(new Map<string, Signal>());
   // The time of the last share and refresh, and this phone's own drive then
   // (for its part of an area search): both set by the 15-second tick.
   const [clock, setClock] = useState(() => Date.now());
@@ -471,7 +488,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           // taking this phone off colleagues' maps, then now and then to stay
           // in the team, so it can still send and receive messages.
           if (!last?.hidden || now - last.at >= STILL_SHARE_MS) {
-            const hidden: Hidden = { v: 1, cs: cs || "No callsign", t: now, hidden: true };
+            const hidden: Hidden = {
+              v: 1,
+              cs: cs || "No callsign",
+              t: now,
+              hidden: true,
+              ...(signedOffRef.current ? { off: true as const } : {}),
+            };
             await putMember(
               teamId,
               me.current.memberId,
@@ -524,17 +547,18 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         setMapPoints(teamPoints(list, Date.now()));
         const everyone = team.members
           .map((m) => {
-            const raw = open(key, m.blob) as { cs?: unknown } | null;
+            const raw = open(key, m.blob) as { cs?: unknown; off?: unknown } | null;
             return raw && typeof raw.cs === "string"
               ? {
                   memberId: m.memberId,
                   callsign: raw.cs.slice(0, 20),
                   me: m.memberId === me.current.memberId,
                   updatedAt: m.updatedAt,
+                  signedOff: raw.off === true,
                 }
               : null;
           })
-          .filter((c): c is TeamContact & { updatedAt: number } => c !== null);
+          .filter((c): c is TeamContact & { updatedAt: number; signedOff: boolean } => c !== null);
         setContacts([
           ...everyone.filter((c) => c.me),
           ...onePerPerson(everyone, (c) => c.updatedAt, latest.current.callsign, Date.now()),
@@ -563,6 +587,15 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
         for (const s of sigs) if (s.mine && s.rid) seenRids.current.add(s.rid);
+        // An EMER that vanished because its hour ran out (not stood down) is said (B15).
+        const liveNow = new Map(liveEmers(sigs, Date.now()).map((e) => [e.emer.id, e.emer]));
+        const stood = new Set(sigs.filter((s) => s.sig === "emer-end").map((s) => s.ref));
+        for (const [id, e] of liveBefore.current) {
+          if (!liveNow.has(id) && !stood.has(id) && e.expiresAt <= Date.now() + SHARE_EVERY_MS) {
+            setNotices((n) => [{ id: `auto:${id}`, text: autoEndedText(e), at: Date.now(), kind: "info" }, ...n]);
+          }
+        }
+        liveBefore.current = liveNow;
         // Actions sent without an answer: confirmed once they show up; else
         // posted again (stored once, whatever) until they do or 2 min pass.
         for (const [rid, p] of pending.current) {
@@ -693,7 +726,15 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     },
     [code, deliver],
   );
-  const locate = useCallback((to: TeamContact) => sendSignal({ sig: "locate", to: to.memberId }), [sendSignal]);
+  // After asking, check every 3 s for 45 s rather than every 15 s, so the
+  // answer shows as soon as it's there (B17).
+  const locate = useCallback(
+    async (to: TeamContact) => {
+      await sendSignal({ sig: "locate", to: to.memberId });
+      for (let i = 1; i <= 15; i++) setTimeout(() => void refreshNow.current(), i * 3000);
+    },
+    [sendSignal],
+  );
   const raiseEmer = useCallback(
     (e: { place: MessagePlace; onCs?: string; fixAt?: number; text?: string }) =>
       sendSignal({
@@ -708,6 +749,14 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const standDown = useCallback((ref: string) => sendSignal({ sig: "emer-end", ref }), [sendSignal]);
   const respond = useCallback((ref: string) => sendSignal({ sig: "responding", ref }), [sendSignal]);
   const acknowledge = useCallback((id: string) => setAcknowledged((a) => new Set(a).add(id)), []);
+  /** "Seen, can't attend": put away here, and shown to the team as "Seen by …" (B7). */
+  const markSeen = useCallback(
+    (id: string) => {
+      setAcknowledged((a) => new Set(a).add(id));
+      void sendSignal({ sig: "emer-seen", ref: id }).catch(() => {});
+    },
+    [sendSignal],
+  );
   // Search actions say what happened once confirmed ("Search started"…).
   const confirmed = useCallback((text: string) => {
     setNotices((n) => [{ id: `ok:${Date.now()}`, text, at: Date.now(), kind: "info" }, ...n]);
@@ -727,7 +776,11 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     [sendSignal, confirmed],
   );
   const leaveSearch = useCallback(
-    (ref: string) => sendSignal({ sig: "search-leave", ref }).then(() => confirmed("You left the search")),
+    (ref: string) =>
+      sendSignal({ sig: "search-leave", ref }).then(() => {
+        setDeclined((d) => new Set(d).add(ref));
+        confirmed("You left the search");
+      }),
     [sendSignal, confirmed],
   );
   const endSearch = useCallback(
@@ -756,7 +809,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       void (async () => {
         const label = hide
           ? "At a police station"
-          : (addressOf(await fetchWhere(f.lat, f.lng)) ??
+          : (addressOf(
+              // The address only if it comes quickly: the answer isn't held up for it (B17).
+              await Promise.race([fetchWhere(f.lat, f.lng), new Promise<null>((r) => setTimeout(() => r(null), 2000))]),
+            ) ??
             [boroughAt(f.lat, f.lng), `${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}`].filter(Boolean).join(" · "));
         await sendSignal({
           sig: "located",
@@ -790,6 +846,21 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         return { ...state, pieces, coverage: metres };
       }),
     [searchStates, members, myTrack, clock],
+  );
+  // The most each search has had driven: its total never goes down as old
+  // points drop off the shared drives (B10).
+  // Updated while rendering, only when a total has grown (as atPolice is, above).
+  const [mostDriven, setMostDriven] = useState<Record<string, number>>({});
+  let grown: Record<string, number> | null = null;
+  for (const s of searches) {
+    const total = s.coverage.fresh + s.coverage.recent + s.coverage.old;
+    if (total > ((grown ?? mostDriven)[s.search.id] ?? 0)) grown = { ...(grown ?? mostDriven), [s.search.id]: total };
+  }
+  if (grown) setMostDriven(grown);
+  const searchesShown = useMemo(
+    () =>
+      searches.map((s) => ({ ...s, coverageLine: coverageSummary(s.coverage, mostDriven[s.search.id] ?? 0).text })),
+    [searches, mostDriven],
   );
   const locates = useMemo(() => myLocates(signals, clock), [signals, clock]);
   const located = useMemo(() => locatedForMe(signals), [signals]);
@@ -837,7 +908,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       respond,
       acknowledged: seenEmers,
       acknowledge,
-      searches,
+      searches: searchesShown,
+      markSeen,
       startSearch,
       joinSearch,
       leaveSearch,
@@ -898,7 +970,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       respond,
       seenEmers,
       acknowledge,
-      searches,
+      searchesShown,
+      markSeen,
       startSearch,
       joinSearch,
       leaveSearch,

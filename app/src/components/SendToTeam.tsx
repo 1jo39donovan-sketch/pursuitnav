@@ -66,12 +66,16 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
       <View style={styles.backdrop}>
         <ScrollView style={styles.sheet} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={styles.title}>Send to the team</Text>
+          {/* Not in a team: said plainly, before anything is filled in (UX31). */}
+          {!team.code && (
+            <Text style={styles.errorBig}>Start or join a team to send this to the team: Session → Team.</Text>
+          )}
           {/* It goes out under your callsign, so you must have one. */}
           {hasCallsign ? (
             <Text style={styles.from}>From {callsign.trim()}</Text>
           ) : (
             <>
-              <Text style={styles.error}>Put your callsign in first: messages go out under it.</Text>
+              <Text style={styles.errorBig}>Put your callsign in first: messages go out under it.</Text>
               <TextInput
                 accessibilityLabel="Your callsign"
                 value={callsign}
@@ -175,6 +179,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
 }
 
 const baseStyles = StyleSheet.create({
+  errorBig: { color: colors.amber, fontFamily: fonts.bodySemiBold, fontSize: 16, lineHeight: 22 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end" },
   sheet: { maxHeight: "90%", backgroundColor: colors.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
   content: { padding: 20, gap: 12 },

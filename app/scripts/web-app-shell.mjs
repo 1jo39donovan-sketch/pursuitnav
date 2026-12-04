@@ -79,7 +79,9 @@ for (const page of ["index.html", "404.html"]) {
 // A link straight to a screen (…/app/search), or a reload on one, gets the
 // app with a 200 rather than GitHub Pages' 404 page: each screen has its
 // own copy of the page. Anything else still opens through 404.html.
-const SCREENS = ["search", "pursuit", "log", "area", "navigate", "trips"];
+// Every screen with its own path (src/app): a test checks none is missing
+// (B21, stress test 4 Dec: /app/account gave HTTP 404 on a reload).
+export const SCREENS = ["search", "pursuit", "log", "area", "navigate", "trips", "account"];
 const index = readFileSync(join(dir, "index.html"), "utf8");
 for (const screen of SCREENS) {
   mkdirSync(join(dir, screen), { recursive: true });

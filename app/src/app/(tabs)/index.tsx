@@ -1,6 +1,6 @@
 import { launchedOnSession } from "../../navigation/launch";
-import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { router, useIsFocused } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 
 import { Section, settingsStyles as baseStyles } from "../../components/SettingsSection";
@@ -54,9 +54,13 @@ export default function SessionScreen() {
   const [open, setOpen] = useState<Set<SectionId>>(() => {
     try {
       const kept = store.getSetting("sessionOpen");
+      // Start of shift starts closed once a callsign is set, so EMER and the
+      // team are in view (UX28).
       if (kept)
         return new Set(
-          (JSON.parse(kept) as string[]).filter((id): id is SectionId => ["shift", "favourites", "team"].includes(id)),
+          (JSON.parse(kept) as string[]).filter(
+            (id): id is SectionId => ["shift", "favourites", "team"].includes(id) && !(id === "shift" && callsign),
+          ),
         );
     } catch {
       // Start afresh.
@@ -66,6 +70,12 @@ export default function SessionScreen() {
     if (team.code) first.push("team");
     return new Set(first);
   });
+  // Back on Session: at the top, with EMER in reach (UX28).
+  const scroller = useRef<ScrollView>(null);
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused) scroller.current?.scrollTo({ y: 0, animated: false });
+  }, [focused]);
   const toggle = (id: string) => {
     const next = new Set(open);
     if (next.has(id as SectionId)) next.delete(id as SectionId);
@@ -101,7 +111,12 @@ export default function SessionScreen() {
           : "In a team · connecting";
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scroller}
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       {/* Signed on or off: at a glance, and one tap to stop sharing anything. */}
       <View style={styles.dutyCard}>
         <View
