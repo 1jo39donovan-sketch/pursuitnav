@@ -6,6 +6,12 @@ const here = { lat: 51.55, lng: -0.11 };
 const north = (m: number) => ({ lat: here.lat + m / 111_320, lng: here.lng });
 
 describe("closest landmark", () => {
+  it("counts schools, parks, squares and estates, not shops", async () => {
+    const { LANDMARK_TYPES } = await import("../closest");
+    for (const t of ["School", "Park", "Square", "Housing estate", "Station"]) expect(LANDMARK_TYPES.has(t)).toBe(true);
+    for (const t of ["Coffee shop", "Hairdresser", "Block of flats"]) expect(LANDMARK_TYPES.has(t)).toBe(false);
+  });
+
   it("picks the nearest within 1.5 km, and says which side", () => {
     const places = [
       { name: "Highbury & Islington", type: "Station", ...north(180) },

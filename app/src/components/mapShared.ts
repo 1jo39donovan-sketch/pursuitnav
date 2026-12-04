@@ -115,7 +115,7 @@ export const EMPTY_COLLECTION: GeoJSON.FeatureCollection = { type: "FeatureColle
 
 // Shared layer settings for place markers, so phone and browser look alike.
 /** Place dots from street level: further out, a borough's thousands of them hide the map. */
-export const MARKER_MIN_ZOOM = 13;
+export const MARKER_MIN_ZOOM = 14;
 export const MARKER_CIRCLE_PAINT: CircleLayerSpecification["paint"] = {
   "circle-color": ["get", "color"],
   "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 15, 5, 18, 8],
@@ -433,3 +433,10 @@ export const ARROW_LAYOUT: SymbolLayerSpecification["layout"] = {
   "icon-allow-overlap": true,
   "icon-ignore-placement": true,
 };
+
+/**
+ * Places on the maps (police, fire, ambulance and A&E badges, stations, the
+ * Places markers) only show from street level: switched on, they were there
+ * the whole time, cluttering the overview (4 Dec). Lines and roads still show.
+ */
+export const PLACES_MIN_ZOOM = 14;

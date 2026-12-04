@@ -1,10 +1,18 @@
-// "Closest": a well-known place near the car, for pursuit commentary
-// ("Holloway Road northbound, closest Highbury and Islington station").
-// Stations, hospitals, police and fire stations, parks and the like: places
-// anyone on the radio would know. Pure, so it can be tested.
+// "Closest point of interest": the nearest easy-to-find place to the car, for
+// pursuit commentary ("Holloway Road northbound, closest Highbury and
+// Islington station"): schools, parks, squares, estates, stations and the like,
+// places anyone on the radio could find (4 Dec). Pure, so it can be tested.
 
-/** The kinds of place that make a good landmark. */
+/** The kinds of place (as the place list names them) that are easy to find. */
 export const LANDMARK_TYPES: ReadonlySet<string> = new Set([
+  "School",
+  "College",
+  "University",
+  "Park",
+  "Recreation ground",
+  "Common",
+  "Square",
+  "Housing estate",
   "Station",
   "Bus station",
   "Hospital",
@@ -12,11 +20,15 @@ export const LANDMARK_TYPES: ReadonlySet<string> = new Set([
   "Police station",
   "Fire station",
   "Ambulance station",
-  "Park",
   "Shopping centre",
+  "Market",
+  "Supermarket",
+  "Petrol station",
   "Stadium",
-  "University",
-  "Museum",
+  "Sports centre",
+  "Town hall",
+  "Library",
+  "Place of worship",
 ]);
 
 /** Further than this, nothing is "closest". */

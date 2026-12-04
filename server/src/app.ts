@@ -148,6 +148,12 @@ export function buildApp(
     logController: new LogController({ disableRequestLogging: true }),
   });
 
+  // Ended teams are deleted on time (12 hours after they start), even with
+  // no requests coming in.
+  const teamSweeper = setInterval(() => teams.sweepNow(), 60_000);
+  teamSweeper.unref();
+  app.addHook("onClose", async () => clearInterval(teamSweeper));
+
   // The phone app doesn't need CORS; the browser preview of the app does.
   // There are no cookies or credentials to protect.
   // The browser asks before each cross-site request with custom headers (a
@@ -570,7 +576,7 @@ export function buildApp(
   });
 
   // Team sessions. Blobs are sealed on the phones with a key the server never
-  // sees; the server keeps them in memory only, for at most a week.
+  // sees; the server keeps them in memory only, for at most 12 hours (a team ends then).
   app.get<{ Params: { teamId: string } }>(
     "/v1/teams/:teamId",
     { schema: { params: { type: "object", required: ["teamId"], properties: { teamId } } } },

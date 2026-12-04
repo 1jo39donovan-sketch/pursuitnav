@@ -157,7 +157,7 @@ pursuit,bus lane,bus gate,borough,postcode,address,officer,callsign,satnav,route
 > Built for the operator: speed, the road's speed limit (or "—" when it isn't known, never a guess), road name, heading, area, next junction and where you're heading towards, with a heading-up map. Updates every second and keeps the screen awake.
 >
 > TEAM SESSIONS (OPTIONAL)
-> Share a code with your team and see each other on the map while the app is open. Send one callsign or the whole team a place to go, a caution or a short note, from a phone or from the office on the browser version. Positions and messages are end-to-end encrypted: the server can't read them, deletes messages within 12 hours and forgets the team within a week. It doesn't replace your radio or any force system.
+> Share a code with your team and see each other on the map while the app is open. Send one callsign or the whole team a place to go, a caution or a short note, from a phone or from the office on the browser version. Positions and messages are end-to-end encrypted: the server can't read them, and deletes the team, with everything in it, 12 hours after it starts. It doesn't replace your radio or any force system.
 >
 > LOG
 > Every search and route you pick is kept on your phone until you clear it.
@@ -198,7 +198,7 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
 > Location is used only while the app is in use (When In Use permission). Turn-by-turn guidance and the pursuit screen need the current position; on Android they keep going with the screen locked, with a notification showing, until you finish. Nothing is tracked when the app is closed.
 >
 > DATA
-> No accounts, ads or third-party analytics. Route requests are processed and not kept. Search text is held in memory on the server for up to 24 hours to speed up repeat searches, with no ID, IP address or position. Map tiles come from OpenFreeMap, which sees which part of the map is shown. Each request carries a random install ID and the app version, used only to count daily totals; the install ID can be reset, or switched off in Session > Privacy and data ("Count my usage"). Team sessions (positions and team messages) are optional, need a shared team code, and are end-to-end encrypted; the server deletes messages within 12 hours and teams within a week.
+> No accounts, ads or third-party analytics. Route requests are processed and not kept. Search text is held in memory on the server for up to 24 hours to speed up repeat searches, with no ID, IP address or position. Map tiles come from OpenFreeMap, which sees which part of the map is shown. Each request carries a random install ID and the app version, used only to count daily totals; the install ID can be reset, or switched off in Account > Privacy and data ("Count my usage"). Team sessions (positions and team messages) are optional, need a shared team code, and are end-to-end encrypted; the server deletes each team, with everything in it, 12 hours after it starts.
 >
 > INDEPENDENCE
 > BlueRoute is independent. It is not made, approved or endorsed by any police force or other public service, and is not affiliated with one. Police stations are shown by their own name only.
@@ -254,7 +254,7 @@ What leaves the phone, checked against the code on 26 November 2026:
 | Search text (what was typed) | BlueRoute server, then OS Names | **Up to 24 hours in memory**, as a speed-up cache, with no ID, IP or position | **Collected** (Search history), not linked |
 | Random install ID, app version, counts of routes, sessions, timeouts | BlueRoute server | Daily totals; salted hashes deleted when the day or week ends | **Collected** (Device ID, Product interaction, Diagnostics), not linked |
 | Expo's update check: runtime version, platform, random update ID | Expo (works for us) | Expo's own terms | **Collected** (Device ID), not linked |
-| Team sessions: callsign, position, track | Other team members, through the server | Sealed, in memory, up to a week | Not collected: end-to-end encrypted, the server can't read it |
+| Team sessions: callsign, position, track | Other team members, through the server | Sealed, in memory, up to 12 hours | Not collected: end-to-end encrypted, the server can't read it |
 | Team messages: a place, a caution, a note | Other team members, through the server | Sealed, in memory, 12 hours at most | Not collected: end-to-end encrypted, the server can't read it |
 | Learning: per-road timings | BlueRoute server | Totals per road | **Not yet**: switched off on the server (`LEARNING` not set). See below |
 | Map tiles: which part of the map is shown (so roughly where), and the phone's IP address | OpenFreeMap, a free public map service (not under contract to us) | OpenFreeMap's own policy | **Shared** (Approximate location), to be safe: see Google below. Not if the map is served from the BlueRoute server instead |

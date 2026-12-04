@@ -1,6 +1,6 @@
 import { launchedOnSession } from "../../navigation/launch";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 
 import { Section, settingsStyles as baseStyles } from "../../components/SettingsSection";
@@ -13,6 +13,7 @@ import { useTeam } from "../../team/TeamProvider";
 import { useLog } from "../../log/LogProvider";
 import { useSession } from "../../session/SessionProvider";
 import { profileMissing, shiftSummary } from "../../session/account";
+import { bcuFor } from "../../search/boroughGroups";
 import { useTextStyles, useColors } from "../../textSize";
 import type { ErrorBoundaryProps } from "expo-router";
 import { ScreenError } from "../../components/ScreenError";
@@ -29,8 +30,9 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 }
 
 /**
- * Session: what changes from shift to shift. Signed on or off, callsign, blue
- * light, favourites and the team. Everything set once lives in Account
+ * Session: what changes from shift to shift. Signed on or off and EMER, then
+ * the start of shift, the team, favourites and places, the search log and
+ * Account (order from Josh, 4 Dec). Everything set once lives in Account
  * (testers, 1 Dec: Session was too busy and unclear).
  */
 export default function SessionScreen() {
@@ -73,6 +75,19 @@ export default function SessionScreen() {
   };
   const logCount = useLog().entries.length;
   const missing = profileMissing({ service, areas: boroughs.length });
+  // The area being worked, for the places row: a BCU for police (and installs
+  // from before the service choice), else the first borough.
+  const police = service === "police" || service === null;
+  const bcu = useMemo(() => bcuFor(boroughs), [boroughs]);
+  const areaCode = police ? bcu?.code : boroughs[0];
+  const areaName = police ? (bcu?.name ?? "BCUs") : (boroughs[0] ?? "Your area");
+  const areaWhat = police
+    ? "Custody · stations · A&E"
+    : service === "ambulance"
+      ? "Ambulance stations · A&E"
+      : service === "fire"
+        ? "Fire stations · A&E"
+        : "Stations · A&E";
 
   const others = team.members.filter((m) => !m.me).length;
   const teamSummary = !team.code
@@ -121,37 +136,6 @@ export default function SessionScreen() {
 
       {/* Emergency location to the team: tap for choices, hold 2 s to send on yourself. */}
       <EmerButton />
-
-      {/* Profile, sharing, map and voice, offline map, testing and privacy. */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={missing.length ? `Account: set your ${missing.join(" and ")}` : "Account"}
-        onPress={() => router.push("/account")}
-        style={({ pressed }) => [styles.logRow, styles.rowTight, missing.length > 0 && styles.rowAlert, pressed && { opacity: 0.7 }]}
-      >
-        <View style={styles.areaText}>
-          <Text style={styles.logText}>Account</Text>
-          <Text style={styles.logMeta} numberOfLines={2}>
-            {missing.length
-              ? `Set your ${missing.join(" and ")} first`
-              : "Profile, location sharing, map and voice, offline map, privacy"}
-          </Text>
-        </View>
-        <Text style={styles.chevron}>›</Text>
-      </Pressable>
-
-      {/* The search log, one tap away, rather than taking a tab. */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Search log, ${logCount} entries`}
-        onPress={() => router.push("/log")}
-        style={({ pressed }) => [styles.logRow, styles.rowTight, pressed && { opacity: 0.7 }]}
-      >
-        <Text style={styles.logText}>Search log</Text>
-        <Text style={styles.logMeta}>
-          {logCount === 0 ? "empty" : `${logCount} entr${logCount === 1 ? "y" : "ies"}`} ›
-        </Text>
-      </Pressable>
 
       <Section
         id="shift"
@@ -203,21 +187,73 @@ export default function SessionScreen() {
         </Pressable>
       </Section>
 
-      <Section
-        id="favourites"
-        title="Favourites"
-        summary={
-          favourites.length ? `${favourites.length} saved: tap one to route there` : "None yet: star a place in Search"
-        }
-        open={open}
-        toggle={toggle}
-      >
-        <FavouritesSection />
-      </Section>
-
       <Section id="team" title="Team" summary={teamSummary} open={open} toggle={toggle}>
         <TeamSection />
       </Section>
+
+      {/* Favourites, and the stations, custody and A&Es in the area being worked (the BCU for police). */}
+      <Section
+        id="favourites"
+        title="Favourites and places"
+        summary={`${boroughs.length ? areaName : "No area set (Account › Profile)"}${favourites.length ? ` · ${favourites.length} favourite${favourites.length === 1 ? "" : "s"}` : ""}`}
+        open={open}
+        toggle={toggle}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${areaName}: ${areaWhat}`}
+          onPress={() =>
+            router.push({
+              pathname: "/area",
+              params: areaCode ? { code: areaCode } : {},
+            })
+          }
+          style={({ pressed }) => [styles.logRow, styles.rowTight, pressed && { opacity: 0.7 }]}
+        >
+          {/* Name above what's in it, so a long BCU name doesn't squeeze either on a narrow phone. */}
+          <View style={styles.areaText}>
+            <Text style={styles.logText} numberOfLines={1}>
+              {areaName} {police && bcu && <Text style={styles.logMeta}>{bcu.code}</Text>}
+            </Text>
+            <Text style={styles.logMeta} numberOfLines={1}>
+              {areaWhat}
+            </Text>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </Pressable>
+        <FavouritesSection />
+      </Section>
+
+      {/* The search log, one tap away, rather than taking a tab. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Search log, ${logCount} entries`}
+        onPress={() => router.push("/log")}
+        style={({ pressed }) => [styles.logRow, styles.rowTight, pressed && { opacity: 0.7 }]}
+      >
+        <Text style={styles.logText}>Search log</Text>
+        <Text style={styles.logMeta}>
+          {logCount === 0 ? "empty" : `${logCount} entr${logCount === 1 ? "y" : "ies"}`} ›
+        </Text>
+      </Pressable>
+
+      {/* Profile, sharing, map and voice, offline map, testing and privacy. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={missing.length ? `Account: set your ${missing.join(" and ")}` : "Account"}
+        onPress={() => router.push("/account")}
+        style={({ pressed }) => [styles.logRow, styles.rowTight, missing.length > 0 && styles.rowAlert, pressed && { opacity: 0.7 }]}
+      >
+        <View style={styles.areaText}>
+          <Text style={styles.logText}>Account</Text>
+          <Text style={styles.logMeta} numberOfLines={2}>
+            {missing.length
+              ? `Set your ${missing.join(" and ")} first`
+              : "Profile, location sharing, map and voice, offline map, privacy"}
+          </Text>
+        </View>
+        <Text style={styles.chevron}>›</Text>
+      </Pressable>
     </ScrollView>
   );
 }

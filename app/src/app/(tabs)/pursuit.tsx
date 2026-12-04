@@ -266,14 +266,14 @@ export default function PursuitScreen() {
   const closestCell = (
     <View style={[styles.cell, styles.grow]}>
       <Text style={styles.label} numberOfLines={1}>
-        Closest
+        Closest point of interest
       </Text>
       <Text style={styles.big} numberOfLines={1}>
         {closest ? landmarkName(closest) : "—"}
       </Text>
       {closest && (
         <Text style={styles.dist}>
-          {formatDistance(closest.distanceM)}
+          {closest.type} · {formatDistance(closest.distanceM)}
           {closest.side ? ` ${closest.side}` : ""}
         </Text>
       )}

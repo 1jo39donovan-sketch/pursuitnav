@@ -6,6 +6,7 @@ import type { StyleSpecification } from "@maplibre/maplibre-react-native";
 
 import { aeNote } from "../area/emergencyDepartments";
 import { hideBaseLabels } from "./baseLabels";
+import { PLACES_MIN_ZOOM } from "./mapShared";
 import { CUSTODY_SUITES, custodyStation, type CustodySuite } from "../area/custody";
 import { regionOf, type Borough } from "../search/boroughs";
 import { ambulanceSite, fireSite, policeSite, type ServiceSite } from "../area/serviceSites";
@@ -220,7 +221,7 @@ export function withServices(
       id: SERVICES_BADGE_LAYER,
       type: "circle",
       source: SERVICES_SOURCE,
-      minzoom: 11,
+      minzoom: PLACES_MIN_ZOOM,
       paint: {
         "circle-color": ["get", "colour"] as never,
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 5, 14, 10, 17, 13] as never,
@@ -232,7 +233,7 @@ export function withServices(
       id: `${SERVICES_PREFIX}letter`,
       type: "symbol",
       source: SERVICES_SOURCE,
-      minzoom: 13,
+      minzoom: PLACES_MIN_ZOOM,
       layout: {
         "text-field": ["get", "letter"] as never,
         "text-font": font,
@@ -246,7 +247,7 @@ export function withServices(
       id: `${SERVICES_PREFIX}label`,
       type: "symbol",
       source: SERVICES_SOURCE,
-      minzoom: 14,
+      minzoom: PLACES_MIN_ZOOM + 1,
       layout: {
         "text-field": ["get", "name"] as never,
         "text-font": font,

@@ -111,7 +111,8 @@ has no database of users. Connections use HTTPS.</p>
 <p>In a team, while BlueRoute is open, your phone shares your callsign, position (and how accurate it is) and the way you’ve
 driven in the last two hours with the others in the team, every 15 seconds. It’s encrypted on your phone with a key that’s part of the team
 code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory only (a
-restart forgets it), drops your entry when you leave or a day after you stop sharing, and ends the team after a week.
+restart forgets it), drops your entry when you leave, and ends the team 12 hours after it was started, deleting
+everything shared in it: positions, drives, messages, Locates, EMERs and area searches. Its code can’t be used again.
 Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
 <p>You choose when it shares (Account → Location sharing): always while BlueRoute is open, only while navigating, or only once
 you’re within 150 m of where you navigated to. Battery saver shares only while navigating, and less often when you’re
