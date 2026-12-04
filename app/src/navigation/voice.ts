@@ -90,10 +90,17 @@ export function nowPhrase(m: Pick<Maneuver, "type">): string | null {
   return `Turn ${side} now.`;
 }
 
-/** The second of two close turns, as it's chained on: "turn right", "keep left". */
-function thenPhrase(m: Pick<Maneuver, "type">): string | null {
+/**
+ * The second of two close turns, as it's chained on, naming its road where
+ * it has one: "turn right onto Union Road" (named: true). A turn with no road
+ * named is just "turn right" (named: false), and its own "now" call then
+ * keeps the full instruction. Only turns with a short "now" phrase chain.
+ */
+function thenPhrase(m: Maneuver): { text: string; named: boolean } | null {
   const now = nowPhrase(m);
-  return now ? continuingLower(now.replace(/ now\.$/, "")) : null;
+  if (!now) return null;
+  if (m.streetNames.length) return { text: continuingLower(speakable(upcomingInstruction(m)).replace(/\.$/, "")), named: true };
+  return { text: continuingLower(now.replace(/ now\.$/, "")), named: false };
 }
 const continuingLower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -168,8 +175,9 @@ export function nextCallout(
   if (!next) return null;
   if (d <= nowM) {
     if (said.has(`${id}:now`)) return null;
-    // The road was named on the approach: now just the manoeuvre ("Turn left now.").
-    const short = said.has(`${id}:early`) ? nowPhrase(next) : null;
+    // The road was named on the approach: now just the manoeuvre ("Turn left
+    // now."). Not when the only mention was a nameless "then turn right".
+    const short = said.has(`${id}:early`) && !said.has(`${id}:unnamed`) ? nowPhrase(next) : null;
     return { key: `${id}:now`, text: short ?? `${text}.`.replace(/\.\.$/, "."), priority: "urgent" };
   }
   if (d <= earlyMaxM && d >= earlyMinM && !said.has(`${id}:early`)) {
@@ -177,10 +185,11 @@ export function nextCallout(
     const after = progress.after;
     const then = after && next.lengthM <= CHAIN_WITHIN_M ? thenPhrase(after) : null;
     const base = `In ${spokenDistance(d)}, ${continuing(text)}`.replace(/\.$/, "");
+    const afterId = after ? `turn:${after.beginShapeIndex}` : "";
     return {
       key: `${id}:early`,
-      ...(then && after ? { covers: [`turn:${after.beginShapeIndex}:early`] } : {}),
-      text: `${base}${then ? `, then ${then}` : ""}.`,
+      ...(then ? { covers: then.named ? [`${afterId}:early`] : [`${afterId}:early`, `${afterId}:unnamed`] } : {}),
+      text: `${base}${then ? `, then ${then.text}` : ""}.`,
       priority: "normal",
     };
   }

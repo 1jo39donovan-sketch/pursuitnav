@@ -6,7 +6,7 @@
 import * as Speech from "expo-speech";
 
 import { store } from "../storage/store";
-import { playPromptClip } from "./clipPlayer";
+import { playEmerClips, playPromptClip, stopClips } from "./clipPlayer";
 import { pronounced } from "./spokenText";
 
 export interface VoiceOption {
@@ -176,29 +176,55 @@ export function onSpeech(listener: Heard | null) {
 const STUCK_MS = 12_000;
 let stuck: ReturnType<typeof setTimeout> | undefined;
 
+/**
+ * Which prompt is current. Each prompt's callbacks (done, stopped, a clip
+ * ending or failing) act only while it's still the current one, so a late
+ * callback from a prompt that was cut off can't end or skip the next (PM's
+ * review of #174, 4 Dec).
+ */
+let current = 0;
+/** An EMER is being played from recorded clips: other prompts wait. */
+let emerPlaying = false;
+
 function sayNow(text: string, voice?: string, voiceName?: string | null) {
   lookForVoice();
+  const me = ++current;
   speaking = true;
   clearTimeout(stuck);
   const done = () => {
+    if (me !== current) return;
     clearTimeout(stuck);
     if (!speaking) return;
     speaking = false;
     next();
   };
   stuck = setTimeout(done, STUCK_MS);
-  // A recorded clip for exactly this prompt, if there is one: started at once,
-  // or not at all (then the phone's voice, below). Same queue either way.
+  // A recorded clip for exactly this prompt, if there is one, started at
+  // once. If it fails or runs too long, it's stopped and the voice says it.
   const clip: SpokenBy = { path: "clip", voice: null };
   if (
-    playPromptClip(text, () => {
-      heard?.("done", text, clip);
-      done();
-    })
+    playPromptClip(
+      text,
+      () => {
+        if (me !== current) return;
+        heard?.("done", text, clip);
+        done();
+      },
+      () => {
+        if (me !== current) return;
+        heard?.("stopped", text, clip);
+        speakWithVoice(text, me, done, voice, voiceName);
+      },
+    )
   ) {
     heard?.("start", text, clip);
     return;
   }
+  speakWithVoice(text, me, done, voice, voiceName);
+}
+
+/** The phone's voice says a prompt; its callbacks count only while it's still prompt `me`. */
+function speakWithVoice(text: string, me: number, done: () => void, voice?: string, voiceName?: string | null) {
   const by: SpokenBy = { path: "phone voice", voice: (voice ? voiceName : bestName) ?? "phone default" };
   // Called straight away, not after waiting for anything: Safari only lets a
   // page speak promptly, and a prompt said late is about a junction passed.
@@ -215,6 +241,7 @@ function sayNow(text: string, voice?: string, voiceName?: string | null) {
     },
     onStopped: () => {
       heard?.("stopped", text, by);
+      if (me !== current) return;
       clearTimeout(stuck);
       speaking = false;
     },
@@ -226,21 +253,35 @@ function sayNow(text: string, voice?: string, voiceName?: string | null) {
 }
 
 function next() {
+  if (emerPlaying) return;
   const now = Date.now();
   queue = queue.filter((q) => now - q.at <= STALE_MS);
   const item = queue.shift();
   if (item) sayNow(item.text);
 }
 
+/** Stops whatever is being said, by the voice or a clip; the current prompt's callbacks no longer count. */
+function stopAll() {
+  current++;
+  clearTimeout(stuck);
+  speaking = false;
+  stopClips();
+  void Speech.stop();
+}
+
 /**
- * Says a prompt. "urgent" (turn now, arrived) stops what's being said and
- * anything waiting; "normal" waits for the current prompt to finish.
+ * Says a prompt. "urgent" (turn now, arrived) stops what's being said (voice
+ * or clip) and anything waiting; "normal" waits for the current prompt to
+ * finish. While an EMER plays from clips, both wait for it.
  */
 export function say(text: string, priority: "urgent" | "normal" = "normal") {
+  if (emerPlaying) {
+    queue = [{ text, at: Date.now() }];
+    return;
+  }
   if (priority === "urgent") {
     queue = [];
-    void Speech.stop();
-    speaking = false;
+    stopAll();
     sayNow(text);
     return;
   }
@@ -252,12 +293,34 @@ export function say(text: string, priority: "urgent" | "normal" = "normal") {
   queue = [{ text, at: Date.now() }];
 }
 
-/** Silence now (muted, or navigation ended). */
+/** Silence now (muted, or navigation ended): the voice and any clip. */
 export function hush() {
   queue = [];
-  clearTimeout(stuck);
-  speaking = false;
-  void Speech.stop();
+  stopAll();
+}
+
+/**
+ * An EMER after its beeps: first anything being said (voice or clip) is
+ * stopped, then the callsign and "needs urgent assistance" play from
+ * recorded clips (on silent) when every one is recorded. If there are no
+ * clips, or one fails or stalls, the phone's voice says it at once (sayEmer).
+ */
+export async function announceEmer(clips: readonly string[] | null, spoken: string) {
+  stopAll();
+  if (clips) {
+    emerPlaying = true;
+    let played = false;
+    try {
+      played = await playEmerClips(clips);
+    } finally {
+      emerPlaying = false;
+    }
+    if (played) {
+      next();
+      return;
+    }
+  }
+  await sayEmer(spoken);
 }
 
 export type TestState = "speaking" | "done" | "silent";
@@ -315,7 +378,6 @@ export async function sayEmer(text: string) {
     ranked.find((v) => /martha/i.test(v.name)) ??
     ranked[0];
   queue = [];
-  void Speech.stop();
-  speaking = false;
+  stopAll();
   sayNow(text, voice?.id, voice?.name ?? null);
 }

@@ -203,15 +203,45 @@ describe("the turn-now call and close turns", () => {
     expect(nowPhrase({ type: 5 })).toBeNull();
   });
 
-  it("chains a second turn close behind into the approach call", () => {
+  it("chains a second turn close behind into the approach call, naming its road", () => {
     const next = { ...m("Turn left onto Clapham Road.", 5), type: 15, lengthM: CHAIN_WITHIN_M - 30 };
-    const after = { ...m("Turn right onto Union Road.", 8), type: 10 };
+    const after = { ...m("Turn right onto Union Road.", 8), type: 10, streetNames: ["Union Road"] };
     const p = { ...at(300), next, after } as unknown as Progress;
     const c = nextCallout(p, new Set(["start"]))!;
-    expect(c.text).toBe("In 350 yards, turn left onto Clapham Road, then turn right.");
+    expect(c.text).toBe("In 350 yards, turn left onto Clapham Road, then turn right onto Union Road.");
     expect(c.covers).toEqual(["turn:8:early"]);
     // Further apart: no chain.
     const far = { ...p, next: { ...next, lengthM: CHAIN_WITHIN_M + 100 } } as unknown as Progress;
     expect(nextCallout(far, new Set(["start"]))?.text).toBe("In 350 yards, turn left onto Clapham Road.");
+  });
+});
+
+describe("a chained turn's own 'now' call (PM's review of #174)", () => {
+  const next = { ...m("Turn left onto Clapham Road.", 5), type: 15, lengthM: CHAIN_WITHIN_M - 30 };
+  /** The approach to the first turn (chaining the second), then the second turn's "now" call. */
+  function playChain(after: Maneuver) {
+    const said = new Set<string>(["start"]);
+    const early = nextCallout({ ...at(300), next, after } as unknown as Progress, said)!;
+    said.add(early.key);
+    early.covers?.forEach((k) => said.add(k));
+    // Past the first turn: the second is next, 60 m away.
+    const now = nextCallout({ ...at(60), current: next, next: after, after: null } as unknown as Progress, said)!;
+    return { early: early.text, now: now.text };
+  }
+
+  it("names the second road on the approach, so its 'now' call can be short", () => {
+    const after = { ...m("Turn right onto Union Road.", 8), type: 10, streetNames: ["Union Road"] };
+    expect(playChain(after)).toEqual({
+      early: "In 350 yards, turn left onto Clapham Road, then turn right onto Union Road.",
+      now: "Turn right now.",
+    });
+  });
+
+  it("keeps the full instruction when the chain couldn't name the road", () => {
+    const after = { ...m("Turn right onto Union Road.", 8), type: 10, streetNames: [] };
+    expect(playChain(after)).toEqual({
+      early: "In 350 yards, turn left onto Clapham Road, then turn right.",
+      now: "Turn right onto Union Road.",
+    });
   });
 });

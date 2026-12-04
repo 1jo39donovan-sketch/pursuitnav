@@ -11,8 +11,16 @@ const speech = vi.hoisted(() => ({
 vi.mock("expo-speech", () => speech);
 vi.mock("../../storage/store", () => ({ store: { getSetting: () => null, setSetting: () => {} } }));
 // Recorded clips: none by default; a test can say one played.
-const clip = vi.hoisted(() => ({ play: vi.fn((_text: string, _done: () => void) => false) }));
-vi.mock("../clipPlayer", () => ({ playPromptClip: (text: string, done: () => void) => clip.play(text, done) }));
+const clip = vi.hoisted(() => ({
+  play: vi.fn((_text: string, _done: () => void, _failed: () => void) => false),
+  stop: vi.fn(),
+  emer: vi.fn((_keys: readonly string[]) => Promise.resolve(false)),
+}));
+vi.mock("../clipPlayer", () => ({
+  playPromptClip: (text: string, done: () => void, failed: () => void) => clip.play(text, done, failed),
+  stopClips: () => clip.stop(),
+  playEmerClips: (keys: readonly string[]) => clip.emer(keys),
+}));
 
 describe("choosing a voice", () => {
   it("puts the phone's best British voices first and leaves out novelty voices", () => {
@@ -155,5 +163,90 @@ describe("recorded clips", () => {
     say("Turn left onto Clapham Road.", "urgent");
     expect(speech.speak).toHaveBeenCalledTimes(1);
     onSpeech(null);
+  });
+});
+
+describe("clips and the queue (PM's review of #174)", () => {
+  beforeEach(() => {
+    speech.speak.mockClear();
+    speech.stop.mockClear();
+    clip.stop.mockClear();
+    clip.play.mockReset();
+    clip.play.mockImplementation(() => false);
+  });
+
+  it("an urgent prompt stops a clip, and the clip's late 'done' can't end or skip the new prompt", async () => {
+    const { hush } = await import("../speaker");
+    hush();
+    let staleDone = () => {};
+    clip.play.mockImplementationOnce((_t, done) => {
+      staleDone = done;
+      return true;
+    });
+    say("Re-routing.");
+    say("Turn right onto Union Road.", "urgent");
+    expect(clip.stop).toHaveBeenCalled();
+    expect(speech.speak).toHaveBeenCalledTimes(1);
+    // A routine prompt now waits behind the urgent one...
+    say("In 300 yards, keep left.");
+    expect(speech.speak).toHaveBeenCalledTimes(1);
+    // ...and the stopped clip finishing late doesn't let it start over it.
+    staleDone();
+    expect(speech.speak).toHaveBeenCalledTimes(1);
+    hush();
+  });
+
+  it("hush stops clips as well as the voice", async () => {
+    const { hush } = await import("../speaker");
+    clip.play.mockImplementationOnce(() => true);
+    say("Turn left now.", "urgent");
+    hush();
+    expect(clip.stop).toHaveBeenCalled();
+    expect(speech.stop).toHaveBeenCalled();
+  });
+
+  it("a clip that fails falls back to the phone's voice at once", async () => {
+    const { hush } = await import("../speaker");
+    hush();
+    let fail = () => {};
+    clip.play.mockImplementationOnce((_t, _done, failed) => {
+      fail = failed;
+      return true;
+    });
+    say("Turn left now.", "urgent");
+    expect(speech.speak).not.toHaveBeenCalled();
+    fail();
+    expect(speech.speak).toHaveBeenCalledTimes(1);
+    expect(speech.speak.mock.calls[0][0]).toBe("Turn left now.");
+    hush();
+  });
+
+  it("an EMER stops what's being said first, and falls back to the voice if its clips fail", async () => {
+    const { announceEmer, hush } = await import("../speaker");
+    hush();
+    speech.getAvailableVoicesAsync.mockImplementationOnce(() => Promise.resolve([]));
+    say("In 300 yards, turn left onto Clapham Road.");
+    speech.stop.mockClear();
+    clip.stop.mockClear();
+    clip.emer.mockImplementationOnce(() => Promise.resolve(false));
+    await announceEmer(["letter-n", "needs-urgent-assistance"], "N, needs urgent assistance");
+    expect(speech.stop).toHaveBeenCalled();
+    expect(clip.stop).toHaveBeenCalled();
+    expect(speech.speak.mock.calls.at(-1)?.[0]).toBe("N, needs urgent assistance");
+  });
+
+  it("an EMER from clips holds other prompts until it's done", async () => {
+    const { announceEmer, hush } = await import("../speaker");
+    hush();
+    let finish = (_ok: boolean) => {};
+    clip.emer.mockImplementationOnce(() => new Promise<boolean>((r) => (finish = r)));
+    const emer = announceEmer(["letter-n", "needs-urgent-assistance"], "N, needs urgent assistance");
+    speech.speak.mockClear();
+    say("Turn left now.", "urgent");
+    expect(speech.speak).not.toHaveBeenCalled();
+    finish(true);
+    await emer;
+    expect(speech.speak.mock.calls[0]?.[0]).toBe("Turn left now.");
+    hush();
   });
 });

@@ -11,9 +11,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { deleteMember, deleteMessage, getMembers, NoTeamError, postMessage, putMember } from "../api/teams";
 import { useLocation } from "../location/LocationProvider";
 import { useNavigation } from "../navigation/NavigationProvider";
-import { say, sayEmer } from "../navigation/speaker";
+import { announceEmer, say } from "../navigation/speaker";
 import { playEmerBeeps } from "../navigation/alertSound";
-import { playClipSequence } from "../navigation/clipPlayer";
 import { emerClips } from "../navigation/clips";
 import { callsignCharacters } from "../navigation/spokenText";
 import { BOROUGHS } from "../search/boroughs";
@@ -497,7 +496,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         );
         // Three beeps, then "NI-14 needs urgent assistance" in the good voice.
         const first = freshEmers[0];
-        if (seen.current && first) void playEmerBeeps().then(() => announceEmer(first.who, spokenEmer(first)));
+        // Then the callsign and "needs urgent assistance" from recorded clips
+        // if all are recorded, else the phone's voice (speaker.announceEmer).
+        if (seen.current && first)
+          void playEmerBeeps().then(() => announceEmer(emerClips(callsignCharacters(first.who)), spokenEmer(first)));
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
         setClock(Date.now());
@@ -833,17 +835,6 @@ export const roughFix = (accuracy: number | null) => accuracy != null && accurac
 /** "±40 m", "±13 km". */
 export function accuracyText(m: number): string {
   return m < 1000 ? `±${Math.round(m)} m` : `±${Math.round(m / 1000)} km`;
-}
-
-/**
- * After the beeps: the callsign and "needs urgent assistance" from recorded
- * clips when every one is recorded (played on silent, like the beeps), else
- * the phone's voice says it all, as before.
- */
-async function announceEmer(callsign: string, spoken: string) {
-  const clips = emerClips(callsignCharacters(callsign));
-  if (clips && (await playClipSequence(clips, { silentMode: true }))) return;
-  await sayEmer(spoken);
 }
 
 /** A set of ids kept in a setting (at most the last 100). */
