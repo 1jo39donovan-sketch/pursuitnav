@@ -30,11 +30,16 @@ export function setRecordedVoice(voice: RecordedVoice) {
 /** A routine clip running longer than this has failed: the queue moves on and the voice says it. */
 export const CLIP_MAX_MS = 3000;
 /**
- * An EMER clip (one letter or digit, or "needs urgent assistance") not
- * finished in this has failed: the clips stop and the phone's voice says the
- * EMER at once. Short, so a stuck player can't hold an EMER up.
+ * An EMER clip (a NATO word, digit or shift word, or "needs urgent
+ * assistance", the longest at about 1.85 s) not finished this long after it
+ * starts playing has stalled: the clips stop and the phone's voice says the
+ * EMER at once. Above the longest clip with a clear margin, so a clip that
+ * plays normally always counts as finished.
  */
-export const EMER_CLIP_MAX_MS = 1500;
+export const EMER_CLIP_MAX_MS = 2500;
+
+/** How an EMER's clips went: all played, one failed or stalled (say it with the voice), or stopped by mute (say nothing). */
+export type EmerClipsResult = "played" | "failed" | "cancelled";
 
 /** The audio module, loaded only when a clip is played (so nothing else, nor the tests, loads audio). */
 type AudioModule = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
@@ -54,7 +59,7 @@ function clipFiles(): Record<RecordedVoice, Record<string, number>> {
 
 const players = new Map<string, AudioPlayer>();
 /** Clips playing now, so they can be stopped (mute, navigation ending, an urgent prompt, an EMER). */
-const playing = new Set<{ stop: () => void }>();
+const playing = new Set<{ stop: (cancelled: boolean) => void }>();
 
 /** For tests: stand-ins for the audio module and the clips' files. */
 export function setAudioForTests(
@@ -83,25 +88,35 @@ function playerFor(key: string, voice: RecordedVoice): AudioPlayer | null {
   }
 }
 
-/** Stops every clip playing now. Their callbacks are dropped: none reports done or failed afterwards. */
+/**
+ * Stops every clip playing now. None reports done or failed afterwards; an
+ * EMER's clips report "cancelled" so the EMER ends quietly (it was muted).
+ */
 export function stopClips() {
-  for (const c of [...playing]) c.stop();
+  for (const c of [...playing]) c.stop(true);
   playing.clear();
 }
 
 /**
  * Plays one clip from its start. `onEnd(true)` once it finishes; `onEnd(false)`
  * if it can't be wound back to its start, can't play, errors, or isn't done
- * within `maxMs`. Called at most once, and never after stopClips().
+ * within `maxMs` of starting to play. Called at most once. Stopped by
+ * stopClips(): `onCancel` if given, else nothing.
  */
-function playClip(key: string, voice: RecordedVoice, maxMs: number, onEnd: (ok: boolean) => void): boolean {
+function playClip(
+  key: string,
+  voice: RecordedVoice,
+  maxMs: number,
+  onEnd: (ok: boolean) => void,
+  onCancel?: () => void,
+): boolean {
   const p = playerFor(key, voice);
   if (!p) return false;
   let over = false;
   let sub: { remove: () => void } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const entry = {
-    stop: () => {
+    stop: (cancelled: boolean) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
@@ -112,21 +127,23 @@ function playClip(key: string, voice: RecordedVoice, maxMs: number, onEnd: (ok: 
       } catch {
         // Already stopped.
       }
+      if (cancelled) onCancel?.();
     },
   };
   const end = (ok: boolean) => {
     if (over) return;
-    entry.stop();
+    entry.stop(false);
     onEnd(ok);
   };
   playing.add(entry);
+  // Until it's wound back and playing, a stuck seek still can't hold things up.
   timer = setTimeout(() => end(false), maxMs);
   try {
     sub = p.addListener("playbackStatusUpdate", (s: AudioStatus) => {
       if (s.didJustFinish) end(true);
     });
   } catch {
-    entry.stop();
+    entry.stop(false);
     return false;
   }
   // Wound back to the start first: a letter used twice in a callsign must
@@ -136,6 +153,9 @@ function playClip(key: string, voice: RecordedVoice, maxMs: number, onEnd: (ok: 
       if (over) return;
       try {
         p.play();
+        // The time limit runs from when it actually starts playing.
+        clearTimeout(timer);
+        timer = setTimeout(() => end(false), maxMs);
       } catch {
         end(false);
       }
@@ -167,29 +187,34 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
 
 /**
  * Plays an EMER's clips one after another (its callsign, then the phrase), on
- * silent too. False as soon as one fails to start or to finish within
- * EMER_CLIP_MAX_MS (the rest are stopped): say the EMER with the voice then.
+ * silent too. "failed" as soon as one fails to start or stalls past
+ * EMER_CLIP_MAX_MS (the rest aren't played): say the EMER with the voice.
+ * "cancelled" if stopClips() stops it (mute, navigation ending): say nothing.
  */
 export async function playEmerClips(
   keys: readonly string[],
   voice: RecordedVoice = recordedVoice(),
-): Promise<boolean> {
-  if (!naturalPromptsOn() || !keys.length) return false;
+): Promise<EmerClipsResult> {
+  if (!naturalPromptsOn() || !keys.length) return "failed";
   try {
     await audioModule().setAudioModeAsync({ playsInSilentMode: true });
   } catch {
-    return false;
+    return "failed";
   }
   for (const key of keys) {
-    const ok = await new Promise<boolean>((resolve) => {
-      if (!playClip(key, voice, EMER_CLIP_MAX_MS, resolve)) resolve(false);
+    const result = await new Promise<EmerClipsResult>((resolve) => {
+      const started = playClip(
+        key,
+        voice,
+        EMER_CLIP_MAX_MS,
+        (ok) => resolve(ok ? "played" : "failed"),
+        () => resolve("cancelled"),
+      );
+      if (!started) resolve("failed");
     });
-    if (!ok) {
-      stopClips();
-      return false;
-    }
+    if (result !== "played") return result;
   }
-  return true;
+  return "played";
 }
 
 /**
@@ -206,7 +231,7 @@ export async function playVoiceSample(keys: readonly string[], voice: RecordedVo
   }
   for (const key of keys) {
     const ok = await new Promise<boolean>((resolve) => {
-      if (!playClip(key, voice, CLIP_MAX_MS, resolve)) resolve(false);
+      if (!playClip(key, voice, CLIP_MAX_MS, resolve, () => resolve(false))) resolve(false);
     });
     if (!ok) return false;
   }

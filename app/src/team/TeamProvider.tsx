@@ -494,12 +494,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         const freshEmers = liveEmers(sigs, Date.now()).filter(
           (e) => !e.emer.mine && !announced.current.has(e.emer.id),
         );
-        // Three beeps, then "NI-14 needs urgent assistance" in the good voice.
+        // Three beeps, then the callsign and "needs urgent assistance" from
+        // recorded clips if all are recorded, else the phone's voice. Nothing
+        // else is said in between (speaker.announceEmer).
         const first = freshEmers[0];
-        // Then the callsign and "needs urgent assistance" from recorded clips
-        // if all are recorded, else the phone's voice (speaker.announceEmer).
         if (seen.current && first)
-          void playEmerBeeps().then(() => announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first)));
+          void announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first), playEmerBeeps);
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
         setClock(Date.now());

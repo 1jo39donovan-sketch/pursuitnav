@@ -14,7 +14,7 @@ vi.mock("../../storage/store", () => ({ store: { getSetting: () => null, setSett
 const clip = vi.hoisted(() => ({
   play: vi.fn((_text: string, _done: () => void, _failed: () => void) => false),
   stop: vi.fn(),
-  emer: vi.fn((_keys: readonly string[]) => Promise.resolve(false)),
+  emer: vi.fn((_keys: readonly string[]) => Promise.resolve<"played" | "failed" | "cancelled">("failed")),
 }));
 vi.mock("../clipPlayer", () => ({
   playPromptClip: (text: string, done: () => void, failed: () => void) => clip.play(text, done, failed),
@@ -228,7 +228,7 @@ describe("clips and the queue (PM's review of #174)", () => {
     say("In 300 yards, turn left onto Clapham Road.");
     speech.stop.mockClear();
     clip.stop.mockClear();
-    clip.emer.mockImplementationOnce(() => Promise.resolve(false));
+    clip.emer.mockImplementationOnce(() => Promise.resolve("failed"));
     await announceEmer(["letter-n", "needs-urgent-assistance"], "N, needs urgent assistance");
     expect(speech.stop).toHaveBeenCalled();
     expect(clip.stop).toHaveBeenCalled();
@@ -238,15 +238,94 @@ describe("clips and the queue (PM's review of #174)", () => {
   it("an EMER from clips holds other prompts until it's done", async () => {
     const { announceEmer, hush } = await import("../speaker");
     hush();
-    let finish = (_ok: boolean) => {};
-    clip.emer.mockImplementationOnce(() => new Promise<boolean>((r) => (finish = r)));
+    let finish = (_r: "played" | "failed" | "cancelled") => {};
+    clip.emer.mockImplementationOnce(() => new Promise((r) => (finish = r)));
     const emer = announceEmer(["letter-n", "needs-urgent-assistance"], "N, needs urgent assistance");
     speech.speak.mockClear();
     say("Turn left now.", "urgent");
     expect(speech.speak).not.toHaveBeenCalled();
-    finish(true);
+    await vi.waitFor(() => expect(clip.emer).toHaveBeenCalled());
+    finish("played");
     await emer;
     expect(speech.speak.mock.calls[0]?.[0]).toBe("Turn left now.");
+    hush();
+  });
+});
+
+describe("an EMER sounds in order: beeps, then the callsign (Josh, PM's review of #174)", () => {
+  beforeEach(() => {
+    speech.speak.mockClear();
+    clip.emer.mockReset();
+  });
+
+  it("plays the three beeps in full before the callsign, and says nothing else in between", async () => {
+    const { announceEmer, hush } = await import("../speaker");
+    hush();
+    const order: string[] = [];
+    let beepsDone = () => {};
+    const beeps = () =>
+      new Promise<void>((r) => {
+        order.push("beeps");
+        beepsDone = r;
+      });
+    clip.emer.mockImplementationOnce(async () => {
+      order.push("callsign clips");
+      return "played";
+    });
+    const emer = announceEmer(["phonetic-charlie", "needs-urgent-assistance"], "Charlie, needs urgent assistance.", beeps);
+    // A direction arriving during the beeps waits.
+    say("Turn left now.", "urgent");
+    expect(speech.speak).not.toHaveBeenCalled();
+    expect(order).toEqual(["beeps"]);
+    beepsDone();
+    await emer;
+    expect(order).toEqual(["beeps", "callsign clips"]);
+    // Then the direction.
+    expect(speech.speak.mock.calls[0]?.[0]).toBe("Turn left now.");
+    hush();
+  });
+
+  it("after the beeps, the phone's voice says the callsign once if the clips fail", async () => {
+    const { announceEmer, hush } = await import("../speaker");
+    hush();
+    speech.getAvailableVoicesAsync.mockImplementationOnce(() => Promise.resolve([]));
+    clip.emer.mockImplementationOnce(() => Promise.resolve("failed"));
+    await announceEmer(["phonetic-charlie", "needs-urgent-assistance"], "Charlie, needs urgent assistance.", async () => {});
+    expect(speech.speak.mock.calls.map((c) => c[0])).toEqual(["Charlie, needs urgent assistance."]);
+    hush();
+  });
+
+  it("mute during an EMER ends it quietly: no phone voice, and later prompts are said", async () => {
+    const { announceEmer, hush } = await import("../speaker");
+    hush();
+    clip.stop.mockClear();
+    let resolveClips = (_r: "played" | "failed" | "cancelled") => {};
+    clip.emer.mockImplementationOnce(() => new Promise((r) => (resolveClips = r)));
+    const emer = announceEmer(["phonetic-charlie", "needs-urgent-assistance"], "Charlie, needs urgent assistance.");
+    await vi.waitFor(() => expect(clip.emer).toHaveBeenCalled());
+    hush();
+    expect(clip.stop).toHaveBeenCalled();
+    // The clip player reports the stopped sequence as cancelled.
+    resolveClips("cancelled");
+    await emer;
+    expect(speech.speak).not.toHaveBeenCalled();
+    say("In 300 yards, keep left.");
+    expect(speech.speak.mock.calls[0]?.[0]).toBe("In 300 yards, keep left.");
+    hush();
+  });
+
+  it("mute during the beeps ends the EMER before any callsign", async () => {
+    const { announceEmer, hush } = await import("../speaker");
+    hush();
+    let beepsDone = () => {};
+    const emer = announceEmer(["phonetic-charlie"], "Charlie, needs urgent assistance.", () => new Promise<void>((r) => (beepsDone = r)));
+    hush();
+    beepsDone();
+    await emer;
+    expect(clip.emer).not.toHaveBeenCalled();
+    expect(speech.speak).not.toHaveBeenCalled();
+    say("Turn right now.", "urgent");
+    expect(speech.speak.mock.calls[0]?.[0]).toBe("Turn right now.");
     hush();
   });
 });

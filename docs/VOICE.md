@@ -6,10 +6,14 @@ Opsvale engineering, December 2026.
 
 - **Recorded voices:** Emma (the default) and George, chosen in Account → Map and voice. 87 clips each are in the app, Emma in `app/assets/sounds/clips/` and George in `app/assets/sounds/clips/george/`. They come to about 1 MB together. `npm run clips` lists the real recordings and checks the size.
 - **Fixed prompts:** "Turn left now.", "Re-routing.", "You have arrived." and the like play from the chosen voice's clips (`clips.ts`).
-- **EMER:**
-  - After the beeps, the callsign plays as NATO words, digits and a shift word, then "needs urgent assistance": "Charlie November two one Earlies, needs urgent assistance."
+- **EMER:** in this order, with nothing else said in between:
+  - every other prompt stops and waits;
+  - the three beeps play in full;
+  - the callsign plays as NATO words, digits and a shift word, then "needs urgent assistance": "Charlie November two one Earlies, needs urgent assistance."
   - The clips are whole words, joined with about 75 ms of silence. Single-letter clips are never used for a callsign.
-  - If any clip is missing, stalls (1.5 s each) or fails, the phone's voice says the same sentence at once.
+  - Each clip may take up to 2.5 s from when it starts playing; the longest, "needs urgent assistance", is about 1.85 s.
+  - If a clip fails to start or stalls past that, the rest aren't played and the phone's voice says the whole sentence at once, once.
+  - Mute (or navigation ending) during an EMER ends it quietly.
   - EMER never waits on the network.
 - **Callsigns:** every letter is read as a NATO word and every digit as a plain word (nine, not niner).
   - A trailing E, L or N is read as Earlies, Lates or Nights only for a BCU callsign: two letters from `app/src/team/bcuCodes.ts`, digits, then that letter.

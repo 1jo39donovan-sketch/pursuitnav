@@ -4,8 +4,8 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
 
 const BEEPS = require("../../assets/sounds/emer-beeps.wav");
-/** How long the three beeps last, so the voice starts after them. */
-export const BEEPS_MS = 1000;
+/** How long to wait after the beeps start before the callsign: the three beeps (0.96 s) and a short pause. */
+export const BEEPS_MS = 1200;
 
 let player: AudioPlayer | null = null;
 

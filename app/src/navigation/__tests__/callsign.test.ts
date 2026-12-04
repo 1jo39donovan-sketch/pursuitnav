@@ -45,5 +45,15 @@ describe("callsigns in the NATO alphabet", () => {
 
   it("says a callsign with nothing readable as typed", () => {
     expect(spokenCallsign("—")).toBe("—");
+    expect(spokenCallsign("")).toBe("");
+    expect(callsignParts("").clips).toEqual([]);
+  });
+
+  it("only expands the shift for exactly two BCU letters", () => {
+    // One letter: E is Echo.
+    expect(spokenCallsign("C21E")).toBe("Charlie two one Echo");
+    // Three letters: all letter by letter.
+    expect(spokenCallsign("ABC21E")).toBe("Alpha Bravo Charlie two one Echo");
+    expect(callsignParts("ABC21E").clips.at(-1)).toBe("phonetic-echo");
   });
 });

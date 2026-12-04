@@ -6,7 +6,7 @@
 import * as Speech from "expo-speech";
 
 import { store } from "../storage/store";
-import { playEmerClips, playPromptClip, stopClips } from "./clipPlayer";
+import { playEmerClips, playPromptClip, stopClips, type EmerClipsResult } from "./clipPlayer";
 import { pronounced } from "./spokenText";
 
 export interface VoiceOption {
@@ -183,8 +183,10 @@ let stuck: ReturnType<typeof setTimeout> | undefined;
  * review of #174, 4 Dec).
  */
 let current = 0;
-/** An EMER is being played from recorded clips: other prompts wait. */
+/** An EMER is sounding (its beeps, then its callsign): other prompts wait. */
 let emerPlaying = false;
+/** Which EMER is current: mute ends it, and a late finish of an ended one does nothing. */
+let emerRun = 0;
 
 function sayNow(text: string, voice?: string, voiceName?: string | null) {
   lookForVoice();
@@ -296,32 +298,42 @@ export function say(text: string, priority: "urgent" | "normal" = "normal") {
   queue = [{ text, at: Date.now() }];
 }
 
-/** Silence now (muted, or navigation ended): the voice and any clip. */
+/** Silence now (muted, or navigation ended): the voice, any clip, and an EMER sounding (it ends quietly). */
 export function hush() {
   queue = [];
+  emerRun++;
+  emerPlaying = false;
   stopAll();
 }
 
 /**
- * An EMER after its beeps: first anything being said (voice or clip) is
- * stopped, then the callsign and "needs urgent assistance" play from
- * recorded clips (on silent) when every one is recorded. If there are no
- * clips, or one fails or stalls, the phone's voice says it at once (sayEmer).
+ * An EMER, in this order and nothing else in between: anything being said
+ * (voice or clip) stops, the three beeps play in full, then the callsign and
+ * "needs urgent assistance" from recorded clips (on silent) when every one is
+ * recorded. If there are no clips, or one fails to start or stalls, the
+ * phone's voice says the sentence at once (sayEmer), once. Prompts that come
+ * in meanwhile wait. Mute (hush) ends it quietly.
  */
-export async function announceEmer(clips: readonly string[] | null, spoken: string) {
+export async function announceEmer(
+  clips: readonly string[] | null,
+  spoken: string,
+  beeps: () => Promise<void> = async () => {},
+) {
   stopAll();
-  if (clips) {
-    emerPlaying = true;
-    let played = false;
-    try {
-      played = await playEmerClips(clips);
-    } finally {
-      emerPlaying = false;
-    }
-    if (played) {
-      next();
-      return;
-    }
+  const run = ++emerRun;
+  emerPlaying = true;
+  let result: EmerClipsResult | "voice" = "voice";
+  try {
+    await beeps();
+    if (run !== emerRun) return;
+    if (clips) result = await playEmerClips(clips);
+  } finally {
+    if (run === emerRun) emerPlaying = false;
+  }
+  if (run !== emerRun || result === "cancelled") return;
+  if (result === "played") {
+    next();
+    return;
   }
   await sayEmer(spoken);
 }
