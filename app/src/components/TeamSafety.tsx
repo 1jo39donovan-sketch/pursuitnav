@@ -33,6 +33,7 @@ import { useTeam } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
 import { useColors, useTextStyles } from "../textSize";
 import { Button } from "./Button";
+import { useNoTextSelect } from "./noSelect";
 import { ago, useNow } from "./TeamSection";
 
 /** A place for a position: the address the server gives, else the borough and the coordinates. */
@@ -92,6 +93,7 @@ export function HoldToSend({ label, onSend, disabled }: { label: string; onSend:
   const styles = useTextStyles(baseStyles);
   const progress = useState(() => new Animated.Value(0))[0];
   const [holding, setHolding] = useState(false);
+  const noSelect = useNoTextSelect();
   const start = () => {
     if (disabled) return;
     setHolding(true);
@@ -114,12 +116,15 @@ export function HoldToSend({ label, onSend, disabled }: { label: string; onSend:
         stop();
         if (!disabled) onSend();
       }}
+      ref={noSelect}
       style={[styles.hold, disabled && styles.disabled]}
     >
       <Animated.View
         style={[styles.holdFill, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}
       />
-      <Text style={styles.holdText}>{holding ? "Keep holding…" : label}</Text>
+      <Text style={styles.holdText} selectable={false}>
+        {holding ? "Keep holding…" : label}
+      </Text>
     </Pressable>
   );
 }
@@ -132,6 +137,7 @@ export function EmerButton() {
   const { fix } = useLocation();
   const [open, setOpen] = useState(false);
   const [quick, setQuick] = useState<string | null>(null);
+  const noSelect = useNoTextSelect();
   const progress = useState(() => new Animated.Value(0))[0];
   const quickSend = async () => {
     if (!team.code) return setQuick("Join or start a team first: EMER goes to your team.");
@@ -156,6 +162,7 @@ export function EmerButton() {
         }}
         delayLongPress={2000}
         onLongPress={() => void quickSend()}
+        ref={noSelect}
         style={styles.emerButton}
       >
         <Animated.View
@@ -164,8 +171,12 @@ export function EmerButton() {
             { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
           ]}
         />
-        <Text style={styles.emerTitle}>EMER</Text>
-        <Text style={styles.emerSub}>Tap for choices · hold 2 s to send on you</Text>
+        <Text style={styles.emerTitle} selectable={false}>
+          EMER
+        </Text>
+        <Text style={styles.emerSub} selectable={false}>
+          Tap for choices · hold 2 s to send on you
+        </Text>
       </Pressable>
       {quick && (
         <Text style={styles.meta} accessibilityRole="alert">
