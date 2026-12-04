@@ -21,6 +21,7 @@ import { useOfflineMap } from "../offline/OfflineMapProvider";
 import { useLocation } from "../location/LocationProvider";
 import { useSession } from "../session/SessionProvider";
 import { hasEmer, useFlash } from "./useFlash";
+import { useMapData } from "./useMapData";
 import { colors, fonts } from "../theme";
 import {
   ARROW_LAYOUT,
@@ -62,14 +63,11 @@ import {
   MARKER_MIN_ZOOM,
   MARKER_LABEL_LAYOUT,
   MARKER_LABEL_PAINT,
-  destinationGeoJSON,
   DESTINATION_NUMBER_LAYOUT,
   DESTINATION_NUMBER_PAINT,
-  pointsGeoJSON,
   RESTRICTION_CIRCLE_PAINT,
   RESTRICTION_LABEL_LAYOUT,
   RESTRICTION_LABEL_PAINT,
-  routesGeoJSON,
   type LiveMapProps,
   type MarkerProperties,
   VEHICLE_IMAGE,
@@ -118,6 +116,8 @@ export function LiveMap({
   const { mapTheme, mapLook, transport, services: servicesOn } = useSession();
   // An EMER flashes red and white.
   const flash = useFlash(hasEmer(team));
+  // Rebuilt only when what they show changes, not on every GPS fix (4 Dec).
+  const { routesData, destinationData, restrictionsData } = useMapData(routes, destination, destinationNumber, restrictions);
   const { services } = useSearch();
   // The map kept on the phone, once downloaded: draws with no signal.
   const offlineStyles = useOfflineMap().styles;
@@ -287,7 +287,7 @@ export function LiveMap({
             paint={MARKER_LABEL_PAINT}
           />
         </GeoJSONSource>
-        <GeoJSONSource id="routes" data={routesGeoJSON(routes)}>
+        <GeoJSONSource id="routes" data={routesData}>
           {/* A white edge, so the line stands out on the day map and the night one. */}
           <Layer
             type="line"
@@ -365,7 +365,7 @@ export function LiveMap({
             paint={teamLabelPaint(mapTheme)}
           />
         </GeoJSONSource>
-        <GeoJSONSource id="restrictions" data={pointsGeoJSON(restrictions)}>
+        <GeoJSONSource id="restrictions" data={restrictionsData}>
           <Layer type="circle" id="restriction-dot" paint={RESTRICTION_CIRCLE_PAINT} />
           <Layer
             type="symbol"
@@ -374,7 +374,7 @@ export function LiveMap({
             paint={RESTRICTION_LABEL_PAINT}
           />
         </GeoJSONSource>
-        <GeoJSONSource id="destination" data={destinationGeoJSON(destination, destinationNumber)}>
+        <GeoJSONSource id="destination" data={destinationData}>
           <Layer
             type="circle"
             id="destination-dot"
