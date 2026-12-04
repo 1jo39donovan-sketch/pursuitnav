@@ -143,7 +143,7 @@ export function onSpeech(listener: ((state: SpeechState, text: string) => void) 
 const STUCK_MS = 12_000;
 let stuck: ReturnType<typeof setTimeout> | undefined;
 
-function sayNow(text: string) {
+function sayNow(text: string, voice?: string) {
   lookForVoice();
   speaking = true;
   clearTimeout(stuck);
@@ -158,7 +158,7 @@ function sayNow(text: string) {
   // page speak promptly, and a prompt said late is about a junction passed.
   Speech.speak(pronounced(text), {
     language: "en-GB",
-    voice: best,
+    voice: voice ?? best,
     rate: RATES[voiceSettings().rate],
     // iOS: its own audio session, so music or a radio app is lowered, not stopped.
     useApplicationAudioSession: false,
@@ -252,4 +252,24 @@ export function testVoice(onState: (s: TestState) => void = () => {}) {
       onState("silent");
     },
   });
+}
+
+/**
+ * An EMER, said in the good voice: the crew's choice, else Martha (a natural
+ * British voice on iPhones and Macs), else the best the phone has. Waits for
+ * the phone's voice list first: the first prompt of a session otherwise came
+ * out in the phone's basic voice (4 Dec). Cuts off anything being said.
+ */
+export async function sayEmer(text: string) {
+  const ranked = rankVoices(await voicesSoon());
+  const chosen = voiceSettings().voiceId;
+  const voice =
+    ranked.find((v) => v.id === chosen) ??
+    ranked.find((v) => /martha/i.test(v.name) && v.score >= NATURAL_SCORE) ??
+    ranked.find((v) => /martha/i.test(v.name)) ??
+    ranked[0];
+  queue = [];
+  void Speech.stop();
+  speaking = false;
+  sayNow(text, voice?.id);
 }

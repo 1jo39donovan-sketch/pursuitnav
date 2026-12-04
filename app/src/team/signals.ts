@@ -192,11 +192,9 @@ export function emerHeadline(e: EmerState): string {
   return `${e.who} needs urgent assistance`;
 }
 
-/** What's said aloud when an EMER arrives. */
+/** What's said aloud when an EMER arrives, after three beeps: just "NI-14 needs urgent assistance". */
 export function spokenEmer(e: EmerState): string {
-  const where = e.emer.place?.label ? ` at ${e.emer.place.label}` : "";
-  const note = e.emer.text ? `. ${e.emer.text}` : "";
-  return `EMER. ${emerHeadline(e)}${where}${note}`;
+  return emerHeadline(e);
 }
 
 // ---- Area search ----

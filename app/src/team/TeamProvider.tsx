@@ -11,7 +11,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { deleteMember, deleteMessage, getMembers, NoTeamError, postMessage, putMember } from "../api/teams";
 import { useLocation } from "../location/LocationProvider";
 import { useNavigation } from "../navigation/NavigationProvider";
-import { say } from "../navigation/speaker";
+import { say, sayEmer } from "../navigation/speaker";
+import { playEmerBeeps } from "../navigation/alertSound";
 import { BOROUGHS } from "../search/boroughs";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
@@ -443,11 +444,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         const sigs = team.messages
           .map((m) => toSignal(m, open(key, m.blob), me.current.memberId, Date.now()))
           .filter((s): s is Signal => s !== null);
-        // A new EMER from a colleague is said aloud at once, voice on or off.
+        // A new EMER from a colleague is heard at once, voice on or off.
         const freshEmers = liveEmers(sigs, Date.now()).filter(
           (e) => !e.emer.mine && !announced.current.has(e.emer.id),
         );
-        if (seen.current && freshEmers[0]) say(spokenEmer(freshEmers[0]), "urgent");
+        // Three beeps, then "NI-14 needs urgent assistance" in the good voice.
+        const first = freshEmers[0];
+        if (seen.current && first) void playEmerBeeps().then(() => sayEmer(spokenEmer(first)));
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
         setClock(Date.now());
