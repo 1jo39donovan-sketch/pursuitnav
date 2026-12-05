@@ -92,7 +92,7 @@ None of these depend on the region.
 
 ## 3. Team safety and a lighter Session (December 2026)
 
-Built and live 3–4 December 2026 (PRs #170–#173), from testers' feedback that Session was too busy, and Josh's list. Details: `docs/TEAM_SHARING.md`.
+Built and live 3–4 December 2026 (PRs #170–#173, #175), from testers' feedback that Session was too busy, and Josh's list. Details: `docs/TEAM_SHARING.md`.
 
 - **Session:** Sign on/off and EMER, then Start of shift, Team, Favourites and places (the BCU's stations, custody and A&E), Search log, Account.
 - **Account:** settings set once: Profile (service, vehicle, operating area with folding regions and BCUs, roads), Location sharing, Map and voice, Offline map, Saved blocks, Testing, Privacy and data.
@@ -105,8 +105,31 @@ Built and live 3–4 December 2026 (PRs #170–#173), from testers' feedback tha
 - **Teams:** each team lasts 12 hours, then it and everything in it is deleted everywhere.
 - **Speed (4 Dec):** the maps re-sent every layer on every GPS fix. Now each layer is sent only when it changes. In a production build on the Search screen with the demo drive, the main thread went from about 4.6 s busy in every 20 s to none.
 
+**4–5 December 2026** (PRs #174–#180), from the PM's voice briefs and stress test and Josh's iPhone testing. Details: `docs/VOICE.md`.
+- **Recorded voices (#174):** Emma (the default) and George. Callsigns are read in the NATO alphabet, with BCU shift words ("Charlie November two one Earlies"). An EMER is three beeps, then the callsign and "needs urgent assistance".
+- **Stress-test fixes (#176):**
+  - each EMER, note or search is stored once, however often it's retried;
+  - a stand-down can't hit the wrong EMER;
+  - one Locate row per person;
+  - "Seen by" on EMERs;
+  - a team survives a server restart with its original end time.
+- **Emma as the default (#177, #178):** on the web app too, iPhone Safari included, through Web Audio woken by the first tap. The fallback phone voice matches her: female.
+- **Signed off at start (#178, UX29):** a new install starts signed off until the officer signs on. Blue-light routes are on by default, and off only by the user's own switch.
+- **Instant EMER (#179):** each phone keeps one request open to the server (`/v1/teams/:id/wait`), so an EMER or message reaches the team in about a second, not up to 15. Positions are still shared every 15 seconds.
+  - The beeps are loaded ahead, and the callsign follows them sooner, as one sentence.
+  - The EMER map pin says "EMER", not the sender's callsign.
+- **Every direction in the recorded voice (#180):** stitched from short phrases by turn type and distance ("In 200 yards" + "turn right"), without road names, which stay on screen. 50 phrases per voice are placeholders until recorded; until then the phone's voice says what isn't recorded.
+- **Josh's decisions (5 Dec):**
+  - **B16:** one live EMER per phone.
+  - **B17:** no faster refresh on the answering phone.
+  - **W36:** keep "Account".
+  - **UX29:** as above.
+
 **Next:**
-- the PM's overnight findings;
-- a phone build;
+- the 50 direction recordings from Emma and George;
+- the full list of BCU codes;
+- Josh's real-phone EMER test;
+- the PM's further findings;
+- an iPhone app build, once the App Store set-up is done;
 - then possibly push notifications for EMER and Locate (they only reach phones with BlueRoute open);
 - a "nearest unsearched road" button and drawing a search area.
