@@ -2,9 +2,11 @@
 // beeps. Never delays or blocks a prompt, and never stands in for one it
 // didn't finish: a clip that can't start, can't be wound back to its start,
 // errors, or runs past its time counts as failed, is stopped, and the
-// phone's voice says the prompt instead. On the web, routine prompts always
-// use the voice (Safari only lets a page speak straight after a tap, and
-// loading a clip first would lose that); EMER clips still play.
+// phone's voice says the prompt instead. On the web (5 Dec 2026: Emma by
+// default there too), routine clips play once the voice has spoken once (so
+// the first prompt, straight after the tap, still unlocks Safari's speech).
+// A web clip that hasn't started within WEB_START_MS was blocked by the
+// browser: the voice says it, and the web app uses the voice from then on.
 import { Platform } from "react-native";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 
@@ -41,6 +43,23 @@ export const EMER_CLIP_MAX_MS = 2500;
 /** How an EMER's clips went: all played, one failed or stalled (say it with the voice), or stopped by mute (say nothing). */
 export type EmerClipsResult = "played" | "failed" | "cancelled";
 
+/** On the web, how long a clip may take to start before the browser is taken to have blocked it. */
+export const WEB_START_MS = 800;
+/** On the web: whether the voice has spoken yet, and whether the browser blocked a clip. */
+let webVoiceSpoke = false;
+let webClipsBlocked = false;
+/** The speaker says when the phone's voice has spoken: on the web, clips may play from then on. */
+export function noteVoiceSpoke() {
+  webVoiceSpoke = true;
+}
+/** For tests: the platform and the web state. */
+let platformOs: string = Platform.OS;
+export function setPlatformForTests(os: string | null) {
+  platformOs = os ?? Platform.OS;
+  webVoiceSpoke = false;
+  webClipsBlocked = false;
+}
+
 /** The audio module, loaded only when a clip is played (so nothing else, nor the tests, loads audio). */
 type AudioModule = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
 let audio: AudioModule | null = null;
@@ -70,6 +89,8 @@ export function setAudioForTests(
   files = clipSources;
   players.clear();
   playing.clear();
+  webVoiceSpoke = false;
+  webClipsBlocked = false;
 }
 
 function playerFor(key: string, voice: RecordedVoice): AudioPlayer | null {
@@ -109,17 +130,22 @@ function playClip(
   maxMs: number,
   onEnd: (ok: boolean) => void,
   onCancel?: () => void,
+  /** If given: not started within this long counts as failed, and `onNoStart` is told. */
+  start?: { ms: number; onNoStart: () => void },
 ): boolean {
   const p = playerFor(key, voice);
   if (!p) return false;
   let over = false;
   let sub: { remove: () => void } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let startTimer: ReturnType<typeof setTimeout> | undefined;
+  let started = false;
   const entry = {
     stop: (cancelled: boolean) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
+      clearTimeout(startTimer);
       sub?.remove();
       playing.delete(entry);
       try {
@@ -140,6 +166,7 @@ function playClip(
   timer = setTimeout(() => end(false), maxMs);
   try {
     sub = p.addListener("playbackStatusUpdate", (s: AudioStatus) => {
+      if (s.playing || s.didJustFinish) started = true;
       if (s.didJustFinish) end(true);
     });
   } catch {
@@ -156,6 +183,12 @@ function playClip(
         // The time limit runs from when it actually starts playing.
         clearTimeout(timer);
         timer = setTimeout(() => end(false), maxMs);
+        if (start)
+          startTimer = setTimeout(() => {
+            if (started || over) return;
+            start.onNoStart();
+            end(false);
+          }, start.ms);
       } catch {
         end(false);
       }
@@ -172,7 +205,9 @@ function playClip(
  * False: say it with the voice now.
  */
 export function playPromptClip(text: string, done: () => void, failed: () => void): boolean {
-  if (Platform.OS === "web" || !naturalPromptsOn()) return false;
+  if (!naturalPromptsOn()) return false;
+  const web = platformOs === "web";
+  if (web && (!webVoiceSpoke || webClipsBlocked)) return false;
   const voice = recordedVoice();
   const key = clipForText(text, voice);
   if (!key) return false;
@@ -182,7 +217,14 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
   } catch {
     return false;
   }
-  return playClip(key, voice, CLIP_MAX_MS, (ok) => (ok ? done() : failed()));
+  return playClip(
+    key,
+    voice,
+    CLIP_MAX_MS,
+    (ok) => (ok ? done() : failed()),
+    undefined,
+    web ? { ms: WEB_START_MS, onNoStart: () => (webClipsBlocked = true) } : undefined,
+  );
 }
 
 /**

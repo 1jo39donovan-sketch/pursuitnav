@@ -17,6 +17,8 @@ const clip = vi.hoisted(() => ({
   emer: vi.fn((_keys: readonly string[]) => Promise.resolve<"played" | "failed" | "cancelled">("failed")),
 }));
 vi.mock("../clipPlayer", () => ({
+  recordedVoice: () => "emma",
+  noteVoiceSpoke: () => {},
   playPromptClip: (text: string, done: () => void, failed: () => void) => clip.play(text, done, failed),
   stopClips: () => clip.stop(),
   playEmerClips: (keys: readonly string[]) => clip.emer(keys),
@@ -39,13 +41,46 @@ describe("choosing a voice", () => {
     expect(ranked.map((v) => v.name)).toEqual(["Malcolm (Premium)", "Serena (Enhanced)", "Daniel"]);
   });
 
-  it("defaults to Chrome's Google UK English Male over the female voice", () => {
-    const ranked = rankVoices([
-      { identifier: "Google UK English Female", name: "Google UK English Female", language: "en-GB" },
-      { identifier: "Google UK English Male", name: "Google UK English Male", language: "en-GB" },
-      { identifier: "Daniel", name: "Daniel", language: "en-GB" },
+  const chrome = [
+    { identifier: "Google UK English Female", name: "Google UK English Female", language: "en-GB" },
+    { identifier: "Google UK English Male", name: "Google UK English Male", language: "en-GB" },
+    { identifier: "Daniel", name: "Daniel", language: "en-GB" },
+  ];
+
+  it("with Emma (the default), prefers Chrome's female British voice, so prompts with no clip sound like her", () => {
+    expect(rankVoices(chrome, { prefer: "female" }).map((v) => v.name)).toEqual([
+      "Google UK English Female",
+      "Google UK English Male",
+      "Daniel",
     ]);
-    expect(ranked.map((v) => v.name)).toEqual(["Google UK English Male", "Google UK English Female", "Daniel"]);
+  });
+
+  it("with George, prefers the male one", () => {
+    expect(rankVoices(chrome, { prefer: "male" }).map((v) => v.name)).toEqual([
+      "Google UK English Male",
+      "Google UK English Female",
+      "Daniel",
+    ]);
+  });
+
+  it("prefers a female voice on an iPhone and Android with Emma, without beating a better-quality voice", () => {
+    const iphone = rankVoices(
+      [
+        { identifier: "com.apple.voice.enhanced.en-GB.Daniel", name: "Daniel (Enhanced)", language: "en-GB" },
+        { identifier: "com.apple.voice.enhanced.en-GB.Serena", name: "Serena (Enhanced)", language: "en-GB" },
+        { identifier: "com.apple.voice.premium.en-GB.Malcolm", name: "Malcolm (Premium)", language: "en-GB" },
+      ],
+      { prefer: "female" },
+    );
+    expect(iphone.map((v) => v.name)).toEqual(["Malcolm (Premium)", "Serena (Enhanced)", "Daniel (Enhanced)"]);
+    const android = rankVoices(
+      [
+        { identifier: "en-gb-x-gbd-local", name: "en-gb-x-gbd-local", language: "en-GB", quality: "Enhanced" },
+        { identifier: "en-gb-x-gbc-local", name: "en-gb-x-gbc-local", language: "en-GB", quality: "Enhanced" },
+      ],
+      { prefer: "female" },
+    );
+    expect(android[0]!.name).toBe("en-gb-x-gbc-local");
   });
 
   it("falls back to other English when the phone has no British voice", () => {
