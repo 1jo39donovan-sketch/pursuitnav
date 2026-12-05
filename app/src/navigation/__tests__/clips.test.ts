@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { CLIP_KEYS, clipForText, emerClips, PHRASE_CLIPS, recordedVoiceOf } from "../clips";
+import { DIRECTION_CLIP_KEYS } from "../directionClips";
 import { RECORDED_CLIPS } from "../clipsRecorded";
 
 const DIR = join(__dirname, "../../../assets/sounds/clips");
@@ -17,9 +18,11 @@ describe("recorded clips", () => {
         expect(existsSync(f), `${voice}/${k}`).toBe(true);
         bytes += statSync(f).size;
       }
-      expect(RECORDED_CLIPS[voice as "emma" | "george"]).toHaveLength(CLIP_KEYS.length);
+      // Every clip of the first sets is recorded; the direction phrases (5 Dec) may still be placeholders.
+      const recorded = new Set(RECORDED_CLIPS[voice as "emma" | "george"]);
+      for (const k of CLIP_KEYS.filter((x) => !DIRECTION_CLIP_KEYS.includes(x))) expect(recorded.has(k), `${voice}/${k}`).toBe(true);
     }
-    expect(CLIP_KEYS).toHaveLength(87);
+    expect(CLIP_KEYS).toHaveLength(87 + DIRECTION_CLIP_KEYS.length);
     expect(bytes).toBeLessThan(3 * 1024 * 1024);
   });
 

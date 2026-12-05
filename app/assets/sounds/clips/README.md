@@ -5,7 +5,9 @@ and **George** (the files in `george/`, same names). The crew choose between
 them in Account → Map and voice. If a clip is missing or won't play, the
 phone's own voice says the prompt at once.
 
-## What's here (87 per voice)
+## What's here (137 per voice)
+
+- **Direction phrases (5 Dec 2026, 50 per voice):** silent placeholders until recorded. Every direction is stitched from these, by turn type and distance, without road names: "In 200 yards" + "turn right" + "then" + "turn left". The list and the exact words are in `src/navigation/directionClips.ts` and in the recording brief. Until a phrase a prompt needs is recorded, the phone's voice says that prompt in full.
 
 - **Fixed prompts:** `needs-urgent-assistance`, `rerouting`, `new-route`, `you-have-arrived`, `its-on-the-left`, `its-on-the-right`, `voice-on`, `turn-left-now`, `turn-right-now`, `keep-left-now`, `keep-right-now` and `make-a-u-turn-now`.
 - **Callsign words:**

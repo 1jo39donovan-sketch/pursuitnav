@@ -28,6 +28,7 @@ import {
   type LastReroute,
   type RerouteFailure,
 } from "../navigation/reroute";
+import { actionClips } from "../navigation/directionClips";
 import { hush, onSpeech, say, setVoiceOnline } from "../navigation/speaker";
 import { speakable } from "../navigation/spokenText";
 import { arrivalSide, instructionWithPlace, nextCallout } from "../navigation/voice";
@@ -462,6 +463,7 @@ export default function NavigateScreen() {
     say(
       next ? speakable(instructionWithPlace(next, active?.destination.title)).replace(/\.?$/, ".") : "Voice on.",
       "urgent",
+      next ? actionClips(next) : ["voice-on"],
     );
   };
   // Calls come earlier when faster. Changes with each fix, as progress does.
@@ -492,7 +494,7 @@ export default function NavigateScreen() {
     said.current.keys.add(callout.key);
     callout.covers?.forEach((k) => said.current.keys.add(k));
     if (voiceOn) {
-      say(callout.text, callout.priority);
+      say(callout.text, callout.priority, callout.clips);
       recorder.event({ type: "speech", text: callout.text });
     }
   }, [progress, prepared, offRoute, voiceOn, active?.destination.title, speedMs]);

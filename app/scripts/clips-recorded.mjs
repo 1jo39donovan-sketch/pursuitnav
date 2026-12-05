@@ -9,8 +9,12 @@ import { join } from "node:path";
 const root = new URL("../assets/sounds/clips/", import.meta.url).pathname;
 const out = new URL("../src/navigation/clipsRecorded.ts", import.meta.url).pathname;
 const VOICES = { emma: root, george: join(root, "george") };
-// The silent placeholder every clip started as.
-const PLACEHOLDER = "f5eac914bb5297206b8301d092492c7fd33ca215462dccccae4dda6db83c45dd";
+// The silent placeholders clips start as: the first set's, and the direction
+// phrases' (5 Dec 2026), waiting for their recordings.
+const PLACEHOLDERS = new Set([
+  "f5eac914bb5297206b8301d092492c7fd33ca215462dccccae4dda6db83c45dd",
+  "67cb9666b2fb26d352edc49816709b8ccba75d9ff995d773c0fb831a9ae52466",
+]);
 const MAX_TOTAL = 3 * 1024 * 1024;
 
 let total = 0;
@@ -23,7 +27,7 @@ for (const [voice, dir] of Object.entries(VOICES)) {
   for (const f of files) {
     const data = readFileSync(join(dir, f));
     bytes += statSync(join(dir, f)).size;
-    if (createHash("sha256").update(data).digest("hex") !== PLACEHOLDER) recorded[voice].push(f.replace(/\.m4a$/, ""));
+    if (!PLACEHOLDERS.has(createHash("sha256").update(data).digest("hex"))) recorded[voice].push(f.replace(/\.m4a$/, ""));
   }
   total += bytes;
   lines.push(`${voice}: ${recorded[voice].length} of ${files.length} recorded, ${Math.round(bytes / 1024)} KB`);

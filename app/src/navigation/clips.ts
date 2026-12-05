@@ -5,6 +5,7 @@
 // assistance". Files: assets/sounds/clips (Emma) and assets/sounds/clips/george
 // (George), same names; see the README there. Pure, so it can be tested.
 import { CALLSIGN_CLIP_KEYS, callsignParts } from "./callsign";
+import { DIRECTION_CLIP_KEYS } from "./directionClips";
 import { RECORDED_CLIPS } from "./clipsRecorded";
 
 /** The recorded voices. Emma unless the crew chooses George. */
@@ -48,6 +49,8 @@ export const CLIP_KEYS: readonly string[] = [
   ...CALLSIGN_CLIP_KEYS,
   ...LETTER_CLIPS,
   ...DIGIT_CLIPS,
+  // Directions stitched from phrases (5 Dec 2026), placeholders until recorded.
+  ...DIRECTION_CLIP_KEYS,
 ];
 
 /** The played-in-the-app sample: two routine phrases. */

@@ -14,11 +14,13 @@ vi.mock("../../storage/store", () => ({ store: { getSetting: () => null, setSett
 const clip = vi.hoisted(() => ({
   play: vi.fn((_text: string, _done: () => void, _failed: () => void) => false),
   stop: vi.fn(),
+  many: vi.fn((_keys: readonly string[], _done: () => void, _failed: () => void) => false),
   emer: vi.fn((_keys: readonly string[]) => Promise.resolve<"played" | "failed" | "cancelled">("failed")),
 }));
 vi.mock("../clipPlayer", () => ({
   recordedVoice: () => "emma",
   prepareClips: () => {},
+  playPromptClips: (keys: readonly string[], done: () => void, failed: () => void) => clip.many(keys, done, failed),
   playPromptClip: (text: string, done: () => void, failed: () => void) => clip.play(text, done, failed),
   stopClips: () => clip.stop(),
   playEmerClips: (keys: readonly string[]) => clip.emer(keys),

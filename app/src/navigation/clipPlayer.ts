@@ -11,7 +11,7 @@ import { Platform } from "react-native";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 
 import { store } from "../storage/store";
-import { clipForText, recordedVoiceOf, type RecordedVoice } from "./clips";
+import { clipForText, isRecorded, recordedVoiceOf, type RecordedVoice } from "./clips";
 
 /** Session → Account → Map and voice: "Natural recorded prompts" (on unless turned off). */
 export function naturalPromptsOn(): boolean {
@@ -231,6 +231,70 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
     undefined,
     web ? { ms: WEB_START_MS, onNoStart: () => (webClipsBlocked = true) } : undefined,
   );
+}
+
+/**
+ * A routine prompt stitched from the recorded voice's phrases ("In 200
+ * yards" + "turn right"), when every one is recorded and the clips are on.
+ * True: under way; `done` once the last finishes, or `failed` if one won't
+ * play (they stop: say the full prompt with the phone's voice). False: say
+ * it with the voice now (or as a single recorded phrase).
+ */
+export function playPromptClips(keys: readonly string[], done: () => void, failed: () => void): boolean {
+  if (!naturalPromptsOn() || !keys.length) return false;
+  const web = platformOs === "web";
+  if (web && (webClipsBlocked || !webAudioAwake())) return false;
+  const voice = recordedVoice();
+  if (!keys.every((k) => isRecorded(k, voice))) return false;
+  const sources = keys.map((k) => clipFiles()[voice]?.[k]);
+  if (sources.some((s) => s == null)) return false;
+  const webModule = audioFaked ? null : webClipsModule();
+  if (webModule) {
+    // Back to back as one sentence.
+    void webModule.webAudio.setAudioModeAsync({ playsInSilentMode: false });
+    const seq = webModule.playSequence(sources as number[], CLIP_MAX_MS);
+    const entry = { stop: (cancelled: boolean) => (cancelled ? seq.stop() : undefined) };
+    playing.add(entry);
+    void seq.done.then((r) => {
+      playing.delete(entry);
+      if (r === "played") done();
+      else if (r === "failed") failed();
+    });
+    return true;
+  }
+  try {
+    // Routine prompts follow the phone's silent switch; only EMER plays on silent.
+    void audioModule().setAudioModeAsync({ playsInSilentMode: false });
+  } catch {
+    return false;
+  }
+  for (const k of keys) playerFor(k, voice);
+  let i = 0;
+  let stopped = false;
+  const step = (): boolean =>
+    playClip(
+      keys[i]!,
+      voice,
+      CLIP_MAX_MS,
+      (ok) => {
+        if (stopped) return;
+        if (!ok) {
+          stopped = true;
+          failed();
+          return;
+        }
+        i++;
+        if (i >= keys.length) done();
+        else if (!step()) {
+          stopped = true;
+          failed();
+        }
+      },
+      () => {
+        stopped = true;
+      },
+    );
+  return step();
 }
 
 /**

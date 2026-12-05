@@ -5,6 +5,7 @@ import {
   WEB_START_MS,
   playEmerClips,
   playPromptClip,
+  playPromptClips,
   recordedVoice,
   setAudioForTests,
   setPlatformForTests,
@@ -213,5 +214,47 @@ describe("Emma on the web app (5 Dec 2026)", () => {
     expect(recordedVoice()).toBe("george");
     setRecordedVoice("emma");
     expect(recordedVoice()).toBe("emma");
+  });
+});
+
+describe("directions stitched from Emma's phrases (5 Dec 2026)", () => {
+  const SOURCES2 = { emma: { "you-have-arrived": 1, "its-on-the-left": 2, "turn-left": 3 }, george: {} };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    settings.clear();
+  });
+  afterEach(() => {
+    stopClips();
+    vi.useRealTimers();
+    setAudioForTests(null, null);
+  });
+
+  it("plays the phrases one after another, then says it's done", async () => {
+    const audio = fakeAudio(() => "finishes");
+    setAudioForTests(audio.module as never, SOURCES2 as never);
+    const done = vi.fn();
+    const failed = vi.fn();
+    expect(playPromptClips(["you-have-arrived", "its-on-the-left"], done, failed)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(audio.played).toEqual(["clip-1", "clip-2"]);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("leaves it to the phone's voice when a phrase isn't recorded yet", () => {
+    const audio = fakeAudio(() => "finishes");
+    setAudioForTests(audio.module as never, SOURCES2 as never);
+    // "turn-left" is still a silent placeholder until the PM's recordings arrive.
+    expect(playPromptClips(["in-200-yards", "turn-left"], () => {}, () => {})).toBe(false);
+    expect(audio.played).toEqual([]);
+  });
+
+  it("a phrase that stalls: the rest stop, and the phone's voice says the whole prompt", async () => {
+    const audio = fakeAudio((k) => (k === "clip-2" ? "stalls" : "finishes"));
+    setAudioForTests(audio.module as never, SOURCES2 as never);
+    const failed = vi.fn();
+    playPromptClips(["you-have-arrived", "its-on-the-left"], () => {}, failed);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(failed).toHaveBeenCalledTimes(1);
   });
 });
