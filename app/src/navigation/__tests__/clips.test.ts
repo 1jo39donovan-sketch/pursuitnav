@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { CLIP_KEYS, clipForText, emerClips, PHRASE_CLIPS, recordedVoiceOf } from "../clips";
 import { DIRECTION_CLIP_KEYS } from "../directionClips";
+import { TEAM_CLIP_KEYS } from "../teamClips";
 import { CLIP_SAMPLES } from "../clipLengths";
 import { RECORDED_CLIPS } from "../clipsRecorded";
 
@@ -19,18 +20,21 @@ describe("recorded clips", () => {
         expect(existsSync(f), `${voice}/${k}`).toBe(true);
         bytes += statSync(f).size;
       }
-      // Every clip is a real recording (v4, 5 Dec), and nothing in the folder is unused.
-      expect([...RECORDED_CLIPS[voice as "emma" | "george"]].sort()).toEqual([...CLIP_KEYS].sort());
+      // Every clip is a real recording (v4, 5 Dec), except the team-message phrases
+      // (5 Dec, still to be recorded), and nothing in the folder is unused.
+      const awaited = CLIP_KEYS.filter((k) => !TEAM_CLIP_KEYS.includes(k));
+      expect([...RECORDED_CLIPS[voice as "emma" | "george"]].sort()).toEqual([...awaited].sort());
       const files = readdirSync(dir).filter((f) => f.endsWith(".m4a")).map((f) => f.replace(/\.m4a$/, ""));
       expect(files.sort()).toEqual([...CLIP_KEYS].sort());
       // Each has its exact length, for seamless joins.
-      for (const k of CLIP_KEYS) expect(CLIP_SAMPLES[voice as "emma" | "george"][k], `${voice}/${k}`).toBeGreaterThan(0);
+      for (const k of awaited) expect(CLIP_SAMPLES[voice as "emma" | "george"][k], `${voice}/${k}`).toBeGreaterThan(0);
     }
     // 51 fixed phrases and callsign words, and the 50 direction phrases. The single
     // letters and digits are gone (5 Dec): callsigns use the NATO words.
-    expect(CLIP_KEYS).toHaveLength(51 + DIRECTION_CLIP_KEYS.length);
+    expect(CLIP_KEYS).toHaveLength(51 + DIRECTION_CLIP_KEYS.length + TEAM_CLIP_KEYS.length);
+    expect(TEAM_CLIP_KEYS).toHaveLength(5);
     expect(DIRECTION_CLIP_KEYS).toHaveLength(50);
-    // The v4 pack comes to 2,870,064 bytes.
+    // The v4 pack comes to 2,870,064 bytes; the team placeholders add about 40 KB.
     expect(bytes).toBeLessThan(3 * 1024 * 1024);
   });
 
