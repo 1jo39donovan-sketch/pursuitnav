@@ -5,6 +5,7 @@
 // Everyone holding the team code can read a team message: "to" only decides
 // whose screen it pops up on. Pure, so it can be tested.
 import { spokenCallsign } from "../navigation/callsign";
+import { teamMessageClips } from "../navigation/teamClips";
 
 
 export type MessageKind = "go" | "caution" | "note";
@@ -100,6 +101,11 @@ export function spokenArrival(m: TeamMessage): string {
   const where = m.place ? ` ${m.place.label}` : "";
   const note = m.text ? `${m.kind === "note" ? ": " : ". "}${m.text.slice(0, 120)}` : "";
   return `Team message from ${spokenCallsign(m.cs)}. ${what}${where}${note}`.replace(/\s+/g, " ").trim();
+}
+
+/** The same message in the recorded voice: "Team message from" + callsign + what it is, details on screen. */
+export function spokenArrivalClips(m: TeamMessage): string[] | null {
+  return teamMessageClips(m.kind, m.cs);
 }
 
 function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {

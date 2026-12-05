@@ -104,6 +104,11 @@ export const CLIP_FILES: Record<"emma" | "george", Record<string, number>> = {
     "take-the-exit-on-the-right-now": require("../../assets/sounds/clips/take-the-exit-on-the-right-now.m4a"),
     "then": require("../../assets/sounds/clips/then.m4a"),
     "follow-the-route": require("../../assets/sounds/clips/follow-the-route.m4a"),
+    "team-message-from": require("../../assets/sounds/clips/team-message-from.m4a"),
+    "go-to-the-location-on-your-screen": require("../../assets/sounds/clips/go-to-the-location-on-your-screen.m4a"),
+    "caution-details-on-your-screen": require("../../assets/sounds/clips/caution-details-on-your-screen.m4a"),
+    "new-note-on-your-screen": require("../../assets/sounds/clips/new-note-on-your-screen.m4a"),
+    "caution-near-here": require("../../assets/sounds/clips/caution-near-here.m4a"),
   },
   george: {
     "its-on-the-left": require("../../assets/sounds/clips/george/its-on-the-left.m4a"),
@@ -207,5 +212,10 @@ export const CLIP_FILES: Record<"emma" | "george", Record<string, number>> = {
     "take-the-exit-on-the-right-now": require("../../assets/sounds/clips/george/take-the-exit-on-the-right-now.m4a"),
     "then": require("../../assets/sounds/clips/george/then.m4a"),
     "follow-the-route": require("../../assets/sounds/clips/george/follow-the-route.m4a"),
+    "team-message-from": require("../../assets/sounds/clips/george/team-message-from.m4a"),
+    "go-to-the-location-on-your-screen": require("../../assets/sounds/clips/george/go-to-the-location-on-your-screen.m4a"),
+    "caution-details-on-your-screen": require("../../assets/sounds/clips/george/caution-details-on-your-screen.m4a"),
+    "new-note-on-your-screen": require("../../assets/sounds/clips/george/new-note-on-your-screen.m4a"),
+    "caution-near-here": require("../../assets/sounds/clips/george/caution-near-here.m4a"),
   },
 };

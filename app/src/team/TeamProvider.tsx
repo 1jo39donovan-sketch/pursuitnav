@@ -30,6 +30,7 @@ import { announceEmer, say } from "../navigation/speaker";
 import { playEmerBeeps, readyEmerSound } from "../navigation/alertSound";
 import { emerClips } from "../navigation/clips";
 import { recordedVoice } from "../navigation/clipPlayer";
+import { CAUTION_NEAR_CLIPS } from "../navigation/teamClips";
 import { BOROUGHS } from "../search/boroughs";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
@@ -40,6 +41,7 @@ import {
   MAX_TEXT,
   MESSAGE_KEEP_MS,
   spokenArrival,
+  spokenArrivalClips,
   toMessage,
   type MessageBody,
   type MessageKind,
@@ -591,7 +593,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         // Said aloud as it arrives (newest only if several came at once);
         // what was there when the team was joined is shown, not read out.
         const fresh = msgs.filter((m) => !m.mine && !announced.current.has(m.id));
-        if (seen.current && speak && fresh[0]) say(spokenArrival(fresh[0]), fresh[0].kind === "caution" ? "urgent" : "normal");
+        if (seen.current && speak && fresh[0]) say(spokenArrival(fresh[0]), fresh[0].kind === "caution" ? "urgent" : "normal", spokenArrivalClips(fresh[0]));
         msgs.forEach((m) => announced.current.add(m.id));
         setMessages(msgs);
         for (const m of msgs) if (m.mine && m.rid) seenRids.current.add(m.rid);
@@ -685,7 +687,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     const near = cautionsNear(messages, fix).filter((m) => !warned.current.has(m.id));
     if (!near.length) return;
     near.forEach((m) => warned.current.add(m.id));
-    if (voice) say(`Caution near here. ${near[0]!.text || near[0]!.place?.label || ""}`.trim(), "urgent");
+    if (voice) say(`Caution near here. ${near[0]!.text || near[0]!.place?.label || ""}`.trim(), "urgent", CAUTION_NEAR_CLIPS);
     setDismissed((d) => new Set([...d].filter((id) => !near.some((m) => m.id === id))));
   }, [fix, messages, voice]);
 
