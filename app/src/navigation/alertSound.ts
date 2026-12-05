@@ -1,13 +1,24 @@
 // The EMER sound: three short notification beeps, then the callsign spoken
 // (team/TeamProvider.tsx). Played even when the phone is on silent: an EMER
 // is the one thing that should always be heard. Never recorded, no microphone.
-import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
+import type { AudioPlayer } from "expo-audio";
+import { Platform } from "react-native";
 
 import { addStopHook } from "./speaker";
 
 const BEEPS = require("../../assets/sounds/emer-beeps.wav");
 /** How long to wait after the beeps start before the callsign: the three beeps (0.96 s) and a short pause. */
 export const BEEPS_MS = 1200;
+
+/** On the web, Web Audio (webClips.ts): iPhone Safari blocks <audio> started without a tap. */
+type Audio = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
+function audio(): Audio {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  return Platform.OS === "web"
+    ? ((require("./webClips") as typeof import("./webClips")).webAudio as unknown as Audio)
+    : (require("expo-audio") as Audio);
+  /* eslint-enable @typescript-eslint/no-require-imports */
+}
 
 let player: AudioPlayer | null = null;
 
@@ -28,6 +39,7 @@ addStopHook(stopEmerBeeps);
  */
 export async function playEmerBeeps(): Promise<void> {
   try {
+    const { createAudioPlayer, setAudioModeAsync } = audio();
     await setAudioModeAsync({ playsInSilentMode: true });
     player ??= createAudioPlayer(BEEPS);
     await player.seekTo(0);

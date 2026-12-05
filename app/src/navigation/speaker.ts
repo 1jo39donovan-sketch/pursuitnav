@@ -6,14 +6,7 @@
 import * as Speech from "expo-speech";
 
 import { store } from "../storage/store";
-import {
-  noteVoiceSpoke,
-  playEmerClips,
-  playPromptClip,
-  recordedVoice,
-  stopClips,
-  type EmerClipsResult,
-} from "./clipPlayer";
+import { playEmerClips, playPromptClip, recordedVoice, stopClips, type EmerClipsResult } from "./clipPlayer";
 import { pronounced } from "./spokenText";
 
 export interface VoiceOption {
@@ -275,12 +268,8 @@ function speakWithVoice(text: string, me: number, done: () => void, voice?: stri
     rate: RATES[voiceSettings().rate],
     // iOS: its own audio session, so music or a radio app is lowered, not stopped.
     useApplicationAudioSession: false,
-    onStart: () => {
-      noteVoiceSpoke();
-      heard?.("start", text, by);
-    },
+    onStart: () => heard?.("start", text, by),
     onDone: () => {
-      noteVoiceSpoke();
       heard?.("done", text, by);
       done();
     },

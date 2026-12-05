@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EMER_CLIP_MAX_MS,
   WEB_START_MS,
-  noteVoiceSpoke,
   playEmerClips,
   playPromptClip,
   recordedVoice,
@@ -180,12 +179,13 @@ describe("Emma on the web app (5 Dec 2026)", () => {
     setPlatformForTests(null);
   });
 
-  it("leaves the first prompt to the voice (Safari's tap), then plays Emma's clip", async () => {
+  it("uses the voice until a tap has woken Web Audio, then plays Emma's clip", async () => {
     const audio = fakeAudio(() => "finishes");
     setAudioForTests(audio.module as never, WEB_SOURCES);
-    setPlatformForTests("web");
+    setPlatformForTests("web", false);
     expect(playPromptClip("Turn left now.", () => {}, () => {})).toBe(false);
-    noteVoiceSpoke();
+    expect(await playEmerClips(["turn-left-now"])).toBe("failed");
+    setPlatformForTests("web", true);
     const done = vi.fn();
     const failed = vi.fn();
     expect(playPromptClip("Turn left now.", done, failed)).toBe(true);
@@ -198,8 +198,7 @@ describe("Emma on the web app (5 Dec 2026)", () => {
   it("uses the voice quickly, and from then on, when the browser blocks the clip", async () => {
     const audio = fakeAudio(() => "stalls");
     setAudioForTests(audio.module as never, WEB_SOURCES);
-    setPlatformForTests("web");
-    noteVoiceSpoke();
+    setPlatformForTests("web", true);
     const failed = vi.fn();
     expect(playPromptClip("Turn left now.", () => {}, failed)).toBe(true);
     await vi.advanceTimersByTimeAsync(WEB_START_MS + 10);
