@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resetWebAudioForTests, wakeOnTap, webAudio, webAudioRunning } from "../webClips";
+import { playSequence, resetWebAudioForTests, SEQUENCE_GAP_S, wakeOnTap, webAudio, webAudioRunning } from "../webClips";
 
 vi.mock("expo-asset", () => ({ Asset: { fromModule: (n: number) => ({ uri: `/clips/${n}.m4a` }) } }));
 
@@ -8,6 +8,7 @@ vi.mock("expo-asset", () => ({ Asset: { fromModule: (n: number) => ({ uri: `/cli
 class FakeContext {
   static last: FakeContext | null = null;
   state: "suspended" | "running" = "suspended";
+  currentTime = 10;
   started: FakeNode[] = [];
   constructor() {
     FakeContext.last = this;
@@ -17,7 +18,7 @@ class FakeContext {
     return Promise.resolve();
   }
   decodeAudioData(_d: ArrayBuffer, ok: (b: unknown) => void) {
-    ok({ duration: 1 });
+    ok({ duration: 0.5 });
   }
   createBuffer() {
     return {};
@@ -33,9 +34,11 @@ class FakeNode {
   buffer: unknown = null;
   onended: (() => void) | null = null;
   stopped = false;
+  at: number | undefined;
   constructor(private readonly c: FakeContext) {}
   connect() {}
-  start() {
+  start(at?: number) {
+    this.at = at;
     this.c.started.push(this);
   }
   stop() {
@@ -102,5 +105,37 @@ describe("Emma's clips on the web app through Web Audio (iPhone Safari, 5 Dec 20
     clip.pause();
     await flush();
     expect(FakeContext.last!.started.length).toBe(before);
+  });
+});
+
+describe("an EMER's words back to back (5 Dec: too slow)", () => {
+  it("schedules each word to start as the one before ends, as one sentence", async () => {
+    wakeOnTap(() => []);
+    listeners.get("click")!();
+    await flush();
+    const seq = playSequence([1, 2, 3], 2500);
+    await flush();
+    const ctx = FakeContext.last!;
+    const words = ctx.started.slice(-3);
+    const expected = [10.02, 10.02 + 0.5 + SEQUENCE_GAP_S, 10.02 + 2 * (0.5 + SEQUENCE_GAP_S)];
+    words.forEach((n, i) => expect(n.at).toBeCloseTo(expected[i]!, 6));
+    words[2]!.onended!();
+    expect(await seq.done).toBe("played");
+  });
+
+  it("mute stops every word at once", async () => {
+    wakeOnTap(() => []);
+    listeners.get("click")!();
+    await flush();
+    const seq = playSequence([1, 2], 2500);
+    await flush();
+    const words = FakeContext.last!.started.slice(-2);
+    seq.stop();
+    expect(words.every((n) => n.stopped)).toBe(true);
+    expect(await seq.done).toBe("cancelled");
+  });
+
+  it("before any tap: fails at once, so the phone's voice says it", async () => {
+    expect(await playSequence([1], 2500).done).toBe("failed");
   });
 });

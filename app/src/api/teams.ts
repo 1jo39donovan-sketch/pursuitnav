@@ -149,3 +149,26 @@ export async function fetchFollow(
   }
   return res.body as FollowPlan;
 }
+
+/** How long the phone waits on the server's held request: a little over the server's 25 s. */
+export const TEAM_WAIT_MS = 30_000;
+
+/**
+ * Waits until a message (an EMER, a stand-down, a note) is posted or
+ * withdrawn in the team after version `since`, then answers the team's
+ * version; after about 25 s with nothing new, the same version. -1 asks for
+ * the version now. Null: this server can't wait (an older one), or there's
+ * no answer: the 15-second check carries on regardless. NoTeamError: the
+ * team has ended.
+ */
+export async function waitForTeam(teamId: string, since: number, signal?: AbortSignal): Promise<number | null> {
+  if (!API_URL) return null;
+  const res = await serverJson<{ version?: number; error?: string }>(
+    `${API_URL}/v1/teams/${teamId}/wait?since=${since}`,
+    { signal },
+    { timeoutMs: TEAM_WAIT_MS, uncounted: true },
+  ).catch(() => null);
+  if (!res) return null;
+  if (res.status === 404 && res.body?.error === "no-team") throw new NoTeamError("This team has ended.");
+  return res.ok && typeof res.body?.version === "number" ? res.body.version : null;
+}

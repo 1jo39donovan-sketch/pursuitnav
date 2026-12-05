@@ -7,8 +7,8 @@ import { Platform } from "react-native";
 import { addStopHook } from "./speaker";
 
 const BEEPS = require("../../assets/sounds/emer-beeps.wav");
-/** How long to wait after the beeps start before the callsign: the three beeps (0.96 s) and a short pause. */
-export const BEEPS_MS = 1200;
+/** How long to wait after the beeps start before the callsign: the three beeps (0.96 s) and a short pause (5 Dec: quicker). */
+export const BEEPS_MS = 1050;
 
 /** On the web, Web Audio (webClips.ts): iPhone Safari blocks <audio> started without a tap. */
 type Audio = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
@@ -21,6 +21,23 @@ function audio(): Audio {
 }
 
 let player: AudioPlayer | null = null;
+
+/**
+ * Loads the beeps ahead (in a team), so an EMER sounds the moment it
+ * arrives (5 Dec: about 2 s after the screen turned red on an iPhone).
+ */
+export function readyEmerSound() {
+  try {
+    player ??= audio().createAudioPlayer(BEEPS);
+  } catch {
+    // Loaded when an EMER comes instead.
+  }
+}
+// The web app: loaded on the first tap, with the voice's clips.
+if (Platform.OS === "web") {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  (require("./webClips") as typeof import("./webClips")).wakeOnTap(() => [BEEPS]);
+}
 
 /** Stops the beeps (mute, navigation ending): hush() and stopAll() call this. */
 export function stopEmerBeeps() {
