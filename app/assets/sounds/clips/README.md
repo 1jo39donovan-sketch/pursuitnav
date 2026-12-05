@@ -5,18 +5,21 @@ and **George** (the files in `george/`, same names). The crew choose between
 them in Account → Map and voice. If a clip is missing or won't play, the
 phone's own voice says the prompt at once.
 
-## What's here (137 per voice)
+## What's here (101 per voice): v4, approved by Josh on 5 Dec 2026
 
-- **Direction phrases (5 Dec 2026, 50 per voice):** silent placeholders until recorded. Every direction is stitched from these, by turn type and distance, without road names: "In 200 yards" + "turn right" + "then" + "turn left". The list and the exact words are in `src/navigation/directionClips.ts` and in the recording brief. Until a phrase a prompt needs is recorded, the phone's voice says that prompt in full.
+Only these approved files may be used. Don't re-time, re-encode, re-normalise or edit them. Each is AAC 96 kbps, mono, 24 kHz, with 5 ms fades at both ends and true peak at or below 0.85.
+
+- **Direction phrases (50 per voice):** every direction is stitched from these, by turn type and distance, without road names: "In 200 yards" + "turn right" + "then" + "turn left". The list and the exact words are in `src/navigation/directionClips.ts`.
+- **`clip-lengths.json`:** each file's exact decoded length in samples, from the voice pack. `npm run clips` writes it into `src/navigation/clipLengths.ts`. Playback cuts each clip to this length, dropping the AAC encoder's padding, and starts each word 120 samples (5 ms) before the last one ends, as a plain sum. That makes the joins seamless.
 
 - **Fixed prompts:** `needs-urgent-assistance`, `rerouting`, `new-route`, `you-have-arrived`, `its-on-the-left`, `its-on-the-right`, `voice-on`, `turn-left-now`, `turn-right-now`, `keep-left-now`, `keep-right-now` and `make-a-u-turn-now`.
 - **Callsign words:**
   - `phonetic-alpha` to `phonetic-zulu`, with X-ray as `phonetic-xray`;
   - `phonetic-zero` to `phonetic-nine` (plain "nine");
   - `shift-earlies`, `shift-lates` and `shift-nights`.
-- **Single letters and digits:** `letter-a` to `letter-z` and `digit-0` to `digit-9`. They're kept but not used: callsigns use the word clips above, because single letters run together.
+- **Single letters and digits:** removed on 5 Dec 2026. Nothing played them: callsigns use the word clips above.
 
-Format: `.m4a` (AAC), mono, 24 kHz. Both voices together must stay under 3 MB; today they come to about 1 MB.
+Format: `.m4a` (AAC), mono, 24 kHz. Both voices together must stay under 3 MB; the v4 set comes to 2,870,064 bytes.
 
 ## Replacing or adding recordings
 

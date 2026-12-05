@@ -38,17 +38,12 @@ export const PHRASE_CLIPS: Record<string, string> = {
 
 export const EMER_PHRASE_CLIP = "needs-urgent-assistance";
 
-/** The single-letter and digit clips from the first set. Kept, but never used for a callsign (they run together). */
-const LETTER_CLIPS = "abcdefghijklmnopqrstuvwxyz".split("").map((c) => `letter-${c}`);
-const DIGIT_CLIPS = "0123456789".split("").map((d) => `digit-${d}`);
 
 /** Every clip the app knows, one file per voice: <key>.m4a. */
 export const CLIP_KEYS: readonly string[] = [
   EMER_PHRASE_CLIP,
   ...Object.values(PHRASE_CLIPS),
   ...CALLSIGN_CLIP_KEYS,
-  ...LETTER_CLIPS,
-  ...DIGIT_CLIPS,
   // Directions stitched from phrases (5 Dec 2026), placeholders until recorded.
   ...DIRECTION_CLIP_KEYS,
 ];

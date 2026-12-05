@@ -4,6 +4,18 @@ Opsvale engineering, December 2026.
 
 ## Today
 
+**Seamless joins (v4 clips, 5 Dec 2026).** Josh heard crackles and little breaks between stitched words. There were three causes:
+- decoded AAC carries the encoder's padding (1,024 samples at the start, a remainder at the end);
+- gaps and fades were stacked between words;
+- some clips peaked above full scale.
+
+The v4 clips, approved by ear, fix the levels and have 5 ms fades built in. Playback (`clipJoin.ts`):
+- **Exact lengths:** each clip is cut to its exact length from `clipLengths.ts`, with the counts scaled if the decoder's rate differs from 24 kHz.
+- **Overlap:** each word starts 120 samples (5 ms) before the last ends, as a plain sum. No gaps, and no fades added.
+- **Web app:** every word of a prompt is scheduled up front with Web Audio, sample-accurate. Chromium honours the files' trim data and decodes exactly the listed lengths; a browser that keeps the padding has it cut off.
+- **Phone:** each word's player is started on a timer, 5 ms before the one before ends by its exact length, instead of after it reports finishing. This is close but not sample-accurate, because phone timers and players can start a few milliseconds late. Making it exact needs one buffer per prompt, which needs an AAC decoder on the phone. expo-audio has none, so that would be a new dependency (such as react-native-audio-api), which needs a yes first.
+- **Stopping:** mute, hush, a prompt cut off or an interruption fades out over about 5 ms, never a hard cut. On a phone the fade is two volume steps, then a pause, with the volume put back afterwards. Nothing else changes a clip's gain.
+
 - **Recorded voices:** Emma (the default) and George, chosen in Account → Map and voice. 87 clips each are in the app, Emma in `app/assets/sounds/clips/` and George in `app/assets/sounds/clips/george/`. They come to about 1 MB together. `npm run clips` lists the real recordings and checks the size.
 - **Fixed prompts:** "Turn left now.", "Re-routing.", "You have arrived." and the like play from the chosen voice's clips (`clips.ts`).
   - On the web app too, iPhone Safari included, through Web Audio (`webClips.ts`). The first tap anywhere wakes it, loads the chosen voice's clips (about 450 KB) and readies Safari's speech. Before any tap the voice says everything. A web clip that hasn't started within 0.8 s counts as blocked, and the web app uses the voice from then on.
@@ -13,7 +25,7 @@ Opsvale engineering, December 2026.
   - every other prompt stops and waits;
   - the three beeps play in full;
   - the callsign plays as NATO words, digits and a shift word, then "needs urgent assistance": "Charlie November two one Earlies, needs urgent assistance."
-  - The clips are whole words. Single-letter clips are never used for a callsign. They're loaded while the beeps play; on the web app they're scheduled back to back (40 ms apart) as one sentence.
+  - The clips are whole words, loaded while the beeps play, and joined seamlessly (below).
   - The callsign starts 1.05 s after the beeps begin (the beeps last 0.96 s). The beeps are loaded as soon as the phone is in a team, and on the web app's first tap.
   - Other phones hear about an EMER within about a second: each keeps one request open to the server, which answers when a message is posted (`/v1/teams/:id/wait`). The 15-second check carries on underneath.
   - Each clip may take up to 2.5 s from when it starts playing; the longest (v2), "needs urgent assistance", is 1.593 s.

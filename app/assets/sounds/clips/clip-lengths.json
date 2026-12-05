@@ -1,0 +1,1387 @@
+{
+ "sample_rate": 24000,
+ "format": "AAC-LC mono 24 kHz 96 kbps in .m4a",
+ "edge_fade_ms": 5,
+ "edge_fade_samples": 120,
+ "note": "Trim each decoded clip to samples (AAC decode pads to whole frames). Overlap consecutive clips by exactly 120 samples (5 ms), plain sum, no gap, no extra ramps.",
+ "clips": {
+  "emma-v4": {
+   "digit-0": {
+    "samples": 14400,
+    "ms": 600.0,
+    "gain_db": -0.83
+   },
+   "digit-1": {
+    "samples": 12480,
+    "ms": 520.0,
+    "gain_db": -0.45
+   },
+   "digit-2": {
+    "samples": 11040,
+    "ms": 460.0,
+    "gain_db": -0.52
+   },
+   "digit-3": {
+    "samples": 13680,
+    "ms": 570.0,
+    "gain_db": -0.63
+   },
+   "digit-4": {
+    "samples": 12000,
+    "ms": 500.0,
+    "gain_db": -0.47
+   },
+   "digit-5": {
+    "samples": 13920,
+    "ms": 580.0,
+    "gain_db": -0.48
+   },
+   "digit-6": {
+    "samples": 15360,
+    "ms": 640.0,
+    "gain_db": -0.71
+   },
+   "digit-7": {
+    "samples": 14640,
+    "ms": 610.0,
+    "gain_db": -0.39
+   },
+   "digit-8": {
+    "samples": 12240,
+    "ms": 510.0,
+    "gain_db": -0.58
+   },
+   "digit-9": {
+    "samples": 14400,
+    "ms": 600.0,
+    "gain_db": -0.3
+   },
+   "its-on-the-left": {
+    "samples": 29448,
+    "ms": 1227.0,
+    "gain_db": 0.0
+   },
+   "its-on-the-right": {
+    "samples": 29688,
+    "ms": 1237.0,
+    "gain_db": -1.16
+   },
+   "keep-left-now": {
+    "samples": 27696,
+    "ms": 1154.0,
+    "gain_db": -0.1
+   },
+   "keep-right-now": {
+    "samples": 27648,
+    "ms": 1152.0,
+    "gain_db": 0.0
+   },
+   "letter-a": {
+    "samples": 10080,
+    "ms": 420.0,
+    "gain_db": -0.27
+   },
+   "letter-b": {
+    "samples": 10560,
+    "ms": 440.0,
+    "gain_db": -0.64
+   },
+   "letter-c": {
+    "samples": 12960,
+    "ms": 540.0,
+    "gain_db": -0.17
+   },
+   "letter-d": {
+    "samples": 12240,
+    "ms": 510.0,
+    "gain_db": -0.42
+   },
+   "letter-e": {
+    "samples": 10560,
+    "ms": 440.0,
+    "gain_db": -0.68
+   },
+   "letter-f": {
+    "samples": 10800,
+    "ms": 450.0,
+    "gain_db": -0.35
+   },
+   "letter-g": {
+    "samples": 12240,
+    "ms": 510.0,
+    "gain_db": -0.67
+   },
+   "letter-h": {
+    "samples": 14160,
+    "ms": 590.0,
+    "gain_db": -0.88
+   },
+   "letter-i": {
+    "samples": 11760,
+    "ms": 490.0,
+    "gain_db": -0.29
+   },
+   "letter-j": {
+    "samples": 12000,
+    "ms": 500.0,
+    "gain_db": -0.54
+   },
+   "letter-k": {
+    "samples": 11040,
+    "ms": 460.0,
+    "gain_db": -0.56
+   },
+   "letter-l": {
+    "samples": 10560,
+    "ms": 440.0,
+    "gain_db": -0.33
+   },
+   "letter-m": {
+    "samples": 13680,
+    "ms": 570.0,
+    "gain_db": -0.31
+   },
+   "letter-n": {
+    "samples": 12960,
+    "ms": 540.0,
+    "gain_db": -0.54
+   },
+   "letter-o": {
+    "samples": 11040,
+    "ms": 460.0,
+    "gain_db": -0.46
+   },
+   "letter-p": {
+    "samples": 11280,
+    "ms": 470.0,
+    "gain_db": -0.25
+   },
+   "letter-q": {
+    "samples": 11520,
+    "ms": 480.0,
+    "gain_db": -0.52
+   },
+   "letter-r": {
+    "samples": 13200,
+    "ms": 550.0,
+    "gain_db": -0.53
+   },
+   "letter-s": {
+    "samples": 11280,
+    "ms": 470.0,
+    "gain_db": -0.8
+   },
+   "letter-t": {
+    "samples": 11280,
+    "ms": 470.0,
+    "gain_db": -0.52
+   },
+   "letter-u": {
+    "samples": 11280,
+    "ms": 470.0,
+    "gain_db": -0.92
+   },
+   "letter-v": {
+    "samples": 11280,
+    "ms": 470.0,
+    "gain_db": -1.31
+   },
+   "letter-w": {
+    "samples": 17760,
+    "ms": 740.0,
+    "gain_db": -0.51
+   },
+   "letter-x": {
+    "samples": 15360,
+    "ms": 640.0,
+    "gain_db": -0.4
+   },
+   "letter-y": {
+    "samples": 12720,
+    "ms": 530.0,
+    "gain_db": -0.67
+   },
+   "letter-z": {
+    "samples": 12480,
+    "ms": 520.0,
+    "gain_db": -0.62
+   },
+   "make-a-u-turn-now": {
+    "samples": 32616,
+    "ms": 1359.0,
+    "gain_db": -0.46
+   },
+   "needs-urgent-assistance": {
+    "samples": 37008,
+    "ms": 1542.0,
+    "gain_db": -0.78
+   },
+   "new-route": {
+    "samples": 21720,
+    "ms": 905.0,
+    "gain_db": 0.0
+   },
+   "phonetic-alpha": {
+    "samples": 8760,
+    "ms": 365.0,
+    "gain_db": 0.0
+   },
+   "phonetic-bravo": {
+    "samples": 10560,
+    "ms": 440.0,
+    "gain_db": 0.0
+   },
+   "phonetic-charlie": {
+    "samples": 8976,
+    "ms": 374.0,
+    "gain_db": -0.22
+   },
+   "phonetic-delta": {
+    "samples": 9600,
+    "ms": 400.0,
+    "gain_db": -0.5
+   },
+   "phonetic-echo": {
+    "samples": 7800,
+    "ms": 325.0,
+    "gain_db": 0.0
+   },
+   "phonetic-eight": {
+    "samples": 6360,
+    "ms": 265.0,
+    "gain_db": 0.0
+   },
+   "phonetic-five": {
+    "samples": 6912,
+    "ms": 288.0,
+    "gain_db": 0.0
+   },
+   "phonetic-four": {
+    "samples": 5712,
+    "ms": 238.0,
+    "gain_db": 0.0
+   },
+   "phonetic-foxtrot": {
+    "samples": 12888,
+    "ms": 537.0,
+    "gain_db": 0.0
+   },
+   "phonetic-golf": {
+    "samples": 5712,
+    "ms": 238.0,
+    "gain_db": 0.0
+   },
+   "phonetic-hotel": {
+    "samples": 14352,
+    "ms": 598.0,
+    "gain_db": 0.0
+   },
+   "phonetic-india": {
+    "samples": 9360,
+    "ms": 390.0,
+    "gain_db": 0.0
+   },
+   "phonetic-juliet": {
+    "samples": 11400,
+    "ms": 475.0,
+    "gain_db": 0.0
+   },
+   "phonetic-kilo": {
+    "samples": 8400,
+    "ms": 350.0,
+    "gain_db": 0.0
+   },
+   "phonetic-lima": {
+    "samples": 6600,
+    "ms": 275.0,
+    "gain_db": 0.0
+   },
+   "phonetic-mike": {
+    "samples": 11040,
+    "ms": 460.0,
+    "gain_db": -2.59
+   },
+   "phonetic-nine": {
+    "samples": 6600,
+    "ms": 275.0,
+    "gain_db": 0.0
+   },
+   "phonetic-november": {
+    "samples": 11400,
+    "ms": 475.0,
+    "gain_db": 0.0
+   },
+   "phonetic-one": {
+    "samples": 5400,
+    "ms": 225.0,
+    "gain_db": 0.0
+   },
+   "phonetic-oscar": {
+    "samples": 7560,
+    "ms": 315.0,
+    "gain_db": 0.0
+   },
+   "phonetic-papa": {
+    "samples": 8112,
+    "ms": 338.0,
+    "gain_db": 0.0
+   },
+   "phonetic-quebec": {
+    "samples": 8112,
+    "ms": 338.0,
+    "gain_db": -0.32
+   },
+   "phonetic-romeo": {
+    "samples": 10200,
+    "ms": 425.0,
+    "gain_db": 0.0
+   },
+   "phonetic-seven": {
+    "samples": 8712,
+    "ms": 363.0,
+    "gain_db": 0.0
+   },
+   "phonetic-sierra": {
+    "samples": 15240,
+    "ms": 635.0,
+    "gain_db": 0.0
+   },
+   "phonetic-six": {
+    "samples": 10992,
+    "ms": 458.0,
+    "gain_db": -0.12
+   },
+   "phonetic-tango": {
+    "samples": 10488,
+    "ms": 437.0,
+    "gain_db": 0.0
+   },
+   "phonetic-three": {
+    "samples": 5712,
+    "ms": 238.0,
+    "gain_db": 0.0
+   },
+   "phonetic-two": {
+    "samples": 6312,
+    "ms": 263.0,
+    "gain_db": 0.0
+   },
+   "phonetic-uniform": {
+    "samples": 11400,
+    "ms": 475.0,
+    "gain_db": -0.18
+   },
+   "phonetic-victor": {
+    "samples": 9000,
+    "ms": 375.0,
+    "gain_db": 0.0
+   },
+   "phonetic-whiskey": {
+    "samples": 9312,
+    "ms": 388.0,
+    "gain_db": 0.0
+   },
+   "phonetic-xray": {
+    "samples": 9000,
+    "ms": 375.0,
+    "gain_db": 0.0
+   },
+   "phonetic-yankee": {
+    "samples": 15720,
+    "ms": 655.0,
+    "gain_db": 0.0
+   },
+   "phonetic-zero": {
+    "samples": 9312,
+    "ms": 388.0,
+    "gain_db": 0.0
+   },
+   "phonetic-zulu": {
+    "samples": 8760,
+    "ms": 365.0,
+    "gain_db": 0.0
+   },
+   "rerouting": {
+    "samples": 21696,
+    "ms": 904.0,
+    "gain_db": 0.0
+   },
+   "shift-earlies": {
+    "samples": 13320,
+    "ms": 555.0,
+    "gain_db": 0.0
+   },
+   "shift-lates": {
+    "samples": 10440,
+    "ms": 435.0,
+    "gain_db": -1.15
+   },
+   "shift-nights": {
+    "samples": 10920,
+    "ms": 455.0,
+    "gain_db": -5.33
+   },
+   "turn-left-now": {
+    "samples": 28200,
+    "ms": 1175.0,
+    "gain_db": 0.0
+   },
+   "turn-right-now": {
+    "samples": 28536,
+    "ms": 1189.0,
+    "gain_db": 0.0
+   },
+   "voice-on": {
+    "samples": 22200,
+    "ms": 925.0,
+    "gain_db": 0.0
+   },
+   "you-have-arrived": {
+    "samples": 29688,
+    "ms": 1237.0,
+    "gain_db": 0.0
+   }
+  },
+  "george-v4": {
+   "digit-0": {
+    "samples": 16560,
+    "ms": 690.0,
+    "gain_db": -0.43
+   },
+   "digit-1": {
+    "samples": 15360,
+    "ms": 640.0,
+    "gain_db": -0.24
+   },
+   "digit-2": {
+    "samples": 16320,
+    "ms": 680.0,
+    "gain_db": -0.08
+   },
+   "digit-3": {
+    "samples": 17040,
+    "ms": 710.0,
+    "gain_db": -0.47
+   },
+   "digit-4": {
+    "samples": 16080,
+    "ms": 670.0,
+    "gain_db": -0.39
+   },
+   "digit-5": {
+    "samples": 17040,
+    "ms": 710.0,
+    "gain_db": -0.48
+   },
+   "digit-6": {
+    "samples": 13920,
+    "ms": 580.0,
+    "gain_db": -0.33
+   },
+   "digit-7": {
+    "samples": 17520,
+    "ms": 730.0,
+    "gain_db": -0.48
+   },
+   "digit-8": {
+    "samples": 14640,
+    "ms": 610.0,
+    "gain_db": -0.4
+   },
+   "digit-9": {
+    "samples": 17280,
+    "ms": 720.0,
+    "gain_db": -0.26
+   },
+   "its-on-the-left": {
+    "samples": 31536,
+    "ms": 1314.0,
+    "gain_db": 0.0
+   },
+   "its-on-the-right": {
+    "samples": 30312,
+    "ms": 1263.0,
+    "gain_db": 0.0
+   },
+   "keep-left-now": {
+    "samples": 29832,
+    "ms": 1243.0,
+    "gain_db": -0.08
+   },
+   "keep-right-now": {
+    "samples": 30096,
+    "ms": 1254.0,
+    "gain_db": 0.0
+   },
+   "letter-a": {
+    "samples": 15360,
+    "ms": 640.0,
+    "gain_db": -0.3
+   },
+   "letter-b": {
+    "samples": 15360,
+    "ms": 640.0,
+    "gain_db": -0.19
+   },
+   "letter-c": {
+    "samples": 14640,
+    "ms": 610.0,
+    "gain_db": -0.43
+   },
+   "letter-d": {
+    "samples": 15840,
+    "ms": 660.0,
+    "gain_db": 0.0
+   },
+   "letter-e": {
+    "samples": 13920,
+    "ms": 580.0,
+    "gain_db": -0.39
+   },
+   "letter-f": {
+    "samples": 16080,
+    "ms": 670.0,
+    "gain_db": -0.6
+   },
+   "letter-g": {
+    "samples": 17040,
+    "ms": 710.0,
+    "gain_db": -0.44
+   },
+   "letter-h": {
+    "samples": 14160,
+    "ms": 590.0,
+    "gain_db": -1.67
+   },
+   "letter-i": {
+    "samples": 15840,
+    "ms": 660.0,
+    "gain_db": -1.72
+   },
+   "letter-j": {
+    "samples": 17040,
+    "ms": 710.0,
+    "gain_db": -0.33
+   },
+   "letter-k": {
+    "samples": 15120,
+    "ms": 630.0,
+    "gain_db": -0.28
+   },
+   "letter-l": {
+    "samples": 16080,
+    "ms": 670.0,
+    "gain_db": -0.92
+   },
+   "letter-m": {
+    "samples": 16080,
+    "ms": 670.0,
+    "gain_db": -0.69
+   },
+   "letter-n": {
+    "samples": 17040,
+    "ms": 710.0,
+    "gain_db": -0.86
+   },
+   "letter-o": {
+    "samples": 15360,
+    "ms": 640.0,
+    "gain_db": -0.61
+   },
+   "letter-p": {
+    "samples": 14880,
+    "ms": 620.0,
+    "gain_db": -0.22
+   },
+   "letter-q": {
+    "samples": 15840,
+    "ms": 660.0,
+    "gain_db": -1.67
+   },
+   "letter-r": {
+    "samples": 14880,
+    "ms": 620.0,
+    "gain_db": 0.0
+   },
+   "letter-s": {
+    "samples": 17040,
+    "ms": 710.0,
+    "gain_db": -0.22
+   },
+   "letter-t": {
+    "samples": 15360,
+    "ms": 640.0,
+    "gain_db": -0.26
+   },
+   "letter-u": {
+    "samples": 15600,
+    "ms": 650.0,
+    "gain_db": -0.47
+   },
+   "letter-v": {
+    "samples": 15120,
+    "ms": 630.0,
+    "gain_db": -0.27
+   },
+   "letter-w": {
+    "samples": 19440,
+    "ms": 810.0,
+    "gain_db": -0.37
+   },
+   "letter-x": {
+    "samples": 16080,
+    "ms": 670.0,
+    "gain_db": -0.44
+   },
+   "letter-y": {
+    "samples": 15840,
+    "ms": 660.0,
+    "gain_db": -0.66
+   },
+   "letter-z": {
+    "samples": 15840,
+    "ms": 660.0,
+    "gain_db": -0.25
+   },
+   "make-a-u-turn-now": {
+    "samples": 38232,
+    "ms": 1593.0,
+    "gain_db": -0.06
+   },
+   "needs-urgent-assistance": {
+    "samples": 38232,
+    "ms": 1593.0,
+    "gain_db": 0.0
+   },
+   "new-route": {
+    "samples": 22272,
+    "ms": 928.0,
+    "gain_db": -0.84
+   },
+   "phonetic-alpha": {
+    "samples": 9288,
+    "ms": 387.0,
+    "gain_db": 0.0
+   },
+   "phonetic-bravo": {
+    "samples": 10872,
+    "ms": 453.0,
+    "gain_db": 0.0
+   },
+   "phonetic-charlie": {
+    "samples": 9888,
+    "ms": 412.0,
+    "gain_db": 0.0
+   },
+   "phonetic-delta": {
+    "samples": 13800,
+    "ms": 575.0,
+    "gain_db": 0.0
+   },
+   "phonetic-echo": {
+    "samples": 8112,
+    "ms": 338.0,
+    "gain_db": 0.0
+   },
+   "phonetic-eight": {
+    "samples": 6888,
+    "ms": 287.0,
+    "gain_db": 0.0
+   },
+   "phonetic-five": {
+    "samples": 9600,
+    "ms": 400.0,
+    "gain_db": 0.0
+   },
+   "phonetic-four": {
+    "samples": 6600,
+    "ms": 275.0,
+    "gain_db": 0.0
+   },
+   "phonetic-foxtrot": {
+    "samples": 13176,
+    "ms": 549.0,
+    "gain_db": -2.89
+   },
+   "phonetic-golf": {
+    "samples": 6000,
+    "ms": 250.0,
+    "gain_db": 0.0
+   },
+   "phonetic-hotel": {
+    "samples": 17640,
+    "ms": 735.0,
+    "gain_db": 0.0
+   },
+   "phonetic-india": {
+    "samples": 11376,
+    "ms": 474.0,
+    "gain_db": 0.0
+   },
+   "phonetic-juliet": {
+    "samples": 15912,
+    "ms": 663.0,
+    "gain_db": 0.0
+   },
+   "phonetic-kilo": {
+    "samples": 9600,
+    "ms": 400.0,
+    "gain_db": 0.0
+   },
+   "phonetic-lima": {
+    "samples": 7800,
+    "ms": 325.0,
+    "gain_db": 0.0
+   },
+   "phonetic-mike": {
+    "samples": 13440,
+    "ms": 560.0,
+    "gain_db": 0.0
+   },
+   "phonetic-nine": {
+    "samples": 7512,
+    "ms": 313.0,
+    "gain_db": -2.82
+   },
+   "phonetic-november": {
+    "samples": 13800,
+    "ms": 575.0,
+    "gain_db": 0.0
+   },
+   "phonetic-one": {
+    "samples": 6600,
+    "ms": 275.0,
+    "gain_db": 0.0
+   },
+   "phonetic-oscar": {
+    "samples": 8688,
+    "ms": 362.0,
+    "gain_db": -2.26
+   },
+   "phonetic-papa": {
+    "samples": 9000,
+    "ms": 375.0,
+    "gain_db": -1.5
+   },
+   "phonetic-quebec": {
+    "samples": 9912,
+    "ms": 413.0,
+    "gain_db": 0.0
+   },
+   "phonetic-romeo": {
+    "samples": 12000,
+    "ms": 500.0,
+    "gain_db": 0.0
+   },
+   "phonetic-seven": {
+    "samples": 9312,
+    "ms": 388.0,
+    "gain_db": 0.0
+   },
+   "phonetic-sierra": {
+    "samples": 16752,
+    "ms": 698.0,
+    "gain_db": 0.0
+   },
+   "phonetic-six": {
+    "samples": 13752,
+    "ms": 573.0,
+    "gain_db": -0.73
+   },
+   "phonetic-tango": {
+    "samples": 11376,
+    "ms": 474.0,
+    "gain_db": 0.0
+   },
+   "phonetic-three": {
+    "samples": 7512,
+    "ms": 313.0,
+    "gain_db": 0.0
+   },
+   "phonetic-two": {
+    "samples": 8112,
+    "ms": 338.0,
+    "gain_db": 0.0
+   },
+   "phonetic-uniform": {
+    "samples": 13800,
+    "ms": 575.0,
+    "gain_db": 0.0
+   },
+   "phonetic-victor": {
+    "samples": 12000,
+    "ms": 500.0,
+    "gain_db": -1.54
+   },
+   "phonetic-whiskey": {
+    "samples": 11712,
+    "ms": 488.0,
+    "gain_db": -5.1
+   },
+   "phonetic-xray": {
+    "samples": 12312,
+    "ms": 513.0,
+    "gain_db": 0.0
+   },
+   "phonetic-yankee": {
+    "samples": 17040,
+    "ms": 710.0,
+    "gain_db": 0.0
+   },
+   "phonetic-zero": {
+    "samples": 10512,
+    "ms": 438.0,
+    "gain_db": 0.0
+   },
+   "phonetic-zulu": {
+    "samples": 10272,
+    "ms": 428.0,
+    "gain_db": 0.0
+   },
+   "rerouting": {
+    "samples": 25032,
+    "ms": 1043.0,
+    "gain_db": 0.0
+   },
+   "shift-earlies": {
+    "samples": 16752,
+    "ms": 698.0,
+    "gain_db": -7.47
+   },
+   "shift-lates": {
+    "samples": 14040,
+    "ms": 585.0,
+    "gain_db": -0.63
+   },
+   "shift-nights": {
+    "samples": 14640,
+    "ms": 610.0,
+    "gain_db": -0.73
+   },
+   "turn-left-now": {
+    "samples": 31584,
+    "ms": 1316.0,
+    "gain_db": -0.2
+   },
+   "turn-right-now": {
+    "samples": 32256,
+    "ms": 1344.0,
+    "gain_db": -0.23
+   },
+   "voice-on": {
+    "samples": 25560,
+    "ms": 1065.0,
+    "gain_db": -0.78
+   },
+   "you-have-arrived": {
+    "samples": 28672,
+    "ms": 1194.7,
+    "gain_db": 0.0
+   }
+  },
+  "dir-emma": {
+   "at-the-roundabout": {
+    "samples": 23256,
+    "ms": 969.0,
+    "gain_db": -0.35
+   },
+   "bear-left-now": {
+    "samples": 29040,
+    "ms": 1210.0,
+    "gain_db": 0.0
+   },
+   "bear-left": {
+    "samples": 20976,
+    "ms": 874.0,
+    "gain_db": 0.0
+   },
+   "bear-right-now": {
+    "samples": 28272,
+    "ms": 1178.0,
+    "gain_db": -0.29
+   },
+   "bear-right": {
+    "samples": 23160,
+    "ms": 965.0,
+    "gain_db": 0.0
+   },
+   "continue-straight-on": {
+    "samples": 32712,
+    "ms": 1363.0,
+    "gain_db": -0.51
+   },
+   "exit-the-roundabout": {
+    "samples": 36480,
+    "ms": 1520.0,
+    "gain_db": -0.45
+   },
+   "follow-the-route": {
+    "samples": 27936,
+    "ms": 1164.0,
+    "gain_db": -0.39
+   },
+   "in-0-7-miles": {
+    "samples": 37872,
+    "ms": 1578.0,
+    "gain_db": 0.0
+   },
+   "in-0-8-miles": {
+    "samples": 33792,
+    "ms": 1408.0,
+    "gain_db": -0.25
+   },
+   "in-0-9-miles": {
+    "samples": 34368,
+    "ms": 1432.0,
+    "gain_db": 0.0
+   },
+   "in-1-mile": {
+    "samples": 19848,
+    "ms": 827.0,
+    "gain_db": 0.0
+   },
+   "in-100-yards": {
+    "samples": 26232,
+    "ms": 1093.0,
+    "gain_db": -0.34
+   },
+   "in-150-yards": {
+    "samples": 35832,
+    "ms": 1493.0,
+    "gain_db": 0.0
+   },
+   "in-200-yards": {
+    "samples": 28992,
+    "ms": 1208.0,
+    "gain_db": 0.0
+   },
+   "in-250-yards": {
+    "samples": 40272,
+    "ms": 1678.0,
+    "gain_db": 0.0
+   },
+   "in-300-yards": {
+    "samples": 29640,
+    "ms": 1235.0,
+    "gain_db": 0.0
+   },
+   "in-350-yards": {
+    "samples": 40296,
+    "ms": 1679.0,
+    "gain_db": 0.0
+   },
+   "in-50-yards": {
+    "samples": 24168,
+    "ms": 1007.0,
+    "gain_db": -0.18
+   },
+   "in-a-quarter-of-a-mile": {
+    "samples": 29544,
+    "ms": 1231.0,
+    "gain_db": -0.66
+   },
+   "in-half-a-mile": {
+    "samples": 22008,
+    "ms": 917.0,
+    "gain_db": -0.52
+   },
+   "keep-left": {
+    "samples": 21072,
+    "ms": 878.0,
+    "gain_db": 0.0
+   },
+   "keep-right": {
+    "samples": 22992,
+    "ms": 958.0,
+    "gain_db": 0.0
+   },
+   "make-a-u-turn": {
+    "samples": 29496,
+    "ms": 1229.0,
+    "gain_db": 0.0
+   },
+   "merge-left": {
+    "samples": 23784,
+    "ms": 991.0,
+    "gain_db": 0.0
+   },
+   "merge-right": {
+    "samples": 24744,
+    "ms": 1031.0,
+    "gain_db": 0.0
+   },
+   "merge": {
+    "samples": 23760,
+    "ms": 990.0,
+    "gain_db": 0.0
+   },
+   "take-the-exit-on-the-left-now": {
+    "samples": 44976,
+    "ms": 1874.0,
+    "gain_db": -0.47
+   },
+   "take-the-exit-on-the-left": {
+    "samples": 41544,
+    "ms": 1731.0,
+    "gain_db": 0.0
+   },
+   "take-the-exit-on-the-right-now": {
+    "samples": 44904,
+    "ms": 1871.0,
+    "gain_db": -0.14
+   },
+   "take-the-exit-on-the-right": {
+    "samples": 39552,
+    "ms": 1648.0,
+    "gain_db": -1.1
+   },
+   "take-the-fifth-exit": {
+    "samples": 36048,
+    "ms": 1502.0,
+    "gain_db": -0.59
+   },
+   "take-the-first-exit": {
+    "samples": 36384,
+    "ms": 1516.0,
+    "gain_db": -0.35
+   },
+   "take-the-fourth-exit": {
+    "samples": 35064,
+    "ms": 1461.0,
+    "gain_db": -0.16
+   },
+   "take-the-second-exit": {
+    "samples": 37248,
+    "ms": 1552.0,
+    "gain_db": -0.23
+   },
+   "take-the-slip-road-on-the-left-now": {
+    "samples": 49440,
+    "ms": 2060.0,
+    "gain_db": -0.23
+   },
+   "take-the-slip-road-on-the-left": {
+    "samples": 45720,
+    "ms": 1905.0,
+    "gain_db": -0.33
+   },
+   "take-the-slip-road-on-the-right-now": {
+    "samples": 49896,
+    "ms": 2079.0,
+    "gain_db": -0.78
+   },
+   "take-the-slip-road-on-the-right": {
+    "samples": 45144,
+    "ms": 1881.0,
+    "gain_db": 0.0
+   },
+   "take-the-third-exit": {
+    "samples": 36408,
+    "ms": 1517.0,
+    "gain_db": -0.49
+   },
+   "the-destination-is-ahead": {
+    "samples": 39264,
+    "ms": 1636.0,
+    "gain_db": -0.23
+   },
+   "the-destination-is-on-the-left": {
+    "samples": 45648,
+    "ms": 1902.0,
+    "gain_db": -1.03
+   },
+   "the-destination-is-on-the-right": {
+    "samples": 44592,
+    "ms": 1858.0,
+    "gain_db": 0.0
+   },
+   "then": {
+    "samples": 5832,
+    "ms": 243.0,
+    "gain_db": 0.0
+   },
+   "turn-left": {
+    "samples": 21648,
+    "ms": 902.0,
+    "gain_db": 0.0
+   },
+   "turn-right": {
+    "samples": 23376,
+    "ms": 974.0,
+    "gain_db": 0.0
+   },
+   "turn-sharp-left-now": {
+    "samples": 34536,
+    "ms": 1439.0,
+    "gain_db": -0.36
+   },
+   "turn-sharp-left": {
+    "samples": 31464,
+    "ms": 1311.0,
+    "gain_db": -0.37
+   },
+   "turn-sharp-right-now": {
+    "samples": 33984,
+    "ms": 1416.0,
+    "gain_db": 0.0
+   },
+   "turn-sharp-right": {
+    "samples": 31512,
+    "ms": 1313.0,
+    "gain_db": 0.0
+   }
+  },
+  "dir-george": {
+   "at-the-roundabout": {
+    "samples": 26016,
+    "ms": 1084.0,
+    "gain_db": 0.0
+   },
+   "bear-left-now": {
+    "samples": 32016,
+    "ms": 1334.0,
+    "gain_db": -0.1
+   },
+   "bear-left": {
+    "samples": 25080,
+    "ms": 1045.0,
+    "gain_db": 0.0
+   },
+   "bear-right-now": {
+    "samples": 32640,
+    "ms": 1360.0,
+    "gain_db": -0.42
+   },
+   "bear-right": {
+    "samples": 25728,
+    "ms": 1072.0,
+    "gain_db": 0.0
+   },
+   "continue-straight-on": {
+    "samples": 37176,
+    "ms": 1549.0,
+    "gain_db": -0.55
+   },
+   "exit-the-roundabout": {
+    "samples": 39792,
+    "ms": 1658.0,
+    "gain_db": 0.0
+   },
+   "follow-the-route": {
+    "samples": 27744,
+    "ms": 1156.0,
+    "gain_db": -0.42
+   },
+   "in-0-7-miles": {
+    "samples": 41352,
+    "ms": 1723.0,
+    "gain_db": 0.0
+   },
+   "in-0-8-miles": {
+    "samples": 38064,
+    "ms": 1586.0,
+    "gain_db": 0.0
+   },
+   "in-0-9-miles": {
+    "samples": 38856,
+    "ms": 1619.0,
+    "gain_db": 0.0
+   },
+   "in-1-mile": {
+    "samples": 21768,
+    "ms": 907.0,
+    "gain_db": 0.0
+   },
+   "in-100-yards": {
+    "samples": 30456,
+    "ms": 1269.0,
+    "gain_db": 0.0
+   },
+   "in-150-yards": {
+    "samples": 45552,
+    "ms": 1898.0,
+    "gain_db": 0.0
+   },
+   "in-200-yards": {
+    "samples": 33840,
+    "ms": 1410.0,
+    "gain_db": 0.0
+   },
+   "in-250-yards": {
+    "samples": 51120,
+    "ms": 2130.0,
+    "gain_db": 0.0
+   },
+   "in-300-yards": {
+    "samples": 35448,
+    "ms": 1477.0,
+    "gain_db": 0.0
+   },
+   "in-350-yards": {
+    "samples": 50976,
+    "ms": 2124.0,
+    "gain_db": 0.0
+   },
+   "in-50-yards": {
+    "samples": 28824,
+    "ms": 1201.0,
+    "gain_db": 0.0
+   },
+   "in-a-quarter-of-a-mile": {
+    "samples": 33672,
+    "ms": 1403.0,
+    "gain_db": -0.12
+   },
+   "in-half-a-mile": {
+    "samples": 25728,
+    "ms": 1072.0,
+    "gain_db": 0.0
+   },
+   "keep-left": {
+    "samples": 23448,
+    "ms": 977.0,
+    "gain_db": -0.65
+   },
+   "keep-right": {
+    "samples": 21960,
+    "ms": 915.0,
+    "gain_db": -0.22
+   },
+   "make-a-u-turn": {
+    "samples": 33216,
+    "ms": 1384.0,
+    "gain_db": -0.43
+   },
+   "merge-left": {
+    "samples": 27000,
+    "ms": 1125.0,
+    "gain_db": 0.0
+   },
+   "merge-right": {
+    "samples": 25704,
+    "ms": 1071.0,
+    "gain_db": 0.0
+   },
+   "merge": {
+    "samples": 19152,
+    "ms": 798.0,
+    "gain_db": -0.08
+   },
+   "take-the-exit-on-the-left-now": {
+    "samples": 56664,
+    "ms": 2361.0,
+    "gain_db": -0.43
+   },
+   "take-the-exit-on-the-left": {
+    "samples": 52200,
+    "ms": 2175.0,
+    "gain_db": -0.83
+   },
+   "take-the-exit-on-the-right-now": {
+    "samples": 58296,
+    "ms": 2429.0,
+    "gain_db": -0.23
+   },
+   "take-the-exit-on-the-right": {
+    "samples": 50664,
+    "ms": 2111.0,
+    "gain_db": -0.44
+   },
+   "take-the-fifth-exit": {
+    "samples": 41688,
+    "ms": 1737.0,
+    "gain_db": 0.0
+   },
+   "take-the-first-exit": {
+    "samples": 40512,
+    "ms": 1688.0,
+    "gain_db": -0.87
+   },
+   "take-the-fourth-exit": {
+    "samples": 40848,
+    "ms": 1702.0,
+    "gain_db": 0.0
+   },
+   "take-the-second-exit": {
+    "samples": 43200,
+    "ms": 1800.0,
+    "gain_db": -0.5
+   },
+   "take-the-slip-road-on-the-left-now": {
+    "samples": 63576,
+    "ms": 2649.0,
+    "gain_db": 0.0
+   },
+   "take-the-slip-road-on-the-left": {
+    "samples": 56808,
+    "ms": 2367.0,
+    "gain_db": -0.24
+   },
+   "take-the-slip-road-on-the-right-now": {
+    "samples": 65040,
+    "ms": 2710.0,
+    "gain_db": 0.0
+   },
+   "take-the-slip-road-on-the-right": {
+    "samples": 56808,
+    "ms": 2367.0,
+    "gain_db": -0.47
+   },
+   "take-the-third-exit": {
+    "samples": 42288,
+    "ms": 1762.0,
+    "gain_db": -0.36
+   },
+   "the-destination-is-ahead": {
+    "samples": 50088,
+    "ms": 2087.0,
+    "gain_db": 0.0
+   },
+   "the-destination-is-on-the-left": {
+    "samples": 55848,
+    "ms": 2327.0,
+    "gain_db": -0.74
+   },
+   "the-destination-is-on-the-right": {
+    "samples": 55824,
+    "ms": 2326.0,
+    "gain_db": -0.33
+   },
+   "then": {
+    "samples": 10824,
+    "ms": 451.0,
+    "gain_db": 0.0
+   },
+   "turn-left": {
+    "samples": 25152,
+    "ms": 1048.0,
+    "gain_db": 0.0
+   },
+   "turn-right": {
+    "samples": 24936,
+    "ms": 1039.0,
+    "gain_db": 0.0
+   },
+   "turn-sharp-left-now": {
+    "samples": 40488,
+    "ms": 1687.0,
+    "gain_db": -0.34
+   },
+   "turn-sharp-left": {
+    "samples": 33552,
+    "ms": 1398.0,
+    "gain_db": -0.38
+   },
+   "turn-sharp-right-now": {
+    "samples": 45000,
+    "ms": 1875.0,
+    "gain_db": -0.38
+   },
+   "turn-sharp-right": {
+    "samples": 33912,
+    "ms": 1413.0,
+    "gain_db": -0.63
+   }
+  }
+ }
+}

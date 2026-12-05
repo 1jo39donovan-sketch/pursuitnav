@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { joinedLength, joinStartsMs } from "../clipJoin";
+import { CLIP_SAMPLES } from "../clipLengths";
+
 import {
   EMER_CLIP_MAX_MS,
   WEB_START_MS,
@@ -217,10 +220,56 @@ describe("Emma on the web app (5 Dec 2026)", () => {
   });
 });
 
-describe("directions stitched from Emma's phrases (5 Dec 2026)", () => {
-  const SOURCES2 = { emma: { "you-have-arrived": 1, "its-on-the-left": 2, "turn-left": 3 }, george: {} };
+describe("directions and EMERs joined with no gap on a phone (PM, 5 Dec: crackles and breaks)", () => {
+  const SOURCES2 = { emma: { "you-have-arrived": 1, "its-on-the-left": 2, "in-200-yards": 3, "turn-left": 4 }, george: {} };
+  const ms = (k: string) => (CLIP_SAMPLES.emma[k]! / 24000) * 1000;
+
+  /** A phone's player: plays for its clip's exact length, and records when each starts and stops, and its volume. */
+  function timedAudio(stall?: string) {
+    const log: { key: string; at: number }[] = [];
+    const volumes: string[] = [];
+    const paused: string[] = [];
+    const playingNow = new Set<string>();
+    const keyOf: Record<number, string> = { 1: "you-have-arrived", 2: "its-on-the-left", 3: "in-200-yards", 4: "turn-left" };
+    const module = {
+      setAudioModeAsync: vi.fn(() => Promise.resolve()),
+      createAudioPlayer: vi.fn((source: number) => {
+        const key = keyOf[source]!;
+        let listener: Listener | null = null;
+        let t: ReturnType<typeof setTimeout> | undefined;
+        const player = {
+          set volume(v: number) {
+            volumes.push(`${key} ${v}`);
+          },
+          addListener: (_e: string, l: Listener) => {
+            listener = l;
+            return { remove: () => (listener = null) };
+          },
+          seekTo: () => Promise.resolve(),
+          play: () => {
+            log.push({ key, at: Date.now() });
+            playingNow.add(key);
+            if (key !== stall)
+              t = setTimeout(() => {
+                playingNow.delete(key);
+                listener?.({ didJustFinish: true });
+              }, ms(key));
+          },
+          pause: () => {
+            clearTimeout(t);
+            playingNow.delete(key);
+            paused.push(key);
+          },
+        };
+        return player;
+      }),
+    };
+    return { module, log, volumes, paused, playingNow };
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.setSystemTime(0);
     settings.clear();
   });
   afterEach(() => {
@@ -229,32 +278,73 @@ describe("directions stitched from Emma's phrases (5 Dec 2026)", () => {
     setAudioForTests(null, null);
   });
 
-  it("plays the phrases one after another, then says it's done", async () => {
-    const audio = fakeAudio(() => "finishes");
+  it("starts each word 5 ms (120 samples) before the one before ends, by its exact length", async () => {
+    const audio = timedAudio();
     setAudioForTests(audio.module as never, SOURCES2 as never);
     const done = vi.fn();
-    const failed = vi.fn();
-    expect(playPromptClips(["you-have-arrived", "its-on-the-left"], done, failed)).toBe(true);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(audio.played).toEqual(["clip-1", "clip-2"]);
+    expect(playPromptClips(["in-200-yards", "turn-left"], done, () => {})).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    const [a, b] = audio.log;
+    expect(a!.key).toBe("in-200-yards");
+    expect(b!.key).toBe("turn-left");
+    // Timers are whole milliseconds: within one of the exact join.
+    expect(Math.abs(b!.at - a!.at - joinStartsMs([CLIP_SAMPLES.emma["in-200-yards"]!, 1])[1]!)).toBeLessThanOrEqual(1);
+    expect(joinStartsMs([CLIP_SAMPLES.emma["in-200-yards"]!, 1])[1]).toBeCloseTo(ms("in-200-yards") - 5, 6);
     expect(done).toHaveBeenCalledTimes(1);
-    expect(failed).not.toHaveBeenCalled();
+    // Played as supplied: no volume or gain change anywhere in normal playback.
+    expect(audio.volumes).toEqual([]);
   });
 
-  it("leaves it to the phone's voice when a phrase isn't recorded yet", () => {
-    const audio = fakeAudio(() => "finishes");
+  it("an EMER's words are joined the same way", async () => {
+    const audio = timedAudio();
     setAudioForTests(audio.module as never, SOURCES2 as never);
-    // "turn-left" is still a silent placeholder until the PM's recordings arrive.
-    expect(playPromptClips(["in-200-yards", "turn-left"], () => {}, () => {})).toBe(false);
-    expect(audio.played).toEqual([]);
+    const result = playEmerClips(["you-have-arrived", "its-on-the-left"]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await result).toBe("played");
+    expect(audio.log[1]!.at - audio.log[0]!.at).toBeCloseTo(ms("you-have-arrived") - 5, -0.5);
   });
 
-  it("a phrase that stalls: the rest stop, and the phone's voice says the whole prompt", async () => {
-    const audio = fakeAudio((k) => (k === "clip-2" ? "stalls" : "finishes"));
+  it("a word that stalls: the rest stop, and the phone's voice says the whole prompt", async () => {
+    const audio = timedAudio("its-on-the-left");
     setAudioForTests(audio.module as never, SOURCES2 as never);
     const failed = vi.fn();
     playPromptClips(["you-have-arrived", "its-on-the-left"], () => {}, failed);
-    await vi.advanceTimersByTimeAsync(4000);
+    await vi.advanceTimersByTimeAsync(8000);
     expect(failed).toHaveBeenCalledTimes(1);
+    expect(audio.playingNow.size).toBe(0);
+  });
+
+  it("a word with no file: nothing plays, and the phone's voice says it", () => {
+    const audio = timedAudio();
+    setAudioForTests(audio.module as never, { emma: { "turn-left": 4 }, george: {} } as never);
+    expect(playPromptClips(["in-200-yards", "turn-left"], () => {}, () => {})).toBe(false);
+    expect(audio.log).toEqual([]);
+  });
+
+  it("hush fades out over about 5 ms, leaves nothing playing, and the next prompt plays normally", async () => {
+    const audio = timedAudio();
+    setAudioForTests(audio.module as never, SOURCES2 as never);
+    playPromptClips(["in-200-yards", "turn-left"], () => {}, () => {});
+    await vi.advanceTimersByTimeAsync(100);
+    stopClips();
+    // Faded, not cut: lowered, then silent, then paused, then its volume put back.
+    expect(audio.volumes).toEqual(["in-200-yards 0.4"]);
+    expect(audio.paused).toEqual([]);
+    await vi.advanceTimersByTimeAsync(6);
+    expect(audio.volumes).toEqual(["in-200-yards 0.4", "in-200-yards 0", "in-200-yards 1"]);
+    expect(audio.paused).toEqual(["in-200-yards"]);
+    expect(audio.playingNow.size).toBe(0);
+    // The second word was never started.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(audio.log.map((l) => l.key)).toEqual(["in-200-yards"]);
+    const done = vi.fn();
+    playPromptClips(["you-have-arrived"], done, () => {});
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("joined length: the clips' exact lengths less 120 samples per join", () => {
+    const lengths = ["in-200-yards", "turn-left", "then", "turn-right"].map((k) => CLIP_SAMPLES.emma[k]!);
+    expect(joinedLength(lengths, 120)).toBe(lengths.reduce((a, b) => a + b, 0) - 3 * 120);
   });
 });
