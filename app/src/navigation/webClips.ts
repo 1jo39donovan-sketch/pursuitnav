@@ -7,6 +7,8 @@
 // expo-audio that clipPlayer.ts and alertSound.ts use.
 import { Asset } from "expo-asset";
 
+import { joinStarts, overlapAt, STOP_RAMP_S, trimRange } from "./clipJoin";
+
 type Status = { playing: boolean; didJustFinish: boolean };
 type Listener = (s: Status) => void;
 type Source = number | string;
@@ -69,7 +71,7 @@ function load(source: Source): Promise<AudioBuffer | null> {
 /** One clip, played from its start each time. */
 class WebClip {
   private listeners = new Set<Listener>();
-  private node: AudioBufferSourceNode | null = null;
+  private node: { node: AudioBufferSourceNode; gain: GainNode } | null = null;
   /** Which play is current: pause() makes a pending one do nothing. */
   private run = 0;
 
@@ -96,13 +98,16 @@ class WebClip {
       if (me !== this.run || !buffer || c.state !== "running") return;
       const node = c.createBufferSource();
       node.buffer = buffer;
-      node.connect(c.destination);
+      // Through a gain of 1, used only to fade a stop (never a hard cut).
+      const gain = c.createGain();
+      node.connect(gain);
+      gain.connect(c.destination);
       node.onended = () => {
         if (me !== this.run) return;
         this.node = null;
         this.emit({ playing: false, didJustFinish: true });
       };
-      this.node = node;
+      this.node = { node, gain };
       node.start();
       this.emit({ playing: true, didJustFinish: false });
     });
@@ -110,15 +115,12 @@ class WebClip {
 
   pause() {
     this.run++;
-    const node = this.node;
+    const playing = this.node;
     this.node = null;
-    if (!node) return;
-    node.onended = null;
-    try {
-      node.stop();
-    } catch {
-      // Already ended.
-    }
+    const c = ctx;
+    if (!playing || !c) return;
+    playing.node.onended = null;
+    fadeOut(c, playing.gain, [playing.node]);
   }
 
   private emit(s: Status) {
@@ -203,59 +205,96 @@ export function preloadWeb(sources: readonly Source[]) {
   for (const s of sources) void load(s);
 }
 
-/** A gap between an EMER's words: enough to hear them apart, short enough to sound like one sentence. */
-export const SEQUENCE_GAP_S = 0.04;
+/**
+ * Stops with a fade to silence over STOP_RAMP_S (5 ms), never a hard cut,
+ * which clicks. Only for stopping (mute, hush, a prompt cut off): normal
+ * starts and ends play the files as they are.
+ */
+function fadeOut(c: AudioContext, gain: GainNode, nodes: readonly AudioBufferSourceNode[]) {
+  const now = c.currentTime;
+  try {
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0, now + STOP_RAMP_S);
+  } catch {
+    // An old browser without ramps: the stop below still ends it.
+  }
+  for (const n of nodes) {
+    try {
+      n.stop(now + STOP_RAMP_S);
+    } catch {
+      // Not started, or already ended.
+    }
+  }
+}
+
+/** A clip to join: its file, and its exact length in samples at 24 kHz (clipLengths.ts), if known. */
+export interface JoinItem {
+  source: Source;
+  samples?: number;
+}
 
 /**
- * Plays clips back to back as one sentence (an EMER's callsign and "needs
- * urgent assistance"), each scheduled to start as the one before ends, with
- * no wait between them. "failed" if Web Audio isn't awake or a clip can't
- * load within `loadMs`; "cancelled" if stopped. `stop` ends it at once.
+ * Plays clips as one sentence (an EMER's callsign and "needs urgent
+ * assistance", or "In 200 yards" + "turn right"), all scheduled up front,
+ * sample-accurate: each is cut to its exact length (the AAC padding
+ * dropped) and starts 5 ms before the one before ends, overlapping as a
+ * plain sum. No gaps, and no fades added: the files have their own.
+ * "failed" if Web Audio isn't awake or a clip can't load within `loadMs`;
+ * "cancelled" if stopped. `stop` fades out over 5 ms.
  */
 export function playSequence(
-  sources: readonly Source[],
+  items: readonly JoinItem[],
   loadMs: number,
 ): { done: Promise<"played" | "failed" | "cancelled">; stop: () => void } {
   let finish: (r: "played" | "failed" | "cancelled") => void = () => {};
   const done = new Promise<"played" | "failed" | "cancelled">((r) => (finish = r));
   let over = false;
   let nodes: AudioBufferSourceNode[] = [];
+  let gain: GainNode | null = null;
+  const c = context();
   const end = (r: "played" | "failed" | "cancelled") => {
     if (over) return;
     over = true;
-    for (const n of nodes) {
-      n.onended = null;
-      try {
-        n.stop();
-      } catch {
-        // Not started, or already ended.
-      }
-    }
+    for (const n of nodes) n.onended = null;
+    if (c && gain && nodes.length) fadeOut(c, gain, nodes);
     nodes = [];
     finish(r);
   };
-  const c = context();
-  if (!c || c.state !== "running" || !sources.length) {
+  if (!c || c.state !== "running" || !items.length) {
     end("failed");
     return { done, stop: () => {} };
   }
   const timer = setTimeout(() => end("failed"), loadMs);
-  void Promise.all(sources.map(load)).then((buffers) => {
+  void Promise.all(items.map((i) => load(i.source))).then((buffers) => {
     clearTimeout(timer);
     if (over) return;
     if (buffers.some((b) => !b) || c.state !== "running") return end("failed");
-    let at = c.currentTime + 0.02;
-    nodes = buffers.map((b) => {
+    const rate = c.sampleRate;
+    const parts = buffers.map((b, i) => {
+      const samples = items[i]!.samples;
+      // Each buffer's samples at its own rate (the context's, after decoding).
+      const range = samples ? trimRange(b!.length, samples, b!.sampleRate) : { start: 0, length: b!.length };
+      return { buffer: b!, ...range, rateRatio: rate / b!.sampleRate };
+    });
+    const lengths = parts.map((p) => Math.round(p.length * p.rateRatio));
+    const starts = joinStarts(lengths, overlapAt(rate));
+    const t0 = c.currentTime + 0.02;
+    gain = c.createGain();
+    gain.connect(c.destination);
+    nodes = parts.map((p, i) => {
       const node = c.createBufferSource();
-      node.buffer = b;
-      node.connect(c.destination);
-      node.start(at);
-      at += b!.duration + SEQUENCE_GAP_S;
+      node.buffer = p.buffer;
+      node.connect(gain!);
+      const sr = p.buffer.sampleRate;
+      node.start(t0 + starts[i]! / rate, p.start / sr, p.length / sr);
       return node;
     });
     nodes[nodes.length - 1]!.onended = () => {
+      if (over) return;
+      over = true;
       nodes = [];
-      end("played");
+      finish("played");
     };
   });
   return { done, stop: () => end("cancelled") };

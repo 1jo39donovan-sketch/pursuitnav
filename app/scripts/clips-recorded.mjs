@@ -8,6 +8,9 @@ import { join } from "node:path";
 
 const root = new URL("../assets/sounds/clips/", import.meta.url).pathname;
 const out = new URL("../src/navigation/clipsRecorded.ts", import.meta.url).pathname;
+const lengthsOut = new URL("../src/navigation/clipLengths.ts", import.meta.url).pathname;
+// The exact decoded length of each recording, from the voice pack (v4, 5 Dec 2026).
+const lengthsFile = join(root, "clip-lengths.json");
 const VOICES = { emma: root, george: join(root, "george") };
 // The silent placeholders clips start as: the first set's, and the direction
 // phrases' (5 Dec 2026), waiting for their recordings.
@@ -46,3 +49,29 @@ writeFileSync(
 export const RECORDED_CLIPS: Record<"emma" | "george", readonly string[]> = ${JSON.stringify(recorded, null, 2)};
 `,
 );
+
+// Each clip's exact length in samples (24 kHz), from the pack's clip-lengths.json:
+// playback trims the decoder's padding to this and joins words seamlessly.
+if (existsSync(lengthsFile)) {
+  const pack = JSON.parse(readFileSync(lengthsFile, "utf8"));
+  const groups = { emma: ["emma-v4", "dir-emma"], george: ["george-v4", "dir-george"] };
+  const lengths = {};
+  for (const [voice, names] of Object.entries(groups)) {
+    lengths[voice] = {};
+    for (const g of names) for (const [k, v] of Object.entries(pack.clips[g] ?? {})) lengths[voice][k] = v.samples;
+    // Only clips that are in the app.
+    for (const k of Object.keys(lengths[voice])) if (!recorded[voice].includes(k)) delete lengths[voice][k];
+  }
+  writeFileSync(
+    lengthsOut,
+    `// Each recorded clip's exact length in samples at CLIP_SAMPLE_RATE, from the
+// voice pack's clip-lengths.json. Written by \`npm run clips\`: don't edit by hand.
+// Playback cuts each decoded clip to this, dropping the AAC encoder's padding.
+export const CLIP_SAMPLE_RATE = ${pack.sample_rate};
+/** How much consecutive clips overlap, in samples: the files' own 5 ms edge fades. */
+export const CLIP_OVERLAP_SAMPLES = ${pack.edge_fade_samples};
+export const CLIP_SAMPLES: Record<"emma" | "george", Readonly<Record<string, number>>> = ${JSON.stringify(lengths, null, 2)};
+`,
+  );
+  console.log(`Clip lengths: emma ${Object.keys(lengths.emma).length}, george ${Object.keys(lengths.george).length}`);
+}

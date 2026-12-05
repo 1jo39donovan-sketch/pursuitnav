@@ -39,18 +39,52 @@ if (Platform.OS === "web") {
   (require("./webClips") as typeof import("./webClips")).wakeOnTap(() => [BEEPS]);
 }
 
-/** Stops the beeps (mute, navigation ending): hush() and stopAll() call this. */
+/** Which play of the beeps is current: a fade finishing late mustn't pause the next EMER's. */
+let beepRun = 0;
+
+/**
+ * Stops the beeps (mute, navigation ending): hush() and stopAll() call this.
+ * Faded over about 5 ms, never a hard cut (a click); on the web app the
+ * player fades itself (webClips.ts). The volume is put back once paused.
+ */
 export function stopEmerBeeps() {
-  try {
-    player?.pause();
-  } catch {
-    // Not playing.
+  const p = player;
+  if (!p) return;
+  if (Platform.OS === "web") {
+    try {
+      p.pause();
+    } catch {
+      // Not playing.
+    }
+    return;
   }
+  const run = beepRun;
+  const set = (v: number) => {
+    try {
+      p.volume = v;
+    } catch {
+      // No volume control.
+    }
+  };
+  set(0.4);
+  setTimeout(() => {
+    if (run !== beepRun) return;
+    set(0);
+    setTimeout(() => {
+      if (run !== beepRun) return;
+      try {
+        p.pause();
+      } catch {
+        // Not playing.
+      }
+      set(1);
+    }, 3);
+  }, 2);
 }
 addStopHook(stopEmerBeeps);
 
 /**
- * Starts the three beeps, then resolves BEEPS_MS (1.2 s) after they start:
+ * Starts the three beeps, then resolves BEEPS_MS (1.05 s) after they start:
  * the beeps last 0.96 s, so the callsign follows a short pause. Doesn't wait
  * for the file's end event. Resolves at once if the phone can't play them.
  */
@@ -59,6 +93,8 @@ export async function playEmerBeeps(): Promise<void> {
     const { createAudioPlayer, setAudioModeAsync } = audio();
     await setAudioModeAsync({ playsInSilentMode: true });
     player ??= createAudioPlayer(BEEPS);
+    beepRun++;
+    player.volume = 1;
     await player.seekTo(0);
     player.play();
   } catch {

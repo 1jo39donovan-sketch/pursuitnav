@@ -266,10 +266,10 @@ describe("clips and the queue (PM's review of #174)", () => {
     speech.stop.mockClear();
     clip.stop.mockClear();
     clip.emer.mockImplementationOnce(() => Promise.resolve("failed"));
-    await announceEmer(["letter-n", "needs-urgent-assistance"], "N, needs urgent assistance");
+    await announceEmer(["phonetic-november", "needs-urgent-assistance"], "November, needs urgent assistance");
     expect(speech.stop).toHaveBeenCalled();
     expect(clip.stop).toHaveBeenCalled();
-    expect(speech.speak.mock.calls.at(-1)?.[0]).toBe("N, needs urgent assistance");
+    expect(speech.speak.mock.calls.at(-1)?.[0]).toBe("November, needs urgent assistance");
   });
 
   it("an EMER from clips holds other prompts until it's done", async () => {
@@ -277,7 +277,7 @@ describe("clips and the queue (PM's review of #174)", () => {
     hush();
     let finish = (_r: "played" | "failed" | "cancelled") => {};
     clip.emer.mockImplementationOnce(() => new Promise((r) => (finish = r)));
-    const emer = announceEmer(["letter-n", "needs-urgent-assistance"], "N, needs urgent assistance");
+    const emer = announceEmer(["phonetic-november", "needs-urgent-assistance"], "November, needs urgent assistance");
     speech.speak.mockClear();
     say("Turn left now.", "urgent");
     expect(speech.speak).not.toHaveBeenCalled();

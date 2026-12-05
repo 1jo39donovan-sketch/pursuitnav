@@ -7,8 +7,8 @@
 // a hash of the code: it can't read them, and a restart forgets them all.
 // A team ends 12 hours after it starts (4 Dec 2026; it was a week), and
 // everything in it (positions, tracks, messages, Locates, EMERs, area
-// searches) is deleted then. Its code can't start it again. A member who
-// stops sharing drops off after a day (in practice, when the team ends).
+// searches) is deleted then. Its code can't start it again. A member whose
+// phone hasn't checked in for 10 minutes (MEMBER_STALE_MS) drops off.
 //
 // Team messages (an address to go to, a caution, a note) are sealed the same
 // way. Only a member of the team can post one, only its sender can withdraw

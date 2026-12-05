@@ -11,6 +11,8 @@ import { Platform } from "react-native";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 
 import { store } from "../storage/store";
+import { joinStartsMs, STOP_RAMP_S } from "./clipJoin";
+import { CLIP_SAMPLES } from "./clipLengths";
 import { clipForText, isRecorded, recordedVoiceOf, type RecordedVoice } from "./clips";
 
 /** Session → Account → Map and voice: "Natural recorded prompts" (on unless turned off). */
@@ -124,11 +126,47 @@ export function stopClips() {
   playing.clear();
 }
 
+/** Each player's current use: a fade-out finishing late must not pause the player's next use. */
+const uses = new WeakMap<AudioPlayer, number>();
+
+/**
+ * Stops a player with a short fade (about 5 ms), never a hard cut, which
+ * clicks; its volume is put back once it's paused. Only for stopping (mute,
+ * hush, a prompt cut off). Timers are coarse on a phone, so the fade is in
+ * two steps rather than a smooth ramp.
+ */
+function fadeOutPlayer(p: AudioPlayer) {
+  const use = uses.get(p);
+  const step = Math.max(1, Math.round((STOP_RAMP_S * 1000) / 2));
+  const set = (v: number) => {
+    try {
+      p.volume = v;
+    } catch {
+      // No volume control (iPhone browsers): the pause still stops it.
+    }
+  };
+  set(0.4);
+  setTimeout(() => {
+    if (uses.get(p) !== use) return;
+    set(0);
+    setTimeout(() => {
+      if (uses.get(p) !== use) return;
+      try {
+        p.pause();
+      } catch {
+        // Already stopped.
+      }
+      set(1);
+    }, step);
+  }, step);
+}
+
 /**
  * Plays one clip from its start. `onEnd(true)` once it finishes; `onEnd(false)`
  * if it can't be wound back to its start, can't play, errors, or isn't done
  * within `maxMs` of starting to play. Called at most once. Stopped by
- * stopClips(): `onCancel` if given, else nothing.
+ * stopClips() (with a 5 ms fade): `onCancel` if given, else nothing.
+ * `onPlay` is told the moment it's asked to play. Null if it can't start.
  */
 function playClip(
   key: string,
@@ -138,9 +176,11 @@ function playClip(
   onCancel?: () => void,
   /** If given: not started within this long counts as failed, and `onNoStart` is told. */
   start?: { ms: number; onNoStart: () => void },
-): boolean {
+  onPlay?: () => void,
+): { stop: (cancelled: boolean) => void } | null {
   const p = playerFor(key, voice);
-  if (!p) return false;
+  if (!p) return null;
+  uses.set(p, (uses.get(p) ?? 0) + 1);
   let over = false;
   let sub: { remove: () => void } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -154,11 +194,13 @@ function playClip(
       clearTimeout(startTimer);
       sub?.remove();
       playing.delete(entry);
-      try {
-        p.pause();
-      } catch {
-        // Already stopped.
-      }
+      if (cancelled) fadeOutPlayer(p);
+      else
+        try {
+          p.pause();
+        } catch {
+          // Already stopped.
+        }
       if (cancelled) onCancel?.();
     },
   };
@@ -177,15 +219,16 @@ function playClip(
     });
   } catch {
     entry.stop(false);
-    return false;
+    return null;
   }
-  // Wound back to the start first: a letter used twice in a callsign must
+  // Wound back to the start first: a word used twice in a callsign must
   // play from its beginning. A failed seek is a failed start.
   p.seekTo(0).then(
     () => {
       if (over) return;
       try {
         p.play();
+        onPlay?.();
         // The time limit runs from when it actually starts playing.
         clearTimeout(timer);
         timer = setTimeout(() => end(false), maxMs);
@@ -201,7 +244,92 @@ function playClip(
     },
     () => end(false),
   );
-  return true;
+  return entry;
+}
+
+type JoinResult = "played" | "failed" | "cancelled";
+
+/**
+ * Plays clips as one sentence, the words joined with no gap (PM, 5 Dec:
+ * crackles and breaks at the joins). Null if they can't start (a clip with
+ * no file). Stopped by stopClips(): "cancelled", faded over 5 ms.
+ *
+ * - Web app: every word scheduled up front, sample-accurate, each cut to its
+ *   exact length and overlapping the one before by 5 ms (webClips.ts).
+ * - Phone: each word's player is started on a timer, 5 ms before the one
+ *   before ends by its exact length (clipLengths.ts), rather than after it
+ *   reports finishing. Close, but not sample-accurate: a phone's timers and
+ *   players can be a few milliseconds late (docs/VOICE.md).
+ */
+function playJoined(
+  keys: readonly string[],
+  voice: RecordedVoice,
+  maxMs: number,
+  silent: boolean,
+): Promise<JoinResult> | null {
+  const sources = keys.map((k) => clipFiles()[voice]?.[k]);
+  if (!keys.length || sources.some((s) => s == null)) return null;
+  const samples = keys.map((k) => CLIP_SAMPLES[voice]?.[k]);
+  const web = audioFaked ? null : webClipsModule();
+  if (web) {
+    void web.webAudio.setAudioModeAsync({ playsInSilentMode: silent });
+    const seq = web.playSequence(
+      keys.map((k, i) => ({ source: sources[i]!, samples: samples[i] })),
+      maxMs,
+    );
+    const entry = { stop: (cancelled: boolean) => (cancelled ? seq.stop() : undefined) };
+    playing.add(entry);
+    return seq.done.then((r) => {
+      playing.delete(entry);
+      return r;
+    });
+  }
+  try {
+    void audioModule().setAudioModeAsync({ playsInSilentMode: silent });
+  } catch {
+    return null;
+  }
+  for (const k of keys) playerFor(k, voice);
+  // Exact lengths for every word: start each on time. Otherwise, one after another.
+  const starts = samples.every((n) => n != null) ? joinStartsMs(samples as number[]) : null;
+  return new Promise<JoinResult>((resolve) => {
+    let over = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const live: { stop: (cancelled: boolean) => void }[] = [];
+    const finish = (r: JoinResult) => {
+      if (over) return;
+      over = true;
+      timers.forEach(clearTimeout);
+      if (r === "failed") for (const e of live) e.stop(true);
+      resolve(r);
+    };
+    let ended = 0;
+    const startWord = (i: number) => {
+      if (over) return;
+      const entry = playClip(
+        keys[i]!,
+        voice,
+        maxMs,
+        (ok) => {
+          if (!ok) return finish("failed");
+          ended++;
+          if (!starts && i + 1 < keys.length) startWord(i + 1);
+          if (ended === keys.length) finish("played");
+        },
+        () => finish("cancelled"),
+        undefined,
+        i === 0 && starts
+          ? () => {
+              // The rest timed from the first word's start.
+              for (let j = 1; j < keys.length; j++) timers.push(setTimeout(() => startWord(j), starts[j]));
+            }
+          : undefined,
+      );
+      if (!entry) return finish("failed");
+      live.push(entry);
+    };
+    startWord(0);
+  });
 }
 
 /**
@@ -217,28 +345,42 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
   const voice = recordedVoice();
   const key = clipForText(text, voice);
   if (!key) return false;
+  if (web && !audioFaked) return runPrompt([key], voice, done, failed);
   try {
     // Routine prompts follow the phone's silent switch; only EMER plays on silent.
     void audioModule().setAudioModeAsync({ playsInSilentMode: false });
   } catch {
     return false;
   }
-  return playClip(
-    key,
-    voice,
-    CLIP_MAX_MS,
-    (ok) => (ok ? done() : failed()),
-    undefined,
-    web ? { ms: WEB_START_MS, onNoStart: () => (webClipsBlocked = true) } : undefined,
+  return (
+    playClip(
+      key,
+      voice,
+      CLIP_MAX_MS,
+      (ok) => (ok ? done() : failed()),
+      undefined,
+      web ? { ms: WEB_START_MS, onNoStart: () => (webClipsBlocked = true) } : undefined,
+    ) != null
   );
+}
+
+/** A routine prompt played joined: `done` when it's finished, `failed` if a word wouldn't play. */
+function runPrompt(keys: readonly string[], voice: RecordedVoice, done: () => void, failed: () => void): boolean {
+  const run = playJoined(keys, voice, CLIP_MAX_MS, false);
+  if (!run) return false;
+  void run.then((r) => {
+    if (r === "played") done();
+    else if (r === "failed") failed();
+  });
+  return true;
 }
 
 /**
  * A routine prompt stitched from the recorded voice's phrases ("In 200
- * yards" + "turn right"), when every one is recorded and the clips are on.
- * True: under way; `done` once the last finishes, or `failed` if one won't
- * play (they stop: say the full prompt with the phone's voice). False: say
- * it with the voice now (or as a single recorded phrase).
+ * yards" + "turn right"), when every one is recorded and the clips are on,
+ * joined with no gap. True: under way; `done` once it finishes, or `failed`
+ * if a word won't play (it stops: say the full prompt with the phone's
+ * voice). False: say it with the voice now (or as a single recorded phrase).
  */
 export function playPromptClips(keys: readonly string[], done: () => void, failed: () => void): boolean {
   if (!naturalPromptsOn() || !keys.length) return false;
@@ -246,55 +388,7 @@ export function playPromptClips(keys: readonly string[], done: () => void, faile
   if (web && (webClipsBlocked || !webAudioAwake())) return false;
   const voice = recordedVoice();
   if (!keys.every((k) => isRecorded(k, voice))) return false;
-  const sources = keys.map((k) => clipFiles()[voice]?.[k]);
-  if (sources.some((s) => s == null)) return false;
-  const webModule = audioFaked ? null : webClipsModule();
-  if (webModule) {
-    // Back to back as one sentence.
-    void webModule.webAudio.setAudioModeAsync({ playsInSilentMode: false });
-    const seq = webModule.playSequence(sources as number[], CLIP_MAX_MS);
-    const entry = { stop: (cancelled: boolean) => (cancelled ? seq.stop() : undefined) };
-    playing.add(entry);
-    void seq.done.then((r) => {
-      playing.delete(entry);
-      if (r === "played") done();
-      else if (r === "failed") failed();
-    });
-    return true;
-  }
-  try {
-    // Routine prompts follow the phone's silent switch; only EMER plays on silent.
-    void audioModule().setAudioModeAsync({ playsInSilentMode: false });
-  } catch {
-    return false;
-  }
-  for (const k of keys) playerFor(k, voice);
-  let i = 0;
-  let stopped = false;
-  const step = (): boolean =>
-    playClip(
-      keys[i]!,
-      voice,
-      CLIP_MAX_MS,
-      (ok) => {
-        if (stopped) return;
-        if (!ok) {
-          stopped = true;
-          failed();
-          return;
-        }
-        i++;
-        if (i >= keys.length) done();
-        else if (!step()) {
-          stopped = true;
-          failed();
-        }
-      },
-      () => {
-        stopped = true;
-      },
-    );
-  return step();
+  return runPrompt(keys, voice, done, failed);
 }
 
 /**
@@ -313,10 +407,11 @@ export function prepareClips(keys: readonly string[], voice: RecordedVoice = rec
 }
 
 /**
- * Plays an EMER's clips one after another (its callsign, then the phrase), on
- * silent too. "failed" as soon as one fails to start or stalls past
- * EMER_CLIP_MAX_MS (the rest aren't played): say the EMER with the voice.
- * "cancelled" if stopClips() stops it (mute, navigation ending): say nothing.
+ * Plays an EMER's clips as one sentence (its callsign, then "needs urgent
+ * assistance"), joined with no gap, on silent too. "failed" as soon as one
+ * fails to start or stalls past EMER_CLIP_MAX_MS (the rest stop): say the
+ * EMER with the voice. "cancelled" if stopClips() stops it (mute,
+ * navigation ending): say nothing.
  */
 export async function playEmerClips(
   keys: readonly string[],
@@ -325,59 +420,20 @@ export async function playEmerClips(
   if (!naturalPromptsOn() || !keys.length) return "failed";
   // The web app before any tap: no clip can play, so the voice says it at once.
   if (platformOs === "web" && !webAudioAwake()) return "failed";
-  // The web app: the words scheduled back to back as one sentence (5 Dec: "too slow").
-  const web = audioFaked ? null : webClipsModule();
-  if (web) {
-    const sources = keys.map((k) => clipFiles()[voice]?.[k]);
-    if (sources.some((s) => s == null)) return "failed";
-    void web.webAudio.setAudioModeAsync({ playsInSilentMode: true });
-    const seq = web.playSequence(sources as number[], EMER_CLIP_MAX_MS);
-    const entry = { stop: (cancelled: boolean) => (cancelled ? seq.stop() : undefined) };
-    playing.add(entry);
-    const result = await seq.done;
-    playing.delete(entry);
-    return result;
-  }
-  try {
-    await audioModule().setAudioModeAsync({ playsInSilentMode: true });
-  } catch {
-    return "failed";
-  }
-  for (const key of keys) {
-    const result = await new Promise<EmerClipsResult>((resolve) => {
-      const started = playClip(
-        key,
-        voice,
-        EMER_CLIP_MAX_MS,
-        (ok) => resolve(ok ? "played" : "failed"),
-        () => resolve("cancelled"),
-      );
-      if (!started) resolve("failed");
-    });
-    if (result !== "played") return result;
-  }
-  return "played";
+  const run = playJoined(keys, voice, EMER_CLIP_MAX_MS, true);
+  return run ? await run : "failed";
 }
 
 /**
  * The sample in Account → Map and voice: the chosen recorded voice saying two
- * routine phrases, so the crew hear the voice the app will use. Played after
- * a tap, so it works on the web app too. False if it couldn't play.
+ * routine phrases, joined as the app joins them, so the crew hear the voice
+ * the app will use. Played after a tap, so it works on the web app too.
+ * False if it couldn't play.
  */
 export async function playVoiceSample(keys: readonly string[], voice: RecordedVoice): Promise<boolean> {
   stopClips();
-  try {
-    await audioModule().setAudioModeAsync({ playsInSilentMode: false });
-  } catch {
-    return false;
-  }
-  for (const key of keys) {
-    const ok = await new Promise<boolean>((resolve) => {
-      if (!playClip(key, voice, CLIP_MAX_MS, resolve, () => resolve(false))) resolve(false);
-    });
-    if (!ok) return false;
-  }
-  return true;
+  const run = playJoined(keys, voice, CLIP_MAX_MS, false);
+  return run ? (await run) === "played" : false;
 }
 
 // The web app: the first tap anywhere wakes Web Audio and loads the chosen voice's clips.
