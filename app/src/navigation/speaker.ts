@@ -9,6 +9,7 @@ import { store } from "../storage/store";
 import {
   playEmerClips,
   playPromptClip,
+  playPromptClips,
   prepareClips,
   recordedVoice,
   stopClips,
@@ -191,6 +192,7 @@ const STALE_MS = 6000;
 interface Queued {
   text: string;
   at: number;
+  clips?: readonly string[] | null;
 }
 
 let speaking = false;
@@ -224,7 +226,7 @@ let emerPlaying = false;
 /** Which EMER is current: mute ends it, and a late finish of an ended one does nothing. */
 let emerRun = 0;
 
-function sayNow(text: string, voice?: string, voiceName?: string | null) {
+function sayNow(text: string, voice?: string, voiceName?: string | null, clips?: readonly string[] | null) {
   lookForVoice();
   const me = ++current;
   speaking = true;
@@ -240,9 +242,13 @@ function sayNow(text: string, voice?: string, voiceName?: string | null) {
   // A recorded clip for exactly this prompt, if there is one, started at
   // once. If it fails or runs too long, it's stopped and the voice says it.
   const clip: SpokenBy = { path: "clip", voice: null };
+  // Stitched from the recorded voice's phrases when it has them all (no road
+  // names), else a single recorded phrase for exactly this text.
+  const play = clips?.length
+    ? (ok: () => void, failed: () => void) => playPromptClips(clips, ok, failed) || playPromptClip(text, ok, failed)
+    : (ok: () => void, failed: () => void) => playPromptClip(text, ok, failed);
   if (
-    playPromptClip(
-      text,
+    play(
       () => {
         if (me !== current) return;
         heard?.("done", text, clip);
@@ -298,7 +304,7 @@ function next() {
   const now = Date.now();
   queue = queue.filter((q) => now - q.at <= STALE_MS);
   const item = queue.shift();
-  if (item) sayNow(item.text);
+  if (item) sayNow(item.text, undefined, undefined, item.clips);
 }
 
 /** Other sounds that stop with the voice (the EMER beeps, registered by alertSound.ts). */
@@ -322,23 +328,28 @@ function stopAll() {
  * or clip) and anything waiting; "normal" waits for the current prompt to
  * finish. While an EMER plays from clips, both wait for it.
  */
-export function say(text: string, priority: "urgent" | "normal" = "normal") {
+export function say(
+  text: string,
+  priority: "urgent" | "normal" = "normal",
+  /** The same prompt from the recorded voice's phrases (voice.ts Callout.clips). */
+  clips?: readonly string[] | null,
+) {
   if (emerPlaying) {
-    queue = [{ text, at: Date.now() }];
+    queue = [{ text, at: Date.now(), clips }];
     return;
   }
   if (priority === "urgent") {
     queue = [];
     stopAll();
-    sayNow(text);
+    sayNow(text, undefined, undefined, clips);
     return;
   }
   if (!speaking) {
-    sayNow(text);
+    sayNow(text, undefined, undefined, clips);
     return;
   }
   // At most one waiting: a newer routine prompt replaces an older one.
-  queue = [{ text, at: Date.now() }];
+  queue = [{ text, at: Date.now(), clips }];
 }
 
 /** Silence now (muted, or navigation ended): the voice, any clip, and an EMER sounding (it ends quietly). */

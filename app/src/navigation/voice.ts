@@ -3,6 +3,7 @@
 // it; arrival once. Pure: the screen speaks what this returns.
 import type { Maneuver } from "../api/routes";
 import { upcomingInstruction, VERB, type Progress } from "./progress";
+import { approachClips, nowClips } from "./directionClips";
 import { speakable, startPrompt } from "./spokenText";
 
 /**
@@ -44,6 +45,12 @@ export interface Callout {
   /** Other calls this one covers, so they aren't said straight after it. */
   covers?: string[];
   text: string;
+  /**
+   * The same call from the recorded voice's phrases, without road names
+   * ("In 200 yards" + "turn right"): played when every one is recorded,
+   * else the phone's voice says `text`. Null: no recorded form.
+   */
+  clips?: string[] | null;
   /** "urgent" (turn now, arrived) may cut in; the rest wait their turn. */
   priority: "urgent" | "normal";
 }
@@ -145,6 +152,7 @@ export function nextCallout(
     return {
       key: "arrived",
       text: speakable(`You have arrived${place ? ` at ${place}` : ""}${side ? `. It's on the ${side}` : ""}.`),
+      clips: ["you-have-arrived", ...(side ? [`its-on-the-${side}`] : [])],
       priority: "urgent",
     };
   }
@@ -159,16 +167,19 @@ export function nextCallout(
     // by the turn 50 m on, which then interrupted it.
     if (next && (opts.rerouted || d < earlyMinM)) {
       const turn = d <= nowM ? text : `In ${spokenDistance(d)}, ${continuing(text)}`;
+      const turnClips = d <= nowM ? nowClips(next) : approachClips(d, next);
       return {
         key: "start",
         covers: d <= nowM ? [`${id}:now`, `${id}:early`] : [`${id}:early`],
         text: `${opts.rerouted ? "New route. " : ""}${turn}`.replace(/\.?$/, "."),
+        clips: turnClips ? [...(opts.rerouted ? ["new-route"] : []), ...turnClips] : null,
         priority: d <= nowM ? "urgent" : "normal",
       };
     }
     return {
       key: "start",
       text: startPrompt(progress.current.streetNames, progress.current.instruction, opts.towards),
+      clips: [...(opts.rerouted ? ["new-route"] : []), "follow-the-route"],
       priority: "normal",
     };
   }
@@ -178,7 +189,12 @@ export function nextCallout(
     // The road was named on the approach: now just the manoeuvre ("Turn left
     // now."). Not when the only mention was a nameless "then turn right".
     const short = said.has(`${id}:early`) && !said.has(`${id}:unnamed`) ? nowPhrase(next) : null;
-    return { key: `${id}:now`, text: short ?? `${text}.`.replace(/\.\.$/, "."), priority: "urgent" };
+    return {
+      key: `${id}:now`,
+      text: short ?? `${text}.`.replace(/\.\.$/, "."),
+      clips: nowClips(next),
+      priority: "urgent",
+    };
   }
   if (d <= earlyMaxM && d >= earlyMinM && !said.has(`${id}:early`)) {
     // A second turn close behind is chained on, so it isn't a surprise.
@@ -190,6 +206,7 @@ export function nextCallout(
       key: `${id}:early`,
       ...(then ? { covers: then.named ? [`${afterId}:early`] : [`${afterId}:early`, `${afterId}:unnamed`] } : {}),
       text: `${base}${then ? `, then ${then.text}` : ""}.`,
+      clips: approachClips(d, next, then ? after : null),
       priority: "normal",
     };
   }

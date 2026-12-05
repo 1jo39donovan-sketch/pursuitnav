@@ -7,7 +7,8 @@ Opsvale engineering, December 2026.
 - **Recorded voices:** Emma (the default) and George, chosen in Account → Map and voice. 87 clips each are in the app, Emma in `app/assets/sounds/clips/` and George in `app/assets/sounds/clips/george/`. They come to about 1 MB together. `npm run clips` lists the real recordings and checks the size.
 - **Fixed prompts:** "Turn left now.", "Re-routing.", "You have arrived." and the like play from the chosen voice's clips (`clips.ts`).
   - On the web app too, iPhone Safari included, through Web Audio (`webClips.ts`). The first tap anywhere wakes it, loads the chosen voice's clips (about 450 KB) and readies Safari's speech. Before any tap the voice says everything. A web clip that hasn't started within 0.8 s counts as blocked, and the web app uses the voice from then on.
-- **Everything else** (road names, distances) is said by the phone's voice. Unless the crew chose a phone voice, it's one that matches the recorded voice: female with Emma, male with George. Quality comes first: a Premium or Enhanced voice beats a basic one of the matching sex.
+- **Directions** (Josh, 5 Dec): stitched from the recorded voice's phrases by turn type and distance (`directionClips.ts`), without road names, which are on the screen: "In 200 yards" + "turn right" + "then" + "turn left". On the web app the phrases are scheduled back to back. If any phrase a prompt needs isn't recorded, or one fails, the phone's voice says the full prompt with its road name.
+- **Everything else** (team notes and cautions, which are free text) is said by the phone's voice. Unless the crew chose a phone voice, it's one that matches the recorded voice: female with Emma, male with George. Quality comes first: a Premium or Enhanced voice beats a basic one of the matching sex.
 - **EMER:** in this order, with nothing else said in between:
   - every other prompt stops and waits;
   - the three beeps play in full;
