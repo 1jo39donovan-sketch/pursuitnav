@@ -130,12 +130,16 @@ Built and live 3–4 December 2026 (PRs #170–#173, #175), from testers' feedba
   - **W36:** keep "Account".
   - **UX29:** as above.
 
+**Done since:** the full list of BCU codes, supplied on 5 Dec; all 12 Met BCUs read their shift words.
+
 **Next:**
-- the five team-message recordings from Emma and George;
-- Josh's yes on a library for exact joins on phones;
-- the full list of BCU codes;
+- **Team-message recordings:** the PM is recording the five phrases. They'll come as a separate pack for Josh to approve.
+- **Seamless phone joins:** held until Josh has listened on Android. The new audio library goes in only if he still hears crackle.
+- **Store accounts:** the D-U-N-S number was issued on 2 Dec. Next are the Apple developer enrolment and the Google Play organisation account, both starting now (Josh).
+- **Android Auto:** prototype started, aiming for use in January. It needs the Play account and Google's review for navigation apps.
+- **CarPlay:** after the Apple enrolment and Apple's CarPlay permission.
 - Josh's real-phone EMER test;
 - the PM's further findings;
-- an iPhone app build, once the App Store set-up is done;
+- an iPhone app build, once the Apple enrolment is done;
 - then possibly push notifications for EMER and Locate (they only reach phones with BlueRoute open);
 - a "nearest unsearched road" button and drawing a search area.

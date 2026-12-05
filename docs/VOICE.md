@@ -42,7 +42,7 @@ The v4 clips, approved by ear, fix the levels and have 5 ms fades built in. Play
   - EMER never waits on the network.
 - **Callsigns:** every letter is read as a NATO word and every digit as a plain word (nine, not niner).
   - A trailing E, L or N is read as Earlies, Lates or Nights only for a BCU callsign: two letters from `app/src/team/bcuCodes.ts`, digits, then that letter.
-  - The list holds CN and AW only, until Josh supplies the full set of BCU codes.
+  - The list holds all 12 Met BCUs (supplied 5 Dec 2026): AS, AW, CE, CN, EA, NA, NE, NW, SE, SN, SW and WA. It's taken from the same list that groups the boroughs (`search/boroughGroups.ts`). SE, NE and CE end in E themselves: SE21L is "Sierra Echo two one Lates", and CE5 is "Charlie Echo five".
 - **Everything else** (road names, distances): the phone's own voice, the best British one on the phone.
 
 ## Next: road names and distances in Emma's voice
