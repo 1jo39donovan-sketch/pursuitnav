@@ -16,6 +16,7 @@ import { SearchProvider } from "../search/SearchProvider";
 import { SessionProvider, useSession } from "../session/SessionProvider";
 import { SetupFlow } from "../setup/SetupFlow";
 import { TeamProvider } from "../team/TeamProvider";
+import { CarSync } from "../car/CarSync";
 import { startUsage } from "../usage/usage";
 import { useColors } from "../textSize";
 import type { ErrorBoundaryProps } from "expo-router";
@@ -61,6 +62,8 @@ export default function RootLayout() {
                     <AppStack />
                     {/* EMER, Locate and area-search alerts, over every screen. */}
                     <TeamAlerts />
+                    {/* The car's screen (Android Auto), kept in step with the phone. */}
+                    <CarSync />
                     <RecIndicator />
                     {/* First launch: service, area, vehicle, callsign, blue light (under the terms). */}
                     <SetupFlow />

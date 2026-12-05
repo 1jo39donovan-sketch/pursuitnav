@@ -31,6 +31,8 @@ export interface CarManeuver {
   side: "left" | "right" | null;
   /** For a roundabout: which exit (1 = first), if known. */
   exit: number | null;
+  /** The Car App Library's name for it (androidManeuverType), for the Android Auto module. */
+  android?: string;
 }
 
 export interface CarStep {
@@ -75,6 +77,9 @@ export interface CarScreen {
   restrictions: { lat: number; lng: number }[];
   /** The newest live EMER not yet acknowledged here; null if none. */
   emer: CarEmer | null;
+  /** Where the vehicle is, and the route ahead (up to about 2 km), for the car's map. */
+  position: { lat: number; lng: number } | null;
+  line: { lat: number; lng: number }[];
 }
 
 const KINDS: Record<number, Omit<CarManeuver, "exit">> = {
@@ -154,8 +159,9 @@ export function androidManeuverType(m: CarManeuver): string {
 }
 
 function step(m: Maneuver, distanceM: number, instruction: string): CarStep {
+  const maneuver = carManeuver(m);
   return {
-    maneuver: carManeuver(m),
+    maneuver: { ...maneuver, android: androidManeuverType(maneuver) },
     road: m.streetNames[0]?.split("/")[0]?.trim() || null,
     instruction,
     distanceM,
@@ -179,6 +185,8 @@ export interface CarInput {
     afterText: string | null;
     maneuvers: readonly { type: number }[];
     restrictions: { lat: number; lng: number }[] | null;
+    position: { lat: number; lng: number } | null;
+    line: { lat: number; lng: number }[];
   } | null;
   emers: readonly { emer: { id: string; place?: { label?: string } | null }; who: string }[];
   acknowledged: ReadonlySet<string>;
@@ -204,6 +212,8 @@ export function carScreen(i: CarInput): CarScreen {
     blueLight,
     restrictions: n?.restrictions ?? [],
     emer,
+    position: n?.position ?? null,
+    line: n?.line ?? [],
   };
   if (!n) return { mode: "idle", step: null, then: null, remainingM: 0, remainingS: 0, arriveAt: null, ...base };
   if (n.arrived) {

@@ -70,6 +70,8 @@ import {
 } from "../navigation/progress";
 import { colors, fonts } from "../theme";
 import { flagRoute } from "../flags";
+import { publishCarNav } from "../car/carBridge";
+import { carNavFrom } from "../car/carNav";
 import { loadNotes, noteNear } from "../search/blockNotes";
 import { useTextStyles } from "../textSize";
 import type { ErrorBoundaryProps } from "expo-router";
@@ -241,6 +243,14 @@ export default function NavigateScreen() {
   }, [prepared]);
   const card = progress ?? startCard;
   const offRoute = track.prepared === prepared && track.offCount >= OFF_ROUTE_FIXES;
+
+  // The car's screen (Android Auto): the same turn card, arrival and route,
+  // published for car/CarSync.tsx. Cleared when navigation ends.
+  useEffect(() => {
+    if (!active || !prepared || !card) return;
+    publishCarNav(carNavFrom(prepared, card, active));
+  }, [active, prepared, card]);
+  useEffect(() => () => publishCarNav(null), []);
 
   // Signal. Guidance carries on without it (the route is on the phone); only
   // re-routes need it. When it comes back: re-route at once if off the line,

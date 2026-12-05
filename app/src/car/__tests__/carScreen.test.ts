@@ -17,6 +17,8 @@ const nav = (over: Partial<NonNullable<CarInput["nav"]>> = {}): NonNullable<CarI
   afterText: null,
   maneuvers: [{ type: 15 }, { type: 6 }],
   restrictions: null,
+  position: null,
+  line: [],
   ...over,
 });
 
@@ -25,7 +27,7 @@ describe("the car screen (Android Auto now, CarPlay later)", () => {
     const s = carScreen({ nav: nav(), emers: [], acknowledged: new Set(), now: 0 });
     expect(s.mode).toBe("navigating");
     expect(s.step).toEqual({
-      maneuver: { kind: "turn", side: "left", exit: null },
+      maneuver: { kind: "turn", side: "left", exit: null, android: "TYPE_TURN_NORMAL_LEFT" },
       road: "Clapham Road",
       instruction: "Turn left onto Clapham Road.",
       distanceM: 180,

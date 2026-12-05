@@ -1,0 +1,22 @@
+// BlueRoute on a car's screen (Android Auto): Google's Android for Cars App
+// Library, free, Apache 2.0 (Josh's yes, 5 Dec 2026). Opsvale engineering.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.blueroute'
+version = '0.1.0'
+
+android {
+  namespace "com.blueroute.car"
+  defaultConfig {
+    minSdkVersion 23
+  }
+}
+
+dependencies {
+  implementation 'androidx.car.app:app:1.4.0'
+  implementation 'androidx.car.app:app-projected:1.4.0'
+  testImplementation 'androidx.car.app:app-testing:1.4.0'
+}

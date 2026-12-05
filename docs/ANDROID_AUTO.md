@@ -20,20 +20,22 @@ Opsvale engineering, 5 December 2026. Branch `auto/prototype`. Aim: in use in Ja
    - built from the navigation and team state the phone already has;
    - manoeuvres named as Google's Car App Library names them (`androidManeuverType`), with the same kinds matching Apple's CPManeuver for CarPlay later;
    - UK roundabouts go clockwise.
-2. **A small Expo module of our own** (`app/modules/blueroute-car`, Kotlin; not yet written). It receives the model from JavaScript whenever it changes, and sends an EMER acknowledgement back. Acknowledging does what the phone's "Seen" does (`markSeen`), so the team sees it.
+2. **A small Expo module of our own** (`app/modules/blueroute-car`, Kotlin; first version written 5 Dec). The app's side is `app/src/car/carBridge.ts` and `CarSync.tsx`, and the navigation screen publishes its turn card (`carNav.ts`). It receives the model from JavaScript whenever it changes, and sends an EMER acknowledgement back. Acknowledging does what the phone's "Seen" does (`markSeen`), so the team sees it.
 3. **A car app service** in that module, on Google's Android for Cars App Library:
    - `CarAppService` → `Session` → a `NavigationScreen` using `NavigationTemplate`: the turn card, the time and distance, and an action strip with a few actions only.
    - **Map:** drawn on the car's surface (`AppManager.setSurfaceCallback`) with the MapLibre map the app already uses, on a virtual display.
    - **Navigation state:** reported through `NavigationManager` (`navigationStarted`, `updateTrip`, `navigationEnded`), so the car's cluster and head-up display show the turn too.
    - **EMER:** a car `Alert` with Acknowledge, plus a full-screen message while the alert is live.
    - **Voice:** the app's own prompts, with navigation audio focus (`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, usage `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`), so music dips under Emma.
-4. **An Expo config plugin** (`app/plugins/withAndroidAuto.js`), so nothing in `android/` is edited by hand. It adds:
+4. **The module's own Android manifest** (merged into the app's at build time), so nothing in `android/` is edited by hand and no separate config plugin is needed. It adds:
    - the service, with the intent filter for the `androidx.car.app.category.NAVIGATION` category;
    - the permissions `androidx.car.app.NAVIGATION_TEMPLATES` and `androidx.car.app.ACCESS_SURFACE`;
    - `automotive_app_desc.xml` and the `minCarApiLevel` setting.
 5. **CarPlay later:** the same model drives a CarPlay scene (`CPMapTemplate` and `CPNavigationSession`), so only the drawing is new.
 
-## Needs Josh's yes before it's added
+## Libraries and tools (Josh's yes, 5 Dec 2026)
+
+Added in `app/modules/blueroute-car/android/build.gradle`, version 1.4.0:
 
 **Libraries.** These are new dependencies: all from Google, free, Apache 2.0, and Android only.
 
@@ -59,7 +61,8 @@ No new npm package: the module and plugin are our own, on `expo-modules-core`, w
 | Step | What | When |
 |---|---|---|
 | 1 | The car-screen model and its tests | Done (this branch) |
-| 2 | Josh's yes on the libraries above, and the SDK and Desktop Head Unit on his Mac | Waiting |
+| 2 | Josh's yes on the libraries and tools | Given 5 Dec |
+| 2a | The first version: turn card, arrival time, a simple map (route ahead, vehicle, restriction markers), EMER alert with Acknowledge, cluster and head-up navigation state | Written 5 Dec; built on GitHub, then to see on the Desktop Head Unit |
 | 3 | Module and config plugin; the turn card and the map on the Desktop Head Unit | About a week after step 2 |
 | 4 | EMER alert and Acknowledge; voice with audio focus; day and night | About a week |
 | 5 | Run against the review checklist below; a demo drive on the Desktop Head Unit; then a real car with developer settings | Mid January |
