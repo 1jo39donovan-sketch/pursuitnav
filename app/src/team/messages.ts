@@ -1,7 +1,7 @@
 // Team messages: an office colleague (or anyone in the team) sends a place to
 // go, a caution, or a short note to one callsign or the whole team. Sealed on
 // the sender's phone with the team key, like positions; the server can't read
-// them, keeps them in memory only and deletes them after 12 hours at most.
+// them, keeps them (in memory, with a saved copy for restarts) and deletes them after 12 hours at most.
 // Everyone holding the team code can read a team message: "to" only decides
 // whose screen it pops up on. Pure, so it can be tested.
 import { spokenCallsign } from "../navigation/callsign";

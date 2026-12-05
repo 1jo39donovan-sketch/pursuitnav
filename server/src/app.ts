@@ -577,7 +577,8 @@ export function buildApp(
   });
 
   // Team sessions. Blobs are sealed on the phones with a key the server never
-  // sees; the server keeps them in memory only, for at most 12 hours (a team ends then).
+  // sees; the server keeps them in memory, with a saved copy of the same sealed data so a
+  // restart doesn't lose them, for at most 12 hours (a team ends then, saved copy and all).
   app.get<{ Params: { teamId: string } }>(
     "/v1/teams/:teamId",
     { schema: { params: { type: "object", required: ["teamId"], properties: { teamId } } } },

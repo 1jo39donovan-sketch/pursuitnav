@@ -30,6 +30,8 @@ services:
       - ./data/learned:/data/learned
       # Usage counts (daily totals; hashed install IDs, deleted after 30 days).
       - usage:/data/usage
+      # Live teams, so a deploy or restart brings them back (sealed blobs only; each team deleted when it ends).
+      - teams:/data/teams
     environment:
       VALHALLA_URL: http://valhalla:8002
       # Address search. OS Names (free OS OpenData key): postcodes, roads, places.
@@ -104,5 +106,6 @@ services:
 
 volumes:
   usage:
+  teams:
   caddy_data:
   caddy_config:
