@@ -18,7 +18,6 @@ const clip = vi.hoisted(() => ({
 }));
 vi.mock("../clipPlayer", () => ({
   recordedVoice: () => "emma",
-  noteVoiceSpoke: () => {},
   playPromptClip: (text: string, done: () => void, failed: () => void) => clip.play(text, done, failed),
   stopClips: () => clip.stop(),
   playEmerClips: (keys: readonly string[]) => clip.emer(keys),

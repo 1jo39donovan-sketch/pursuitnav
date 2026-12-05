@@ -11,6 +11,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { deleteMember, deleteMessage, getMembers, NoTeamError, postMessage, putMember, TeamError } from "../api/teams";
 import { newRequestId, sendOnce, UNCONFIRMED } from "./sendOnce";
 import { onePerPerson } from "./people";
+import { signedOffValue, startsSignedOff } from "./duty";
+import { SETUP_DONE_KEY } from "../setup/steps";
 import { noTeamAnswer } from "./rejoin";
 import { useLocation } from "../location/LocationProvider";
 import { useNavigation } from "../navigation/NavigationProvider";
@@ -241,7 +243,14 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setShareAtPoliceState(on);
     store.setSetting("teamShareAtPolice", on ? "1" : "");
   }, []);
-  const [signedOff, setSignedOffState] = useState(() => store.getSetting("signedOff") === "1");
+  // A new install starts signed off (UX29), and that's stored at once, so it
+  // stays off after set-up until the officer signs on.
+  const [signedOff, setSignedOffState] = useState(() => {
+    const stored = store.getSetting("signedOff");
+    const off = startsSignedOff(stored, store.getSetting(SETUP_DONE_KEY));
+    if (stored == null) store.setSetting("signedOff", signedOffValue(off));
+    return off;
+  });
   const signedOffRef = useRef(signedOff);
   useEffect(() => {
     signedOffRef.current = signedOff;
@@ -415,7 +424,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // straight away, not at the next 15-second share.
   const setSignedOff = useCallback((off: boolean) => {
     setSignedOffState(off);
-    store.setSetting("signedOff", off ? "1" : "");
+    store.setSetting("signedOff", signedOffValue(off));
     if (off) track.current = [];
   }, []);
   useEffect(() => {

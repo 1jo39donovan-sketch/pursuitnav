@@ -3,10 +3,10 @@
 // didn't finish: a clip that can't start, can't be wound back to its start,
 // errors, or runs past its time counts as failed, is stopped, and the
 // phone's voice says the prompt instead. On the web (5 Dec 2026: Emma by
-// default there too), routine clips play once the voice has spoken once (so
-// the first prompt, straight after the tap, still unlocks Safari's speech).
-// A web clip that hasn't started within WEB_START_MS was blocked by the
-// browser: the voice says it, and the web app uses the voice from then on.
+// default there too, iPhone Safari included) clips play through Web Audio
+// (webClips.ts), woken by the first tap. Until a tap has woken it the voice
+// says everything; a web clip that hasn't started within WEB_START_MS
+// counts as blocked, and the web app uses the voice from then on.
 import { Platform } from "react-native";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 
@@ -45,27 +45,31 @@ export type EmerClipsResult = "played" | "failed" | "cancelled";
 
 /** On the web, how long a clip may take to start before the browser is taken to have blocked it. */
 export const WEB_START_MS = 800;
-/** On the web: whether the voice has spoken yet, and whether the browser blocked a clip. */
-let webVoiceSpoke = false;
+/** On the web: whether the browser blocked a clip (the voice is used from then on). */
 let webClipsBlocked = false;
-/** The speaker says when the phone's voice has spoken: on the web, clips may play from then on. */
-export function noteVoiceSpoke() {
-  webVoiceSpoke = true;
-}
-/** For tests: the platform and the web state. */
 let platformOs: string = Platform.OS;
-export function setPlatformForTests(os: string | null) {
+/** On the web: whether a tap has woken Web Audio, so a clip can play. */
+let webAudioAwake = (): boolean => webClipsModule()?.webAudioRunning() ?? false;
+/** For tests: the platform, and whether Web Audio is awake. */
+export function setPlatformForTests(os: string | null, awake = true) {
   platformOs = os ?? Platform.OS;
-  webVoiceSpoke = false;
   webClipsBlocked = false;
+  webAudioAwake = os ? () => awake : () => webClipsModule()?.webAudioRunning() ?? false;
+}
+/** The web's Web Audio player, loaded only in the web app. */
+function webClipsModule(): typeof import("./webClips") | null {
+  if (platformOs !== "web") return null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require("./webClips") as typeof import("./webClips");
 }
 
 /** The audio module, loaded only when a clip is played (so nothing else, nor the tests, loads audio). */
 type AudioModule = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
 let audio: AudioModule | null = null;
 function audioModule(): AudioModule {
+  // On the web, Web Audio: iPhone Safari blocks <audio> started without a tap.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  audio ??= require("expo-audio") as AudioModule;
+  audio ??= (webClipsModule()?.webAudio as unknown as AudioModule) ?? (require("expo-audio") as AudioModule);
   return audio;
 }
 /** The clips' files per voice, loaded the same way. */
@@ -89,7 +93,6 @@ export function setAudioForTests(
   files = clipSources;
   players.clear();
   playing.clear();
-  webVoiceSpoke = false;
   webClipsBlocked = false;
 }
 
@@ -207,7 +210,7 @@ function playClip(
 export function playPromptClip(text: string, done: () => void, failed: () => void): boolean {
   if (!naturalPromptsOn()) return false;
   const web = platformOs === "web";
-  if (web && (!webVoiceSpoke || webClipsBlocked)) return false;
+  if (web && (webClipsBlocked || !webAudioAwake())) return false;
   const voice = recordedVoice();
   const key = clipForText(text, voice);
   if (!key) return false;
@@ -238,6 +241,8 @@ export async function playEmerClips(
   voice: RecordedVoice = recordedVoice(),
 ): Promise<EmerClipsResult> {
   if (!naturalPromptsOn() || !keys.length) return "failed";
+  // The web app before any tap: no clip can play, so the voice says it at once.
+  if (platformOs === "web" && !webAudioAwake()) return "failed";
   try {
     await audioModule().setAudioModeAsync({ playsInSilentMode: true });
   } catch {
@@ -279,3 +284,6 @@ export async function playVoiceSample(keys: readonly string[], voice: RecordedVo
   }
   return true;
 }
+
+// The web app: the first tap anywhere wakes Web Audio and loads the chosen voice's clips.
+webClipsModule()?.wakeOnTap(() => Object.values(clipFiles()[recordedVoice()] ?? {}));
