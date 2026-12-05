@@ -106,7 +106,12 @@ export const CLIP_SAMPLES: Record<"emma" | "george", Readonly<Record<string, num
     "turn-sharp-left-now": 34536,
     "turn-sharp-left": 31464,
     "turn-sharp-right-now": 33984,
-    "turn-sharp-right": 31512
+    "turn-sharp-right": 31512,
+    "team-message-from": 25536,
+    "go-to-the-location-on-your-screen": 45792,
+    "caution-details-on-your-screen": 47280,
+    "new-note-on-your-screen": 38784,
+    "caution-near-here": 29232
   },
   "george": {
     "its-on-the-left": 31536,
@@ -209,6 +214,11 @@ export const CLIP_SAMPLES: Record<"emma" | "george", Readonly<Record<string, num
     "turn-sharp-left-now": 40488,
     "turn-sharp-left": 33552,
     "turn-sharp-right-now": 45000,
-    "turn-sharp-right": 33912
+    "turn-sharp-right": 33912,
+    "team-message-from": 29208,
+    "go-to-the-location-on-your-screen": 63240,
+    "caution-details-on-your-screen": 60768,
+    "new-note-on-your-screen": 44640,
+    "caution-near-here": 38688
   }
 };
