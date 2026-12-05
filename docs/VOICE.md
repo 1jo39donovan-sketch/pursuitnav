@@ -6,6 +6,8 @@ Opsvale engineering, December 2026.
 
 - **Recorded voices:** Emma (the default) and George, chosen in Account → Map and voice. 87 clips each are in the app, Emma in `app/assets/sounds/clips/` and George in `app/assets/sounds/clips/george/`. They come to about 1 MB together. `npm run clips` lists the real recordings and checks the size.
 - **Fixed prompts:** "Turn left now.", "Re-routing.", "You have arrived." and the like play from the chosen voice's clips (`clips.ts`).
+  - On the web app too, from the second prompt on: the first is said by the phone's voice, straight after the tap, so Safari lets the page speak. A web clip that hasn't started within 0.8 s was blocked by the browser; the voice says it, and the web app uses the voice from then on.
+- **Everything else** (road names, distances) is said by the phone's voice. Unless the crew chose a phone voice, it's one that matches the recorded voice: female with Emma, male with George. Quality comes first: a Premium or Enhanced voice beats a basic one of the matching sex.
 - **EMER:** in this order, with nothing else said in between:
   - every other prompt stops and waits;
   - the three beeps play in full;

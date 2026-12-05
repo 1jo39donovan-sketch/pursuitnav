@@ -6,7 +6,14 @@
 import * as Speech from "expo-speech";
 
 import { store } from "../storage/store";
-import { playEmerClips, playPromptClip, stopClips, type EmerClipsResult } from "./clipPlayer";
+import {
+  noteVoiceSpoke,
+  playEmerClips,
+  playPromptClip,
+  recordedVoice,
+  stopClips,
+  type EmerClipsResult,
+} from "./clipPlayer";
 import { pronounced } from "./spokenText";
 
 export interface VoiceOption {
@@ -18,15 +25,20 @@ export interface VoiceOption {
 }
 
 /** How natural a voice is likely to sound, from what the phone says about it. */
-function scoreOf(v: { identifier: string; name: string; quality?: string; language: string }): number {
+function scoreOf(
+  v: { identifier: string; name: string; quality?: string; language: string },
+  prefer?: VoiceSex,
+): number {
   const id = `${v.identifier} ${v.name}`.toLowerCase();
   let s = 0;
   if (/premium/.test(id)) s += 40;
   if (/enhanced/.test(id) || v.quality === "Enhanced") s += 30;
   // Android's Google voices (and Chrome's "Google UK English") sound far better than the old engines.
   if (/google/.test(id)) s += 20;
-  // The default where there is a choice (17 Nov 2026): Chrome's male British Google voice over its female one.
-  if (/google uk english male/.test(id)) s += 3;
+  // Where the phone has both, the one that matches the recorded voice (5 Dec
+  // 2026: Emma is the default, so a prompt with no clip sounds like her, not
+  // like a man). Less than a voice being on the phone or sounding natural.
+  if (prefer && sexOf(id) === prefer) s += 4;
   // Android (expo-speech gives identifier = name, e.g. "en-gb-x-gbb-local",
   // with quality "Enhanced" or "Default": never "google" or "premium").
   // Voices on the phone first: they work with no signal.
@@ -43,6 +55,22 @@ function scoreOf(v: { identifier: string; name: string; quality?: string; langua
   return s;
 }
 
+/** Which sex a voice sounds, from its name, if known. */
+export type VoiceSex = "female" | "male";
+const FEMALE =
+  /\b(female|serena|kate|stephanie|martha|libby|sonia|maisie|hazel|susan|fiona|moira|tessa|karen)\b|en-gb-x-gb[acg]\b|en-gb-x-gb[acg]-/;
+const MALE = /\b(male|daniel|arthur|oliver|malcolm|ryan|thomas|george|rishi)\b|en-gb-x-gb[bd]\b|en-gb-x-gb[bd]-/;
+function sexOf(id: string): VoiceSex | null {
+  // "female" contains "male": test female first.
+  if (FEMALE.test(id)) return "female";
+  if (MALE.test(id)) return "male";
+  return null;
+}
+/** The phone voice to prefer when nobody has chosen one: the same sex as the recorded voice. */
+export function preferredSex(): VoiceSex {
+  return recordedVoice() === "george" ? "male" : "female";
+}
+
 /** At or above this, a voice sounds natural (Premium, Enhanced or Google); below, it's the phone's basic one. */
 export const NATURAL_SCORE = 20;
 
@@ -55,13 +83,13 @@ export function hasNaturalVoice(ranked: readonly VoiceOption[]): boolean {
 export function rankVoices(
   voices: readonly { identifier: string; name: string; quality?: string; language: string }[],
   /** Without signal, network voices (Android's "-network") can't speak: left out. */
-  opts: { online?: boolean } = {},
+  opts: { online?: boolean; prefer?: VoiceSex } = {},
 ): VoiceOption[] {
   const usable = opts.online === false ? voices.filter((v) => !isNetworkVoice(v)) : voices;
   const gb = usable.filter((v) => /^en[-_]gb/i.test(v.language));
   const pool = gb.length ? gb : usable.filter((v) => /^en/i.test(v.language));
   const ranked = pool
-    .map((v) => ({ id: v.identifier, name: cleanName(v.name), language: v.language, score: scoreOf(v) }))
+    .map((v) => ({ id: v.identifier, name: cleanName(v.name), language: v.language, score: scoreOf(v, opts.prefer) }))
     .filter((v) => v.score > -50)
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   // Safari lists some voices twice ("Daniel", "Daniel"): keep the better of each name.
@@ -121,6 +149,8 @@ let best: string | undefined;
 /** Its name, for the field-test recorder. */
 let bestName: string | null = null;
 let looked = false;
+/** The sex `best` was chosen for: Emma or George changed in Account means choosing again. */
+let lookedFor: VoiceSex | null = null;
 /** Whether the phone has signal (navigation tells us): network voices only then. */
 let online = true;
 
@@ -133,10 +163,16 @@ export function setVoiceOnline(on: boolean) {
   lookForVoice();
 }
 function lookForVoice() {
+  const prefer = preferredSex();
+  if (lookedFor !== prefer) {
+    lookedFor = prefer;
+    best = undefined;
+    looked = false;
+  }
   if (looked) return;
   looked = true;
   void voicesSoon().then((voices) => {
-    const ranked = rankVoices(voices, { online });
+    const ranked = rankVoices(voices, { online, prefer });
     const chosen = voiceSettings().voiceId;
     best = ranked.find((v) => v.id === chosen)?.id ?? ranked[0]?.id;
     bestName = ranked.find((v) => v.id === best)?.name ?? null;
@@ -146,7 +182,7 @@ function lookForVoice() {
 }
 
 export function availableVoices(): Promise<VoiceOption[]> {
-  return voicesSoon().then(rankVoices);
+  return voicesSoon().then((voices) => rankVoices(voices, { prefer: preferredSex() }));
 }
 
 /** A queued prompt older than this is dropped: it's about a place already passed. */
@@ -239,8 +275,12 @@ function speakWithVoice(text: string, me: number, done: () => void, voice?: stri
     rate: RATES[voiceSettings().rate],
     // iOS: its own audio session, so music or a radio app is lowered, not stopped.
     useApplicationAudioSession: false,
-    onStart: () => heard?.("start", text, by),
+    onStart: () => {
+      noteVoiceSpoke();
+      heard?.("start", text, by);
+    },
     onDone: () => {
+      noteVoiceSpoke();
       heard?.("done", text, by);
       done();
     },

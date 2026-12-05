@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EMER_CLIP_MAX_MS, playEmerClips, recordedVoice, setAudioForTests, setRecordedVoice, stopClips } from "../clipPlayer";
+import {
+  EMER_CLIP_MAX_MS,
+  WEB_START_MS,
+  noteVoiceSpoke,
+  playEmerClips,
+  playPromptClip,
+  recordedVoice,
+  setAudioForTests,
+  setPlatformForTests,
+  setRecordedVoice,
+  stopClips,
+} from "../clipPlayer";
 
 // Hoisted above the import by vitest.
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
@@ -152,5 +163,56 @@ describe("Emma by default, George when chosen", () => {
     expect(audio.played).toEqual(["clip-1", "clip-11"]);
     setRecordedVoice("emma");
     expect(settings.get("recordedVoice")).toBe("");
+  });
+});
+
+describe("Emma on the web app (5 Dec 2026)", () => {
+  // "Turn left now." is a recorded phrase, in both voices.
+  const WEB_SOURCES = { emma: { "turn-left-now": 1 }, george: { "turn-left-now": 11 } };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    settings.clear();
+  });
+  afterEach(() => {
+    stopClips();
+    vi.useRealTimers();
+    setAudioForTests(null, null);
+    setPlatformForTests(null);
+  });
+
+  it("leaves the first prompt to the voice (Safari's tap), then plays Emma's clip", async () => {
+    const audio = fakeAudio(() => "finishes");
+    setAudioForTests(audio.module as never, WEB_SOURCES);
+    setPlatformForTests("web");
+    expect(playPromptClip("Turn left now.", () => {}, () => {})).toBe(false);
+    noteVoiceSpoke();
+    const done = vi.fn();
+    const failed = vi.fn();
+    expect(playPromptClip("Turn left now.", done, failed)).toBe(true);
+    await vi.advanceTimersByTimeAsync(WEB_START_MS + 500);
+    expect(audio.played).toEqual(["clip-1"]);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("uses the voice quickly, and from then on, when the browser blocks the clip", async () => {
+    const audio = fakeAudio(() => "stalls");
+    setAudioForTests(audio.module as never, WEB_SOURCES);
+    setPlatformForTests("web");
+    noteVoiceSpoke();
+    const failed = vi.fn();
+    expect(playPromptClip("Turn left now.", () => {}, failed)).toBe(true);
+    await vi.advanceTimersByTimeAsync(WEB_START_MS + 10);
+    expect(failed).toHaveBeenCalledTimes(1);
+    // No second wait: straight to the voice.
+    expect(playPromptClip("Turn left now.", () => {}, () => {})).toBe(false);
+  });
+
+  it("is Emma when nothing is stored, and George only when chosen", () => {
+    expect(recordedVoice()).toBe("emma");
+    setRecordedVoice("george");
+    expect(recordedVoice()).toBe("george");
+    setRecordedVoice("emma");
+    expect(recordedVoice()).toBe("emma");
   });
 });
