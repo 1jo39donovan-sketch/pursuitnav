@@ -70,7 +70,15 @@ interface Team {
   expiresAt: number;
   members: Map<string, Member>;
   messages: StoredMessage[];
+  /** Goes up by one for each message posted or withdrawn: phones waiting on it are told at once. */
+  version: number;
 }
+
+/** The longest a phone's "tell me when something's posted" request is held open. */
+export const WAIT_MAX_MS = 25_000;
+/** Phones waiting at once, per team and in all: more are answered at once (they fall back to checking every 15 s). */
+const MAX_WAITERS_PER_TEAM = 100;
+const MAX_WAITERS = 20_000;
 
 const view = ({ requestId: _r, ...m }: StoredMessage): MessageView => m;
 
@@ -82,6 +90,9 @@ const hash = (s: string) => createHash("sha256").update(s).digest();
 
 export class TeamStore {
   private teams = new Map<string, Team>();
+  /** Phones waiting for a team's next message (EMERs within a second, not at the next 15-second check). */
+  private waiters = new Map<string, Set<(version: number) => void>>();
+  private waiting = 0;
   /** Teams that have ended (their hashed IDs only), and when: the code can't start them again. */
   private ended = new Map<string, number>();
   private sweptAt = 0;
@@ -120,7 +131,7 @@ export class TeamStore {
       if (this.teams.size >= MAX_TEAMS) throw new TeamFullError("Too many teams right now.");
       const latest = this.now() + TEAM_HOURS * 3600_000;
       const expiresAt = endsAt && endsAt > this.now() ? Math.min(endsAt, latest) : latest;
-      team = { expiresAt, members: new Map(), messages: [] };
+      team = { expiresAt, members: new Map(), messages: [], version: 0 };
       this.teams.set(teamId, team);
     }
     const existing = team.members.get(memberId);
@@ -184,6 +195,7 @@ export class TeamStore {
       ...(requestId ? { requestId } : {}),
     };
     team.messages = [...team.messages.filter((m) => m.expiresAt > now), message].slice(-MAX_MESSAGES);
+    this.changed(teamId, team);
     return view(message);
   }
 
@@ -195,6 +207,52 @@ export class TeamStore {
     if (!m) return;
     if (m.from !== memberId) throw new TeamTokenError("Not your message.");
     team.messages = team.messages.filter((x) => x.id !== messageId);
+    this.changed(teamId, team);
+  }
+
+  /**
+   * Answers when a message is posted or withdrawn in the team after
+   * `since` (the version a phone last saw), or after `maxMs`, with the
+   * team's version now. At once if it has already moved on, or if `since`
+   * is ahead of it (the server restarted). `cancelled` ends the wait early
+   * (the phone went away). Throws NoSuchTeamError for a team that's gone.
+   */
+  waitForChange(teamId: string, since: number, maxMs = WAIT_MAX_MS, cancelled?: (stop: () => void) => void): Promise<number> {
+    this.sweep();
+    const team = this.live(teamId);
+    if (team.version !== since) return Promise.resolve(team.version);
+    let set = this.waiters.get(teamId);
+    if ((set?.size ?? 0) >= MAX_WAITERS_PER_TEAM || this.waiting >= MAX_WAITERS) return Promise.resolve(team.version);
+    if (!set) {
+      set = new Set();
+      this.waiters.set(teamId, set);
+    }
+    const waiters = set;
+    return new Promise<number>((answer) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = (version: number) => {
+        if (!waiters.delete(done)) return;
+        this.waiting--;
+        if (!waiters.size && this.waiters.get(teamId) === waiters) this.waiters.delete(teamId);
+        clearTimeout(timer);
+        answer(version);
+      };
+      waiters.add(done);
+      this.waiting++;
+      timer = setTimeout(() => done(this.teams.get(teamId)?.version ?? since), Math.max(0, Math.min(maxMs, WAIT_MAX_MS)));
+      cancelled?.(() => done(since));
+    });
+  }
+
+  /** Phones waiting now, for tests and limits. */
+  waitingCount(): number {
+    return this.waiting;
+  }
+
+  private changed(teamId: string, team: Team) {
+    team.version++;
+    const set = this.waiters.get(teamId);
+    if (set) for (const w of [...set]) w(team.version);
   }
 
   private live(teamId: string): Team {
@@ -220,6 +278,8 @@ export class TeamStore {
   /** A team's time is up: everything in it is deleted, and its code can't start it again. */
   private end(teamId: string) {
     this.teams.delete(teamId);
+    const set = this.waiters.get(teamId);
+    if (set) for (const w of [...set]) w(-1);
     this.ended.set(teamId, this.now());
   }
 

@@ -66,6 +66,8 @@ function webClipsModule(): typeof import("./webClips") | null {
 /** The audio module, loaded only when a clip is played (so nothing else, nor the tests, loads audio). */
 type AudioModule = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
 let audio: AudioModule | null = null;
+/** Tests gave a stand-in audio module: the clips play through it, the web included. */
+let audioFaked = false;
 function audioModule(): AudioModule {
   // On the web, Web Audio: iPhone Safari blocks <audio> started without a tap.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -90,6 +92,7 @@ export function setAudioForTests(
   clipSources: Record<RecordedVoice, Record<string, number>> | null,
 ) {
   audio = module;
+  audioFaked = module != null;
   files = clipSources;
   players.clear();
   playing.clear();
@@ -231,6 +234,21 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
 }
 
 /**
+ * Starts loading clips now, so they play without a wait later: an EMER's
+ * callsign is loaded while its beeps play.
+ */
+export function prepareClips(keys: readonly string[], voice: RecordedVoice = recordedVoice()) {
+  if (!naturalPromptsOn()) return;
+  const web = webClipsModule();
+  if (web) {
+    const sources = keys.map((k) => clipFiles()[voice]?.[k]).filter((s): s is number => s != null);
+    web.preloadWeb(sources);
+    return;
+  }
+  for (const k of keys) playerFor(k, voice);
+}
+
+/**
  * Plays an EMER's clips one after another (its callsign, then the phrase), on
  * silent too. "failed" as soon as one fails to start or stalls past
  * EMER_CLIP_MAX_MS (the rest aren't played): say the EMER with the voice.
@@ -243,6 +261,19 @@ export async function playEmerClips(
   if (!naturalPromptsOn() || !keys.length) return "failed";
   // The web app before any tap: no clip can play, so the voice says it at once.
   if (platformOs === "web" && !webAudioAwake()) return "failed";
+  // The web app: the words scheduled back to back as one sentence (5 Dec: "too slow").
+  const web = audioFaked ? null : webClipsModule();
+  if (web) {
+    const sources = keys.map((k) => clipFiles()[voice]?.[k]);
+    if (sources.some((s) => s == null)) return "failed";
+    void web.webAudio.setAudioModeAsync({ playsInSilentMode: true });
+    const seq = web.playSequence(sources as number[], EMER_CLIP_MAX_MS);
+    const entry = { stop: (cancelled: boolean) => (cancelled ? seq.stop() : undefined) };
+    playing.add(entry);
+    const result = await seq.done;
+    playing.delete(entry);
+    return result;
+  }
   try {
     await audioModule().setAudioModeAsync({ playsInSilentMode: true });
   } catch {

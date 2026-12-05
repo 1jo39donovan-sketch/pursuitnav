@@ -8,7 +8,17 @@
 import { getRandomBytes } from "expo-crypto";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { deleteMember, deleteMessage, getMembers, NoTeamError, postMessage, putMember, TeamError } from "../api/teams";
+import {
+  deleteMember,
+  deleteMessage,
+  getMembers,
+  NoTeamError,
+  postMessage,
+  putMember,
+  TeamError,
+  waitForTeam,
+} from "../api/teams";
+import { keepLinked } from "./instantLink";
 import { newRequestId, sendOnce, UNCONFIRMED } from "./sendOnce";
 import { onePerPerson } from "./people";
 import { signedOffValue, startsSignedOff } from "./duty";
@@ -17,7 +27,7 @@ import { noTeamAnswer } from "./rejoin";
 import { useLocation } from "../location/LocationProvider";
 import { useNavigation } from "../navigation/NavigationProvider";
 import { announceEmer, say } from "../navigation/speaker";
-import { playEmerBeeps } from "../navigation/alertSound";
+import { playEmerBeeps, readyEmerSound } from "../navigation/alertSound";
 import { emerClips } from "../navigation/clips";
 import { recordedVoice } from "../navigation/clipPlayer";
 import { BOROUGHS } from "../search/boroughs";
@@ -650,9 +660,22 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     void tick();
     refreshNow.current = () => tick();
     const timer = setInterval(() => void tick(), SHARE_EVERY_MS);
+    // The instant link: an EMER (or any message) posted by a colleague is
+    // loaded within a second, not at the next 15-second check.
+    const link = new AbortController();
+    // The beeps loaded now, so an EMER sounds the moment it arrives.
+    readyEmerSound();
+    void keepLinked({
+      wait: (since) => waitForTeam(teamId, since, link.signal),
+      changed: () => void tick(),
+      stopped: () => stopped,
+      pause: (ms) => new Promise((done) => setTimeout(done, ms)),
+      now: () => Date.now(),
+    });
     return () => {
       stopped = true;
       clearInterval(timer);
+      link.abort();
     };
   }, [code]);
 

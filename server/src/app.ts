@@ -31,6 +31,7 @@ import {
   TeamFullError,
   TeamStore,
   TeamTokenError,
+  WAIT_MAX_MS,
 } from "./teams.js";
 import { APP_EVENTS, type UsageStore } from "./usage.js";
 import { ValhallaError, type Matcher, type Router } from "./valhalla.js";
@@ -647,6 +648,39 @@ export function buildApp(
         return { ok: true };
       } catch (err) {
         if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-yours", message: err.message });
+        throw err;
+      }
+    },
+  );
+
+  // Waits until a message is posted or withdrawn in the team (an EMER, a
+  // note), then answers with the team's version, or after 25 s with nothing
+  // new. Each phone keeps one of these open, so an EMER reaches the team in
+  // about a second instead of at the next 15-second check. Says nothing
+  // about the messages themselves; the phone then loads the team as usual.
+  app.get<{ Params: { teamId: string }; Querystring: { since?: number } }>(
+    "/v1/teams/:teamId/wait",
+    {
+      schema: {
+        params: { type: "object", required: ["teamId"], properties: { teamId } },
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: { since: { type: "integer", minimum: -1, maximum: 1_000_000_000 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      try {
+        let stop: (() => void) | undefined;
+        req.raw.on("close", () => stop?.());
+        const version = await teams.waitForChange(req.params.teamId, req.query.since ?? -1, WAIT_MAX_MS, (s) => {
+          stop = s;
+        });
+        if (version < 0) return reply.code(404).send({ error: "no-team", message: "This team has ended." });
+        return { version };
+      } catch (err) {
+        if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         throw err;
       }
     },

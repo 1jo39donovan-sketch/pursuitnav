@@ -394,7 +394,10 @@ export function signalFeatures(
     out.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: [e.emer.place!.lng, e.emer.place!.lat] },
-      properties: { id: `emer:${e.emer.id}`, name: `EMER ${e.who}`, emer: true },
+      // Just "EMER": its place may be where it was set, not where the sender is,
+      // so a callsign there would put them in the wrong place (Josh, 5 Dec).
+      // The banner, the list and the spoken alert still say who raised it.
+      properties: { id: `emer:${e.emer.id}`, name: "EMER", emer: true },
     });
   return out;
 }

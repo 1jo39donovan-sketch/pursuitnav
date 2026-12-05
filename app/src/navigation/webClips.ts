@@ -150,15 +150,19 @@ export const webAudio = {
 
 let installed = false;
 let speechReady = false;
+/** What to load once a tap has woken Web Audio: the chosen voice's clips, the EMER beeps. */
+const preloads: (() => readonly Source[])[] = [];
+let loadedOnce = false;
 /**
  * Wakes Web Audio (and Safari's speech) on every tap until it's running: a
  * phone call or the screen locking can put it back to sleep. `preload` gives
  * the clips to load once it's awake, so the first one plays without a wait.
  */
 export function wakeOnTap(preload: () => readonly Source[]) {
+  preloads.push(preload);
+  if (loadedOnce) for (const s of preload()) void load(s);
   if (installed || typeof document === "undefined") return;
   installed = true;
-  let loaded = false;
   const wake = () => {
     const c = context();
     if (c && c.state !== "running") {
@@ -185,13 +189,76 @@ export function wakeOnTap(preload: () => readonly Source[]) {
         // The first prompt said after a tap does the same.
       }
     }
-    if (!loaded) {
-      loaded = true;
-      for (const s of preload()) void load(s);
+    if (!loadedOnce) {
+      loadedOnce = true;
+      for (const p of preloads) for (const s of p()) void load(s);
     }
   };
   document.addEventListener("touchend", wake, true);
   document.addEventListener("click", wake, true);
+}
+
+/** Starts loading clips now (an EMER's callsign while its beeps play). */
+export function preloadWeb(sources: readonly Source[]) {
+  for (const s of sources) void load(s);
+}
+
+/** A gap between an EMER's words: enough to hear them apart, short enough to sound like one sentence. */
+export const SEQUENCE_GAP_S = 0.04;
+
+/**
+ * Plays clips back to back as one sentence (an EMER's callsign and "needs
+ * urgent assistance"), each scheduled to start as the one before ends, with
+ * no wait between them. "failed" if Web Audio isn't awake or a clip can't
+ * load within `loadMs`; "cancelled" if stopped. `stop` ends it at once.
+ */
+export function playSequence(
+  sources: readonly Source[],
+  loadMs: number,
+): { done: Promise<"played" | "failed" | "cancelled">; stop: () => void } {
+  let finish: (r: "played" | "failed" | "cancelled") => void = () => {};
+  const done = new Promise<"played" | "failed" | "cancelled">((r) => (finish = r));
+  let over = false;
+  let nodes: AudioBufferSourceNode[] = [];
+  const end = (r: "played" | "failed" | "cancelled") => {
+    if (over) return;
+    over = true;
+    for (const n of nodes) {
+      n.onended = null;
+      try {
+        n.stop();
+      } catch {
+        // Not started, or already ended.
+      }
+    }
+    nodes = [];
+    finish(r);
+  };
+  const c = context();
+  if (!c || c.state !== "running" || !sources.length) {
+    end("failed");
+    return { done, stop: () => {} };
+  }
+  const timer = setTimeout(() => end("failed"), loadMs);
+  void Promise.all(sources.map(load)).then((buffers) => {
+    clearTimeout(timer);
+    if (over) return;
+    if (buffers.some((b) => !b) || c.state !== "running") return end("failed");
+    let at = c.currentTime + 0.02;
+    nodes = buffers.map((b) => {
+      const node = c.createBufferSource();
+      node.buffer = b;
+      node.connect(c.destination);
+      node.start(at);
+      at += b!.duration + SEQUENCE_GAP_S;
+      return node;
+    });
+    nodes[nodes.length - 1]!.onended = () => {
+      nodes = [];
+      end("played");
+    };
+  });
+  return { done, stop: () => end("cancelled") };
 }
 
 /** For tests: forget the context, loaded clips and the tap listener. */
@@ -200,4 +267,6 @@ export function resetWebAudioForTests() {
   buffers.clear();
   installed = false;
   speechReady = false;
+  preloads.length = 0;
+  loadedOnce = false;
 }

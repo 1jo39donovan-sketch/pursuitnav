@@ -140,7 +140,8 @@ describe("on the maps", () => {
     expect(f.map((x) => [x.geometry.type, x.properties])).toEqual([
       ["LineString", { line: "search" }],
       ["LineString", { line: "fresh" }],
-      ["Point", { id: `emer:${e.id}`, name: "EMER NI14", emer: true }],
+      // Just "EMER" on the map: its place may not be where NI14 is (5 Dec).
+      ["Point", { id: `emer:${e.id}`, name: "EMER", emer: true }],
     ]);
   });
 });

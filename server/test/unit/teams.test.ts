@@ -240,3 +240,94 @@ describe("a team the server forgot (restart) is remade as it was (H3)", () => {
     expect(store.get(team).members.map((m) => m.blob)).toEqual(["new"]);
   });
 });
+
+describe("an EMER reaches the team at once (5 Dec: over 15 s before)", () => {
+  it("answers a waiting phone as soon as a message is posted, not at the next 15-second check", async () => {
+    const store = new TeamStore();
+    const team = randomId();
+    const me = randomId();
+    store.put(team, me, T, "me", true);
+    const first = await store.waitForChange(team, -1);
+    expect(first).toBe(0);
+    let answered: number | null = null;
+    const waiting = store.waitForChange(team, first).then((v) => (answered = v));
+    await Promise.resolve();
+    expect(answered).toBeNull();
+    store.postMessage(team, me, T, "sealed EMER");
+    await waiting;
+    expect(answered).toBe(1);
+    expect(store.waitingCount()).toBe(0);
+  });
+
+  it("tells a phone at once when it has missed a change, or the server restarted", async () => {
+    const store = new TeamStore();
+    const team = randomId();
+    const me = randomId();
+    store.put(team, me, T, "me", true);
+    store.postMessage(team, me, T, "a");
+    expect(await store.waitForChange(team, 0)).toBe(1);
+    // A phone that saw version 7 before a restart.
+    expect(await store.waitForChange(team, 7)).toBe(1);
+  });
+
+  it("answers with nothing new after the time limit, and lets go when the phone goes away", async () => {
+    const store = new TeamStore();
+    const team = randomId();
+    store.put(team, randomId(), T, "me", true);
+    expect(await store.waitForChange(team, 0, 20)).toBe(0);
+    let stop: () => void = () => {};
+    const gone = store.waitForChange(team, 0, 10_000, (s) => (stop = s));
+    expect(store.waitingCount()).toBe(1);
+    stop();
+    expect(await gone).toBe(0);
+    expect(store.waitingCount()).toBe(0);
+  });
+
+  it("withdrawing a message counts as a change too (a stand-down)", async () => {
+    const store = new TeamStore();
+    const team = randomId();
+    const me = randomId();
+    store.put(team, me, T, "me", true);
+    const m = store.postMessage(team, me, T, "a");
+    const waiting = store.waitForChange(team, 1);
+    store.deleteMessage(team, m.id, me, T);
+    expect(await waiting).toBe(2);
+  });
+
+  it("a retried post that was already stored wakes nobody", async () => {
+    const store = new TeamStore();
+    const team = randomId();
+    const me = randomId();
+    store.put(team, me, T, "me", true);
+    store.postMessage(team, me, T, "a", undefined, "req-12345678");
+    store.postMessage(team, me, T, "a", undefined, "req-12345678");
+    expect(await store.waitForChange(team, -1)).toBe(1);
+  });
+
+  it("over HTTP: the wait answers when a colleague posts", async () => {
+    const config = { bounds: [-1, 51, 1, 52], placesFile: "/nonexistent" } as unknown as ServerConfig;
+    const store = new TeamStore();
+    const app = buildApp(
+      config,
+      { route: async () => ({}) as never, traceEdges: async () => [] },
+      undefined,
+      undefined,
+      undefined,
+      store,
+    );
+    const team = randomId();
+    const me = randomId();
+    store.put(team, me, T, "me", true);
+    const res0 = await app.inject({ method: "GET", url: `/v1/teams/${team}/wait?since=-1` });
+    expect(res0.json()).toEqual({ version: 0 });
+    const pending = app.inject({ method: "GET", url: `/v1/teams/${team}/wait?since=0` });
+    await new Promise((r) => setTimeout(r, 20));
+    await app.inject({ method: "POST", url: `/v1/teams/${team}/messages`, payload: { memberId: me, token: T, blob: "sealed" } });
+    const res = await pending;
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ version: 1 });
+    const gone = await app.inject({ method: "GET", url: `/v1/teams/${randomId()}/wait?since=0` });
+    expect(gone.statusCode).toBe(404);
+    await app.close();
+  });
+});

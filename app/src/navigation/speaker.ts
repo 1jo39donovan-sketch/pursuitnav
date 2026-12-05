@@ -6,7 +6,14 @@
 import * as Speech from "expo-speech";
 
 import { store } from "../storage/store";
-import { playEmerClips, playPromptClip, recordedVoice, stopClips, type EmerClipsResult } from "./clipPlayer";
+import {
+  playEmerClips,
+  playPromptClip,
+  prepareClips,
+  recordedVoice,
+  stopClips,
+  type EmerClipsResult,
+} from "./clipPlayer";
 import { pronounced } from "./spokenText";
 
 export interface VoiceOption {
@@ -360,6 +367,8 @@ export async function announceEmer(
   const run = ++emerRun;
   emerPlaying = true;
   let result: EmerClipsResult | "voice" = "voice";
+  // Loaded while the beeps play, so the callsign follows them without a wait.
+  if (clips) prepareClips(clips);
   try {
     await beeps();
     if (run !== emerRun) return;
