@@ -37,8 +37,9 @@ describe("callsigns in the NATO alphabet", () => {
     expect(callsignParts("CN-21-E")).toEqual(callsignParts("CN21E"));
   });
 
-  it("only knows the BCU codes in the list, seeded with CN and AW", () => {
-    expect(BCU_CODES).toEqual(["CN", "AW"]);
+  it("only knows the BCU codes in the list: the Met's 12 (5 Dec 2026)", () => {
+    expect(BCU_CODES).toHaveLength(12);
+    expect(BCU_CODES).not.toContain("NI");
     expect(spokenCallsign("NI14N")).toBe("November India one four November");
     expect(spokenCallsign("NI14N", ["NI"])).toBe("November India one four Nights");
   });
