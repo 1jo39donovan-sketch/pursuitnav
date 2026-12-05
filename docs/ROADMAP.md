@@ -105,7 +105,7 @@ Built and live 3–4 December 2026 (PRs #170–#173, #175), from testers' feedba
 - **Teams:** each team lasts 12 hours, then it and everything in it is deleted everywhere.
 - **Speed (4 Dec):** the maps re-sent every layer on every GPS fix. Now each layer is sent only when it changes. In a production build on the Search screen with the demo drive, the main thread went from about 4.6 s busy in every 20 s to none.
 
-**4–5 December 2026** (PRs #174–#180), from the PM's voice briefs and stress test and Josh's iPhone testing. Details: `docs/VOICE.md`.
+**4–5 December 2026** (PRs #174–#183), from the PM's voice briefs and stress test and Josh's iPhone testing. Details: `docs/VOICE.md`.
 - **Recorded voices (#174):** Emma (the default) and George. Callsigns are read in the NATO alphabet, with BCU shift words ("Charlie November two one Earlies"). An EMER is three beeps, then the callsign and "needs urgent assistance".
 - **Stress-test fixes (#176):**
   - each EMER, note or search is stored once, however often it's retried;
@@ -118,7 +118,12 @@ Built and live 3–4 December 2026 (PRs #170–#173, #175), from testers' feedba
 - **Instant EMER (#179):** each phone keeps one request open to the server (`/v1/teams/:id/wait`), so an EMER or message reaches the team in about a second, not up to 15. Positions are still shared every 15 seconds.
   - The beeps are loaded ahead, and the callsign follows them sooner, as one sentence.
   - The EMER map pin says "EMER", not the sender's callsign.
-- **Every direction in the recorded voice (#180):** stitched from short phrases by turn type and distance ("In 200 yards" + "turn right"), without road names, which stay on screen. 50 phrases per voice are placeholders until recorded; until then the phone's voice says what isn't recorded.
+- **Every direction in the recorded voice (#180, #182):** stitched from short phrases by turn type and distance ("In 200 yards" + "turn right"), without road names, which stay on screen. All 50 phrases are recorded per voice.
+- **Approved v4 clips and seamless joins (#182):** Josh heard crackles and breaks between words.
+  - The v4 clips, approved by ear, replace the rest, and the unused single letters and digits are removed: 101 per voice, 2.87 MB.
+  - Each clip is cut to its exact length (`clipLengths.ts`), and the next word starts 5 ms before the last ends, with no gap. Exact to the sample on the web; close on phones, where it needs a new library (Josh's yes).
+  - Stops fade over 5 ms.
+- **Team messages in the recorded voice (#183):** "Team message from" + callsign + "Go to the location on your screen" (or the caution or note line), and "Caution near here". Addresses and notes stay on screen. Five phrases per voice are placeholders until recorded.
 - **Josh's decisions (5 Dec):**
   - **B16:** one live EMER per phone.
   - **B17:** no faster refresh on the answering phone.
@@ -126,7 +131,8 @@ Built and live 3–4 December 2026 (PRs #170–#173, #175), from testers' feedba
   - **UX29:** as above.
 
 **Next:**
-- the 50 direction recordings from Emma and George;
+- the five team-message recordings from Emma and George;
+- Josh's yes on a library for exact joins on phones;
 - the full list of BCU codes;
 - Josh's real-phone EMER test;
 - the PM's further findings;
