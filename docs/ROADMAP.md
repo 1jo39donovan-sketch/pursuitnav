@@ -130,13 +130,20 @@ Built and live 3–4 December 2026 (PRs #170–#173, #175), from testers' feedba
   - **W36:** keep "Account".
   - **UX29:** as above.
 
-**Done since:** the full list of BCU codes, supplied on 5 Dec; all 12 Met BCUs read their shift words.
+**Done since (5 Dec, live):**
+- **Repeated words on phones (#184):** a word said twice ("one one" in CN11E) no longer cuts off the first.
+- **All 12 Met BCUs (#185):** every code reads its shift word; SE, NE and CE are still read as letters.
+- **Teams survive server updates (#186):** a saved copy of each team's sealed data, restored after a restart, deleted when the team ends. The privacy page, site and Force IT pack say so.
+- **Team messages in the recorded voice (#187):** all five phrases recorded in both voices. Clips are now 106 per voice, 3.11 MB, about 38 KB under the 3 MiB limit.
 
 **Next:**
-- **Team-message recordings:** the PM is recording the five phrases. They'll come as a separate pack for Josh to approve.
 - **Seamless phone joins:** held until Josh has listened on Android. The new audio library goes in only if he still hears crackle.
 - **Store accounts:** the D-U-N-S number was issued on 2 Dec. Next are the Apple developer enrolment and the Google Play organisation account, both starting now (Josh).
-- **Android Auto:** prototype started, aiming for use in January. It needs the Play account and Google's review for navigation apps.
+- **Android Auto:** prototype on branch `auto/prototype`, aiming for use in January (`docs/ANDROID_AUTO.md`).
+  - The first car screen is written and builds.
+  - An Android emulator and Google's car simulator are set up on Josh's Mac.
+  - Next: an Opsvale test Google account signs in to install Android Auto, then the first screen in the simulator.
+  - After that: the Play account and Google's review for navigation apps.
 - **CarPlay:** after the Apple enrolment and Apple's CarPlay permission.
 - Josh's real-phone EMER test;
 - the PM's further findings;
