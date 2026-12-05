@@ -11,8 +11,8 @@ import { Platform } from "react-native";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 
 import { store } from "../storage/store";
-import { joinStartsMs, STOP_RAMP_S } from "./clipJoin";
-import { CLIP_SAMPLES } from "./clipLengths";
+import { AAC_PRIMING_SAMPLES, joinStartsMs, STOP_RAMP_S } from "./clipJoin";
+import { CLIP_SAMPLE_RATE, CLIP_SAMPLES } from "./clipLengths";
 import { clipForText, isRecorded, recordedVoiceOf, type RecordedVoice } from "./clips";
 
 /** Session → Account → Map and voice: "Natural recorded prompts" (on unless turned off). */
@@ -177,8 +177,14 @@ function playClip(
   /** If given: not started within this long counts as failed, and `onNoStart` is told. */
   start?: { ms: number; onNoStart: () => void },
   onPlay?: () => void,
+  word?: {
+    /** Its own player (a word said twice in one prompt), instead of the shared one for its key. */
+    player?: AudioPlayer;
+    /** Its exact length in samples at 24 kHz (clipLengths.ts): it ends there, padding never heard. */
+    samples?: number;
+  },
 ): { stop: (cancelled: boolean) => void } | null {
-  const p = playerFor(key, voice);
+  const p = word?.player ?? playerFor(key, voice);
   if (!p) return null;
   uses.set(p, (uses.get(p) ?? 0) + 1);
   let over = false;
@@ -186,12 +192,14 @@ function playClip(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
   let started = false;
+  let exactEnd: ReturnType<typeof setTimeout> | undefined;
   const entry = {
     stop: (cancelled: boolean) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
       clearTimeout(startTimer);
+      clearTimeout(exactEnd);
       sub?.remove();
       playing.delete(entry);
       if (cancelled) fadeOutPlayer(p);
@@ -221,14 +229,22 @@ function playClip(
     entry.stop(false);
     return null;
   }
-  // Wound back to the start first: a word used twice in a callsign must
-  // play from its beginning. A failed seek is a failed start.
-  p.seekTo(0).then(
+  // Wound back to the start first. A player that didn't drop the AAC
+  // encoder's priming (the file's own trim data) starts after it, so the
+  // word itself starts on time. A failed seek is a failed start.
+  p.seekTo(startOffsetS(p, word?.samples)).then(
     () => {
       if (over) return;
       try {
         p.play();
         onPlay?.();
+        // Ends at its exact length: the trailing padding is never heard, and
+        // it's paused where its own 5 ms fade has already reached silence.
+        // Only if it really started: a stalled player is still caught by maxMs.
+        if (word?.samples)
+          exactEnd = setTimeout(() => {
+            if (started || isPlaying(p)) end(true);
+          }, (word.samples / CLIP_SAMPLE_RATE) * 1000);
         // The time limit runs from when it actually starts playing.
         clearTimeout(timer);
         timer = setTimeout(() => end(false), maxMs);
@@ -248,6 +264,32 @@ function playClip(
 }
 
 type JoinResult = "played" | "failed" | "cancelled";
+
+/** Whether a player says it's playing or has moved on from its start. */
+function isPlaying(p: AudioPlayer): boolean {
+  try {
+    return p.playing === true || p.currentTime > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where to start a clip, in seconds: after the AAC priming (1,024 samples)
+ * if the player kept it (its length is the exact one plus at least that),
+ * else at 0. Android's and Apple's players normally drop it already.
+ */
+function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
+  if (!samples) return 0;
+  let duration = 0;
+  try {
+    duration = p.duration;
+  } catch {
+    return 0;
+  }
+  if (!Number.isFinite(duration) || duration <= 0) return 0;
+  return duration * CLIP_SAMPLE_RATE - samples >= AAC_PRIMING_SAMPLES ? AAC_PRIMING_SAMPLES / CLIP_SAMPLE_RATE : 0;
+}
 
 /**
  * Plays clips as one sentence, the words joined with no gap (PM, 5 Dec:
@@ -290,6 +332,33 @@ function playJoined(
     return null;
   }
   for (const k of keys) playerFor(k, voice);
+  // A word said twice in one prompt ("one one" in CN11E, "then" twice) gets
+  // its own player for each repeat, made now so it has loaded by its turn:
+  // one shared player would be wound back over the first while it's still
+  // being said. Released once the prompt is over.
+  const extra = new Map<number, AudioPlayer>();
+  const seen = new Set<string>();
+  keys.forEach((k, i) => {
+    if (seen.has(k)) {
+      try {
+        extra.set(i, audioModule().createAudioPlayer(sources[i]!));
+      } catch {
+        // Can't make one: the word plays on the shared player after the first ends.
+      }
+    }
+    seen.add(k);
+  });
+  const release = () => {
+    // After any 5 ms fade has finished with them.
+    setTimeout(() => {
+      for (const p of extra.values())
+        try {
+          p.remove();
+        } catch {
+          // Already gone.
+        }
+    }, 50);
+  };
   // Exact lengths for every word: start each on time. Otherwise, one after another.
   const starts = samples.every((n) => n != null) ? joinStartsMs(samples as number[]) : null;
   return new Promise<JoinResult>((resolve) => {
@@ -301,6 +370,7 @@ function playJoined(
       over = true;
       timers.forEach(clearTimeout);
       if (r === "failed") for (const e of live) e.stop(true);
+      release();
       resolve(r);
     };
     let ended = 0;
@@ -324,6 +394,7 @@ function playJoined(
               for (let j = 1; j < keys.length; j++) timers.push(setTimeout(() => startWord(j), starts[j]));
             }
           : undefined,
+        { player: extra.get(i), samples: samples[i] },
       );
       if (!entry) return finish("failed");
       live.push(entry);

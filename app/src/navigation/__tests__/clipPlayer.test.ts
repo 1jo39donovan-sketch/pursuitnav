@@ -348,3 +348,135 @@ describe("directions and EMERs joined with no gap on a phone (PM, 5 Dec: crackle
     expect(joinedLength(lengths, 120)).toBe(lengths.reduce((a, b) => a + b, 0) - 3 * 120);
   });
 });
+
+describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off)", () => {
+  const KEYS = ["phonetic-charlie", "phonetic-november", "phonetic-one", "shift-earlies", "needs-urgent-assistance", "in-300-yards", "turn-left", "then", "turn-right", "keep-left"];
+  const SOURCES3 = { emma: Object.fromEntries(KEYS.map((k, i) => [k, i + 1])), george: {} };
+  const ms = (k: string) => (CLIP_SAMPLES.emma[k]! / 24000) * 1000;
+
+  /** Each player plays its clip for the clip's exact length; logs starts and ends per instance. */
+  function pooledAudio() {
+    const events: string[] = [];
+    let made = 0;
+    const removed: number[] = [];
+    const live = new Set<number>();
+    const module = {
+      setAudioModeAsync: vi.fn(() => Promise.resolve()),
+      createAudioPlayer: vi.fn((source: number) => {
+        const key = KEYS[source - 1]!;
+        const id = ++made;
+        let listener: Listener | null = null;
+        let t: ReturnType<typeof setTimeout> | undefined;
+        let playingNow = false;
+        return {
+          id,
+          get playing() {
+            return playingNow;
+          },
+          currentTime: 0,
+          duration: 0,
+          set volume(_v: number) {},
+          addListener: (_e: string, l: Listener) => {
+            listener = l;
+            return { remove: () => (listener = null) };
+          },
+          seekTo: () => {
+            // Winding back a player that's mid-word would cut it off.
+            if (playingNow) events.push(`CUT ${key}#${id}`);
+            return Promise.resolve();
+          },
+          play: () => {
+            events.push(`start ${key}#${id} @${Date.now()}`);
+            playingNow = true;
+            live.add(id);
+            t = setTimeout(() => {
+              playingNow = false;
+              live.delete(id);
+              events.push(`end ${key}#${id}`);
+              listener?.({ didJustFinish: true });
+            }, ms(key));
+          },
+          pause: () => {
+            clearTimeout(t);
+            playingNow = false;
+            live.delete(id);
+          },
+          remove: () => removed.push(id),
+        };
+      }),
+    };
+    return { module, events, removed, live, made: () => made };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    settings.clear();
+  });
+  afterEach(() => {
+    stopClips();
+    vi.useRealTimers();
+    setAudioForTests(null, null);
+  });
+
+  it("CN11E: 'one one' plays both in full, in order, on separate players, released afterwards", async () => {
+    const audio = pooledAudio();
+    setAudioForTests(audio.module as never, SOURCES3 as never);
+    const keys = ["phonetic-charlie", "phonetic-november", "phonetic-one", "phonetic-one", "shift-earlies", "needs-urgent-assistance"];
+    const result = playEmerClips(keys);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(await result).toBe("played");
+    expect(audio.events.some((e) => e.startsWith("CUT"))).toBe(false);
+    const starts = audio.events.filter((e) => e.startsWith("start")).map((e) => e.split(" ")[1]!.split("#")[0]);
+    expect(starts).toEqual(keys);
+    const ones = audio.events.filter((e) => e.startsWith("start phonetic-one")).map((e) => e.split("#")[1]!.split(" ")[0]);
+    expect(new Set(ones).size).toBe(2);
+    // Each "one" ends in full.
+    expect(audio.events.filter((e) => e.startsWith("end phonetic-one"))).toHaveLength(2);
+    // The repeat's own player is released; nothing is left playing.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(audio.removed).toEqual([Number(ones[1])]);
+    expect(audio.live.size).toBe(0);
+  });
+
+  it("'then' twice in a direction: every word in full and in order", async () => {
+    const audio = pooledAudio();
+    setAudioForTests(audio.module as never, SOURCES3 as never);
+    const keys = ["in-300-yards", "turn-left", "then", "turn-right", "then", "keep-left"];
+    const done = vi.fn();
+    expect(playPromptClips(keys, done, () => {})).toBe(true);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(audio.events.some((e) => e.startsWith("CUT"))).toBe(false);
+    expect(audio.events.filter((e) => e.startsWith("start")).map((e) => e.split(" ")[1]!.split("#")[0])).toEqual(keys);
+    expect(audio.events.filter((e) => e.startsWith("end then"))).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(audio.removed).toHaveLength(1);
+  });
+
+  it("the next word starts by the exact length, not when the player reports finishing", async () => {
+    const audio = pooledAudio();
+    setAudioForTests(audio.module as never, SOURCES3 as never);
+    playPromptClips(["in-300-yards", "turn-left"], () => {}, () => {});
+    await vi.advanceTimersByTimeAsync(5000);
+    const at = audio.events.filter((e) => e.startsWith("start")).map((e) => Number(e.split("@")[1]));
+    expect(Math.abs(at[1]! - at[0]! - (ms("in-300-yards") - 5))).toBeLessThanOrEqual(1);
+  });
+
+  it("hush stops every word, repeats included, and releases their players", async () => {
+    const audio = pooledAudio();
+    setAudioForTests(audio.module as never, SOURCES3 as never);
+    const result = playEmerClips(["phonetic-one", "phonetic-one", "phonetic-one"]);
+    await vi.advanceTimersByTimeAsync(ms("phonetic-one") + 50);
+    stopClips();
+    expect(await result).toBe("cancelled");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(audio.live.size).toBe(0);
+    // Two repeats, two players released.
+    expect(audio.removed).toHaveLength(2);
+    // Nothing more starts after the hush.
+    const before = audio.events.length;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(audio.events.length).toBe(before);
+  });
+});
