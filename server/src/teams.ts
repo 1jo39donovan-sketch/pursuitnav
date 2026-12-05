@@ -4,7 +4,10 @@
 // Everything a member shares (callsign, position, the track they drove) is
 // encrypted on the phone with a key that's in the team code and never sent
 // here. The server holds only sealed blobs, in memory, under a team ID that is
-// a hash of the code: it can't read them, and a restart forgets them all.
+// a hash of the code: it can't read them. Since 5 Dec 2026 it also saves the
+// same sealed data to a file on its own disk (TEAMS_FILE), so a deploy or
+// restart brings every team back as it was; a team's saved data goes when the
+// team ends.
 // A team ends 12 hours after it starts (4 Dec 2026; it was a week), and
 // everything in it (positions, tracks, messages, Locates, EMERs, area
 // searches) is deleted then. Its code can't start it again. A member whose
@@ -15,6 +18,8 @@
 // it, and each is deleted after its time is up: 12 hours at most, whatever
 // the phone asks for.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 /** How long a team lasts from when it's started. */
 export const TEAM_HOURS = 12;
@@ -82,6 +87,22 @@ const MAX_WAITERS = 20_000;
 
 const view = ({ requestId: _r, ...m }: StoredMessage): MessageView => m;
 
+/** How soon a change is saved: one write for a burst of shares, and never more than this lost to a crash. */
+export const SAVE_DELAY_MS = 1_000;
+
+/** The saved file: what the server holds in memory, as JSON. */
+interface SavedTeams {
+  v: 1;
+  teams: {
+    id: string;
+    expiresAt: number;
+    version: number;
+    members: { memberId: string; tokenHash: string; blob: string; updatedAt: number }[];
+    messages: StoredMessage[];
+  }[];
+  ended: [string, number][];
+}
+
 export class TeamFullError extends Error {}
 export class TeamTokenError extends Error {}
 export class NoSuchTeamError extends Error {}
@@ -97,7 +118,95 @@ export class TeamStore {
   private ended = new Map<string, number>();
   private sweptAt = 0;
 
-  constructor(private readonly now = () => Date.now()) {}
+  /** A save is due (waiting SAVE_DELAY_MS so a burst of shares is one write). */
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * `file`: where teams are saved, so a deploy or restart brings every team
+   * back as it was (Josh, 5 Dec 2026: testers lost their team mid-shift on
+   * each deploy). Without one, teams live in memory only (tests).
+   */
+  constructor(
+    private readonly now = () => Date.now(),
+    private readonly file?: string,
+  ) {
+    if (file) this.restore(file);
+  }
+
+  /**
+   * Saves every live team now: the same sealed blobs, hashed tokens and
+   * times the server holds in memory, nothing more. Written to a new file
+   * and swapped in, so a crash mid-write never leaves half a file. Ended
+   * teams aren't in it: when a team ends, its saved data goes with it.
+   */
+  saveNow() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    if (!this.file) return;
+    const snapshot: SavedTeams = {
+      v: 1,
+      teams: [...this.teams].map(([id, t]) => ({
+        id,
+        expiresAt: t.expiresAt,
+        version: t.version,
+        members: [...t.members].map(([memberId, m]) => ({
+          memberId,
+          tokenHash: m.tokenHash.toString("hex"),
+          blob: m.blob,
+          updatedAt: m.updatedAt,
+        })),
+        messages: t.messages,
+      })),
+      ended: [...this.ended],
+    };
+    try {
+      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+      const tmp = `${this.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(snapshot), { mode: 0o600 });
+      renameSync(tmp, this.file);
+    } catch (err) {
+      // Teams carry on in memory; only a restart would lose them, as before.
+      console.error(`Couldn't save teams: ${(err as Error).message}`);
+    }
+  }
+
+  /** Something changed: saved within SAVE_DELAY_MS. */
+  private changedSoSave() {
+    if (!this.file || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => this.saveNow(), SAVE_DELAY_MS);
+    this.saveTimer.unref?.();
+  }
+
+  /** Brings back the teams saved before a restart; any that ended meanwhile are deleted, and their codes stay dead. */
+  private restore(file: string) {
+    let saved: SavedTeams;
+    try {
+      if (!existsSync(file)) return;
+      saved = JSON.parse(readFileSync(file, "utf8")) as SavedTeams;
+      if (saved.v !== 1 || !Array.isArray(saved.teams)) throw new Error("unknown format");
+    } catch (err) {
+      console.error(`Couldn't restore teams, starting empty: ${(err as Error).message}`);
+      return;
+    }
+    const now = this.now();
+    for (const [id, at] of saved.ended ?? []) if (now - at <= ENDED_KEPT_MS) this.ended.set(id, at);
+    for (const t of saved.teams) {
+      if (t.expiresAt < now) {
+        this.ended.set(t.id, now);
+        continue;
+      }
+      this.teams.set(t.id, {
+        expiresAt: t.expiresAt,
+        version: t.version ?? 0,
+        members: new Map(
+          t.members.map((m) => [m.memberId, { tokenHash: Buffer.from(m.tokenHash, "hex"), blob: m.blob, updatedAt: m.updatedAt }]),
+        ),
+        messages: t.messages.filter((m) => m.expiresAt > now),
+      });
+    }
+    // Rewrite at once, so ended teams' data is gone from the file too.
+    this.saveNow();
+  }
 
   /**
    * Stores a member's sealed blob. A team is only made when its starter asks
@@ -142,6 +251,7 @@ export class TeamStore {
       throw new TeamFullError("This team is full.");
     }
     team.members.set(memberId, { tokenHash, blob, updatedAt: this.now() });
+    this.changedSoSave();
     return { expiresAt: team.expiresAt };
   }
 
@@ -251,6 +361,7 @@ export class TeamStore {
 
   private changed(teamId: string, team: Team) {
     team.version++;
+    this.changedSoSave();
     const set = this.waiters.get(teamId);
     if (set) for (const w of [...set]) w(team.version);
   }
@@ -273,11 +384,13 @@ export class TeamStore {
     if (!m) return;
     if (!timingSafeEqual(m.tokenHash, hash(token))) throw new TeamTokenError("Not your entry.");
     this.teams.get(teamId)!.members.delete(memberId);
+    this.changedSoSave();
   }
 
   /** A team's time is up: everything in it is deleted, and its code can't start it again. */
   private end(teamId: string) {
     this.teams.delete(teamId);
+    this.changedSoSave();
     const set = this.waiters.get(teamId);
     if (set) for (const w of [...set]) w(-1);
     this.ended.set(teamId, this.now());
@@ -302,6 +415,8 @@ export class TeamStore {
       for (const [mid, m] of team.members) if (now - m.updatedAt > MEMBER_STALE_MS) team.members.delete(mid);
       team.messages = team.messages.filter((m) => m.expiresAt > now);
     }
+    // What was dropped goes from the saved file too.
+    this.changedSoSave();
   }
 }
 

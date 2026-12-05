@@ -13,7 +13,7 @@ For a force's IT security team, data protection officer (DPO) or information man
 | Analytics | No third-party analytics or advertising SDKs. Anonymous daily counts only (see "Usage counts") |
 | Where data lives | Searches, the log, settings and saved spots stay on the phone. The server keeps no positions, addresses or request logs |
 | Server | One virtual server at Hetzner (EU: Germany or Finland), run by OPSVALE LTD. HTTPS only |
-| Team sessions | Opt-in. End-to-end encrypted (XChaCha20-Poly1305) with a key from the team code. The server holds only sealed data, in memory |
+| Team sessions | Opt-in. End-to-end encrypted (XChaCha20-Poly1305) with a key from the team code. The server holds only sealed data, in memory, with a saved copy on its own disk so a restart doesn't break up a team; deleted when the team ends (12 hours at most) |
 | Background location | None. Location is used only while the app is open. On Android, a foreground service ("BlueRoute: directions on") keeps GPS and voice running while navigating or in Pursuit, and stops with them |
 | Platforms | Android app (`com.blueroute.patrol`: a test APK now, Google Play once OPSVALE's developer account exists); iPhone app (same ID: built and checked weekly, App Store once the Apple account exists); web app at https://bluerouteapp.com/app for desks |
 | Certifications | **None yet.** Cyber Essentials is planned (see "Not in place yet") |

@@ -1,6 +1,6 @@
 // Team signals: Locate, EMER and area searches. Sent and kept like team
 // messages (sealed on the phone with the team key, so the server can't read
-// them; in memory only; gone after 12 hours at most), but they drive the app
+// them; kept like messages; gone after 12 hours at most), but they drive the app
 // rather than being read as notes. An older app can't read them and ignores
 // them. Pure, so it can be tested.
 import { spokenCallsign } from "../navigation/callsign";

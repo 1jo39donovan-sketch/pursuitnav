@@ -51,6 +51,8 @@ export interface ServerConfig {
   imageryKey?: string;
   /** SQLite file for usage counts (daily totals, hashed install IDs for 30 days). */
   usageDb?: string;
+  /** Where live teams are saved, so a deploy or restart doesn't lose them (sealed blobs only). */
+  teamsFile?: string;
   /** Bearer token for GET /stats; the endpoint is off without one. */
   statsToken?: string;
   /** The code version running (a commit, set by scripts/update.sh), shown by GET /health. */
@@ -109,6 +111,7 @@ export function loadConfig(): ServerConfig {
     learning: process.env.LEARNING === "1",
     learnedDir: process.env.LEARNED_DIR ?? "/data/learned",
     usageDb: process.env.USAGE_DB ?? "/data/usage/usage.sqlite",
+    teamsFile: process.env.TEAMS_FILE ?? "/data/teams/teams.json",
     statsToken: process.env.STATS_TOKEN || undefined,
     version: process.env.VERSION || undefined,
     corsOrigins: process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean) : undefined,

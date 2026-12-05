@@ -110,9 +110,10 @@ has no database of users. Connections use HTTPS.</p>
 <h2>Team sessions (only if you start or join one)</h2>
 <p>In a team, while BlueRoute is open, your phone shares your callsign, position (and how accurate it is) and the way you’ve
 driven in the last two hours with the others in the team, every 15 seconds. It’s encrypted on your phone with a key that’s part of the team
-code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory only (a
-restart forgets it), drops your entry when you leave, and ends the team 12 hours after it was started, deleting
-everything shared in it: positions, drives, messages, Locates, EMERs and area searches. Its code can’t be used again.
+code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory, with a copy
+of the same sealed data on its own disk so that restarting the server doesn’t break up the team; the copy is never
+sent anywhere else. It drops your entry when you leave, and ends the team 12 hours after it was started, deleting
+everything shared in it, the saved copy included: positions, drives, messages, Locates, EMERs and area searches. Its code can’t be used again.
 Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
 <p>You choose when it shares (Account → Location sharing): always while BlueRoute is open, only while navigating, or only once
 you’re within 150 m of where you navigated to. Battery saver shares only while navigating, and less often when you’re
@@ -123,7 +124,8 @@ the others’ maps and team list. Nothing is shared while BlueRoute isn’t open
 <h2>Team messages (only in a team)</h2>
 <p>Anyone in a team can send a place to go, a caution or a short note to one callsign or to the whole team. A message
 is encrypted on the sender’s phone with the team key, like positions, so the server can’t read it. The server keeps the
-sealed message, the sender’s random member ID (not who they are) and when it was sent, in memory only, and deletes it
+sealed message, the sender’s random member ID (not who they are) and when it was sent, kept like positions (in memory,
+with the saved copy), and deletes it
 within 12 hours, sooner if the sender withdraws it or the team ends. Phones show messages until then and don’t save
 them. Everyone with the team code can read every team message, whoever it’s addressed to. In a team you can also choose
 not to share your position at all (Never (desk)), for example in an office, and still send and receive messages.</p>
@@ -131,8 +133,8 @@ not to share your position at all (Never (desk)), for example in an office, and 
 including personal details about members of the public, unless your service has authorised you to.</p>
 
 <h2>Locate, EMER and area searches (only in a team)</h2>
-<p>These go out like team messages: encrypted on the sender’s phone with the team key, kept by the server in memory
-only, and deleted within 4 hours at most (a Locate request within 2 minutes, its answer within 15 minutes, an EMER within
+<p>These go out like team messages: encrypted on the sender’s phone with the team key, kept by the server like team
+messages, and deleted within 4 hours at most (a Locate request within 2 minutes, its answer within 15 minutes, an EMER within
 an hour).</p>
 <p><strong>Locate.</strong> Anyone in your team can ask your phone for its position now, even if you’ve chosen not to
 share it. Your phone answers once, to whoever asked, with your position and the nearest address, and tells you who
