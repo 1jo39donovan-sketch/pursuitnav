@@ -54,7 +54,8 @@ export const RECORDED_CLIPS: Record<"emma" | "george", readonly string[]> = ${JS
 // playback trims the decoder's padding to this and joins words seamlessly.
 if (existsSync(lengthsFile)) {
   const pack = JSON.parse(readFileSync(lengthsFile, "utf8"));
-  const groups = { emma: ["emma-v4", "dir-emma"], george: ["george-v4", "dir-george"] };
+  // The approved packs' groups, per voice: v4 (5 Dec), directions, team messages (5 Dec).
+  const groups = { emma: ["emma-v4", "dir-emma", "team-emma"], george: ["george-v4", "dir-george", "team-george"] };
   const lengths = {};
   for (const [voice, names] of Object.entries(groups)) {
     lengths[voice] = {};

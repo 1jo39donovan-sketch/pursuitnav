@@ -1382,6 +1382,60 @@
     "ms": 1413.0,
     "gain_db": -0.63
    }
+  },
+  "team-emma": {
+   "team-message-from": {
+    "samples": 25536,
+    "ms": 1064.0,
+    "gain_db": -0.45
+   },
+   "go-to-the-location-on-your-screen": {
+    "samples": 45792,
+    "ms": 1908.0,
+    "gain_db": -0.51
+   },
+   "caution-details-on-your-screen": {
+    "samples": 47280,
+    "ms": 1970.0,
+    "gain_db": 0.0
+   },
+   "new-note-on-your-screen": {
+    "samples": 38784,
+    "ms": 1616.0,
+    "gain_db": 0.0
+   },
+   "caution-near-here": {
+    "samples": 29232,
+    "ms": 1218.0,
+    "gain_db": 0.0
+   }
+  },
+  "team-george": {
+   "team-message-from": {
+    "samples": 29208,
+    "ms": 1217.0,
+    "gain_db": -0.53
+   },
+   "go-to-the-location-on-your-screen": {
+    "samples": 63240,
+    "ms": 2635.0,
+    "gain_db": -0.58
+   },
+   "caution-details-on-your-screen": {
+    "samples": 60768,
+    "ms": 2532.0,
+    "gain_db": -0.4
+   },
+   "new-note-on-your-screen": {
+    "samples": 44640,
+    "ms": 1860.0,
+    "gain_db": 0.0
+   },
+   "caution-near-here": {
+    "samples": 38688,
+    "ms": 1612.0,
+    "gain_db": -0.46
+   }
   }
  }
 }

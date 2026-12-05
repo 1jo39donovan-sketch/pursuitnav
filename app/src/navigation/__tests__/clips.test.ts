@@ -1,12 +1,17 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { CLIP_KEYS, clipForText, emerClips, PHRASE_CLIPS, recordedVoiceOf } from "../clips";
 import { DIRECTION_CLIP_KEYS } from "../directionClips";
 import { TEAM_CLIP_KEYS } from "../teamClips";
 import { CLIP_SAMPLES } from "../clipLengths";
+import { CLIP_MAX_MS } from "../clipPlayer";
 import { RECORDED_CLIPS } from "../clipsRecorded";
+
+// The clip player (for its 3 s limit) loads React Native and the settings store: stand-ins.
+vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
+vi.mock("../../storage/store", () => ({ store: { getSetting: () => null, setSetting: () => {} } }));
 
 const DIR = join(__dirname, "../../../assets/sounds/clips");
 const VOICE_DIRS = { emma: DIR, george: join(DIR, "george") };
@@ -20,27 +25,45 @@ describe("recorded clips", () => {
         expect(existsSync(f), `${voice}/${k}`).toBe(true);
         bytes += statSync(f).size;
       }
-      // Every clip is a real recording (v4, 5 Dec), except the team-message phrases
-      // (5 Dec, still to be recorded), and nothing in the folder is unused.
-      const awaited = CLIP_KEYS.filter((k) => !TEAM_CLIP_KEYS.includes(k));
-      expect([...RECORDED_CLIPS[voice as "emma" | "george"]].sort()).toEqual([...awaited].sort());
+      // Every clip is a real recording (v4, the directions and the team messages,
+      // all approved 5 Dec), and nothing in the folder is unused.
+      expect([...RECORDED_CLIPS[voice as "emma" | "george"]].sort()).toEqual([...CLIP_KEYS].sort());
       const files = readdirSync(dir).filter((f) => f.endsWith(".m4a")).map((f) => f.replace(/\.m4a$/, ""));
       expect(files.sort()).toEqual([...CLIP_KEYS].sort());
       // Each has its exact length, for seamless joins.
-      for (const k of awaited) expect(CLIP_SAMPLES[voice as "emma" | "george"][k], `${voice}/${k}`).toBeGreaterThan(0);
+      for (const k of CLIP_KEYS) expect(CLIP_SAMPLES[voice as "emma" | "george"][k], `${voice}/${k}`).toBeGreaterThan(0);
     }
     // 51 fixed phrases and callsign words, and the 50 direction phrases. The single
     // letters and digits are gone (5 Dec): callsigns use the NATO words.
     expect(CLIP_KEYS).toHaveLength(51 + DIRECTION_CLIP_KEYS.length + TEAM_CLIP_KEYS.length);
     expect(TEAM_CLIP_KEYS).toHaveLength(5);
     expect(DIRECTION_CLIP_KEYS).toHaveLength(50);
-    // The v4 pack comes to 2,870,064 bytes; the team placeholders add about 40 KB.
+    // v4, the directions and the team messages come to 3,107,022 bytes (2.96 MiB).
     expect(bytes).toBeLessThan(3 * 1024 * 1024);
   });
 
   it("every direction phrase is recorded in both voices, so no prompt falls back for a missing phrase", () => {
     for (const voice of ["emma", "george"] as const)
       for (const k of DIRECTION_CLIP_KEYS) expect(RECORDED_CLIPS[voice], `${voice}/${k}`).toContain(k);
+  });
+
+  it("every team-message phrase is recorded in both voices, so no team message falls back", () => {
+    for (const voice of ["emma", "george"] as const)
+      for (const k of TEAM_CLIP_KEYS) {
+        expect(RECORDED_CLIPS[voice], `${voice}/${k}`).toContain(k);
+        expect(CLIP_SAMPLES[voice][k], `${voice}/${k}`).toBeGreaterThan(0);
+      }
+  });
+
+  it("every clip fits the app's 3 s clip limit: George's team lines (2.64 s, 2.53 s) and the longest, 2.71 s", () => {
+    let longest = 0;
+    for (const voice of ["emma", "george"] as const)
+      for (const k of CLIP_KEYS) longest = Math.max(longest, CLIP_SAMPLES[voice][k]! / 24000);
+    expect(CLIP_SAMPLES.george["go-to-the-location-on-your-screen"]! / 24000).toBeCloseTo(2.635, 3);
+    expect(CLIP_SAMPLES.george["caution-details-on-your-screen"]! / 24000).toBeCloseTo(2.532, 3);
+    // The longest is George's "Take the slip road on the right now" (v4 directions).
+    expect(longest).toBeCloseTo(2.71, 3);
+    expect(longest * 1000).toBeLessThan(CLIP_MAX_MS);
   });
 
   it("is Emma unless George is chosen", () => {

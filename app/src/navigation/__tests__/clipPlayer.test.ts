@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { joinedLength, joinStartsMs } from "../clipJoin";
+import { teamMessageClips } from "../teamClips";
 import { CLIP_SAMPLES } from "../clipLengths";
 
 import {
@@ -350,7 +351,20 @@ describe("directions and EMERs joined with no gap on a phone (PM, 5 Dec: crackle
 });
 
 describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off)", () => {
-  const KEYS = ["phonetic-charlie", "phonetic-november", "phonetic-one", "shift-earlies", "needs-urgent-assistance", "in-300-yards", "turn-left", "then", "turn-right", "keep-left"];
+  const KEYS = [
+    "phonetic-charlie",
+    "phonetic-november",
+    "phonetic-one",
+    "shift-earlies",
+    "needs-urgent-assistance",
+    "in-300-yards",
+    "turn-left",
+    "then",
+    "turn-right",
+    "keep-left",
+    "team-message-from",
+    "go-to-the-location-on-your-screen",
+  ];
   const SOURCES3 = { emma: Object.fromEntries(KEYS.map((k, i) => [k, i + 1])), george: {} };
   const ms = (k: string) => (CLIP_SAMPLES.emma[k]! / 24000) * 1000;
 
@@ -461,6 +475,38 @@ describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off
     await vi.advanceTimersByTimeAsync(5000);
     const at = audio.events.filter((e) => e.startsWith("start")).map((e) => Number(e.split("@")[1]));
     expect(Math.abs(at[1]! - at[0]! - (ms("in-300-yards") - 5))).toBeLessThanOrEqual(1);
+  });
+
+  it("a team message from CN11E: every phrase in full, in order, each 5 ms before the last ends (George's long line included)", async () => {
+    const audio = pooledAudio();
+    setAudioForTests(audio.module as never, { emma: SOURCES3.emma, george: SOURCES3.emma } as never);
+    setRecordedVoice("george");
+    const keys = teamMessageClips("go", "CN11E")!;
+    expect(keys).toEqual([
+      "team-message-from",
+      "phonetic-charlie",
+      "phonetic-november",
+      "phonetic-one",
+      "phonetic-one",
+      "shift-earlies",
+      "go-to-the-location-on-your-screen",
+    ]);
+    const done = vi.fn();
+    const failed = vi.fn();
+    expect(playPromptClips(keys, done, failed)).toBe(true);
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(failed).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(audio.events.some((e) => e.startsWith("CUT"))).toBe(false);
+    const starts = audio.events.filter((e) => e.startsWith("start"));
+    expect(starts.map((e) => e.split(" ")[1]!.split("#")[0])).toEqual(keys);
+    // Each phrase starts 5 ms before the one before ends, by George's exact lengths (to the ms timers allow).
+    const at = starts.map((e) => Number(e.split("@")[1]));
+    const georgeMs = (k: string) => (CLIP_SAMPLES.george[k]! / 24000) * 1000;
+    for (let i = 1; i < keys.length; i++) expect(Math.abs(at[i]! - at[i - 1]! - (georgeMs(keys[i - 1]!) - 5))).toBeLessThanOrEqual(1);
+    // The long final line (2.64 s) ends in full, not cut by the 3 s limit.
+    expect(audio.events.filter((e) => e.startsWith("end go-to-the-location-on-your-screen"))).toHaveLength(1);
+    setRecordedVoice("emma");
   });
 
   it("hush stops every word, repeats included, and releases their players", async () => {
