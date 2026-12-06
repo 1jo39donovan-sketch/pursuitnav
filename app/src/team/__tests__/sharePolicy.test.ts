@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { atPoliceStation, shareDecision, type ShareInputs } from "../sharePolicy";
+import { atPoliceStation, lockedLine, shareDecision, type ShareInputs } from "../sharePolicy";
 
 // Brixton police station, roughly.
 const station = { lat: 51.4613, lng: -0.1156 };
@@ -65,5 +65,13 @@ describe("when to share", () => {
   it("battery saver shares only while navigating", () => {
     expect(shareDecision({ ...base, batterySaver: true }).share).toBe(false);
     expect(shareDecision({ ...base, batterySaver: true, navigating: true }).share).toBe(true);
+  });
+});
+
+describe("with the screen locked", () => {
+  it("says Android carries on while signed on, and other phones don't", () => {
+    expect(lockedLine("android")).toContain("on duty");
+    expect(lockedLine("ios")).toBe("Only while BlueRoute is open: a locked phone shares nothing.");
+    expect(lockedLine("web")).toBe("Only while BlueRoute is open: a locked phone shares nothing.");
   });
 });

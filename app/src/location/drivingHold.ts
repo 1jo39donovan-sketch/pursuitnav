@@ -1,24 +1,45 @@
-// Who needs the phone to keep driving directions going with the screen off
-// (navigation, pursuit). The first to ask starts it, the last to let go stops
-// it, one change at a time so a quick stop-then-start can't cross over.
+// Who needs the phone to keep going with the screen off: navigation and a
+// started pursuit ("drive": precise GPS every second), and a signed-on team
+// member ("duty": a lighter fix, so the team is still checked, EMERs still
+// sound and Locate is still answered with the screen locked). The first to
+// ask starts it, the last to let go stops it, and it switches between the two
+// as holders come and go, one change at a time so a quick stop-then-start
+// can't cross over.
+
+export type DrivingMode = "drive" | "duty";
+
+/** The holder name for being on duty in a team. Every other holder is driving. */
+export const DUTY = "duty";
 
 export interface DrivingService {
-  start(): Promise<void>;
+  start(mode: DrivingMode): Promise<void>;
   stop(): Promise<void>;
+}
+
+/** What the service should be doing for these holders: driving beats duty. */
+export function modeFor(holders: ReadonlySet<string>): DrivingMode | null {
+  if (!holders.size) return null;
+  return [...holders].some((h) => h !== DUTY) ? "drive" : "duty";
 }
 
 export function drivingHolds(service: DrivingService) {
   const holders = new Set<string>();
-  let running = false;
+  let mode: DrivingMode | null = null;
   let queue: Promise<void> = Promise.resolve();
 
   const settle = () => {
     queue = queue.then(async () => {
-      const want = holders.size > 0;
-      if (want === running) return;
+      const want = modeFor(holders);
+      if (want === mode) return;
       try {
-        await (want ? service.start() : service.stop());
-        running = want;
+        if (mode) {
+          await service.stop();
+          mode = null;
+        }
+        if (want) {
+          await service.start(want);
+          mode = want;
+        }
       } catch {
         // Not allowed just now (Android won't start one from the background,
         // or location is off): the screen-on lock still holds while open.
@@ -37,7 +58,10 @@ export function drivingHolds(service: DrivingService) {
       return settle();
     },
     get running() {
-      return running;
+      return mode !== null;
+    },
+    get mode() {
+      return mode;
     },
   };
 }

@@ -1,8 +1,10 @@
 // Android stops an app's GPS and voice soon after the screen locks or the
 // operator switches app, unless it runs a foreground service: the "BlueRoute:
-// directions on" notification. It runs only while directions are on or a
-// pursuit has been started (Start pursuit), never just because a screen is
-// open; needs no "all the time" location permission, and ends with the app.
+// directions on" or "BlueRoute: on duty" notification. It runs only while
+// directions are on, a pursuit has been started (Start pursuit), or the crew
+// is signed on in a team (on duty), never just because a screen is open;
+// needs no "all the time" location permission (the crew starts it with the
+// app open), and ends with the app.
 // iOS keeps going with the screen on (keep-awake); nothing to do there.
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
@@ -10,7 +12,7 @@ import { useEffect } from "react";
 import { Platform } from "react-native";
 
 import { colors } from "../theme";
-import { drivingHolds } from "./drivingHold";
+import { drivingHolds, DUTY } from "./drivingHold";
 import { askNotifications } from "./notifyPermission";
 import type { Fix } from "./LocationProvider";
 import { toFix } from "./locationSource";
@@ -25,17 +27,34 @@ if (Platform.OS === "android") {
   });
 }
 
+/** What the screen-off notice says, and how often GPS is read, for each mode. */
+export const SERVICE_MODES = {
+  drive: {
+    title: "BlueRoute: directions on",
+    body: "Keeps directions and voice going with the screen off. Ends when you finish.",
+    accuracy: Location.Accuracy.BestForNavigation,
+    timeInterval: 1000,
+  },
+  duty: {
+    title: "BlueRoute: on duty",
+    body: "Team alerts, Locate and your position carry on with the screen locked. Ends when you sign off or leave the team.",
+    accuracy: Location.Accuracy.High,
+    timeInterval: 5000,
+  },
+} as const;
+
 const holds = drivingHolds({
-  async start() {
-    // Android 13+: so the "directions on" notice can show (asked once, with a reason).
+  async start(mode) {
+    // Android 13+: so the notice can show (asked once, with a reason).
     await askNotifications();
+    const m = SERVICE_MODES[mode];
     await Location.startLocationUpdatesAsync(TASK, {
-      accuracy: Location.Accuracy.BestForNavigation,
-      timeInterval: 1000,
+      accuracy: m.accuracy,
+      timeInterval: m.timeInterval,
       distanceInterval: 0,
       foregroundService: {
-        notificationTitle: "BlueRoute: directions on",
-        notificationBody: "Keeps directions and voice going with the screen off. Ends when you finish.",
+        notificationTitle: m.title,
+        notificationBody: m.body,
         notificationColor: colors.amber,
         killServiceOnDestroy: true,
       },
@@ -61,4 +80,13 @@ export function useDrivingService(who: string, on: boolean) {
       holds.release(who);
     };
   }, [who, on]);
+}
+
+/**
+ * On duty in a team (Android): keeps the app running with the screen locked,
+ * with the "BlueRoute: on duty" notice, so the team is still checked, an EMER
+ * still sounds, Locate is still answered and the position is still shared.
+ */
+export function useDutyService(on: boolean) {
+  useDrivingService(DUTY, on);
 }

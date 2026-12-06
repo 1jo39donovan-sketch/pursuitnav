@@ -29,4 +29,12 @@ describe("Play permissions", () => {
     expect(src.indexOf("askNotifications()")).toBeGreaterThan(-1);
     expect(src.indexOf("askNotifications()")).toBeLessThan(src.indexOf("startLocationUpdatesAsync"));
   });
+
+  it("keeps duty to a signed-on team member, with its own notice", () => {
+    const team = readFileSync(join(root, "src", "team", "TeamProvider.tsx"), "utf8");
+    expect(team).toContain("const onDuty = onDutyNow({ code, signedOff, status });");
+    expect(team).toContain("useDutyService(onDuty);");
+    const service = readFileSync(join(root, "src", "location", "drivingService.ts"), "utf8");
+    expect(service).toContain('title: "BlueRoute: on duty"');
+  });
 });
