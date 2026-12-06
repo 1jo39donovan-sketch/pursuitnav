@@ -397,12 +397,6 @@ export default function PursuitScreen() {
           >
             <Text style={[styles.startText, started && styles.endText]}>{started ? "End pursuit" : "Start pursuit"}</Text>
           </Pressable>
-          {recording && (
-            <View style={styles.recBadge} accessibilityRole="text" accessibilityLabel="Recording the pursuit">
-              <View style={styles.recDot} />
-              <Text style={styles.recText}>Recording</Text>
-            </View>
-          )}
         </View>
       )}
     </View>
@@ -431,18 +425,8 @@ export default function PursuitScreen() {
 
 const baseStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  startFloat: { position: "absolute", left: 8, bottom: 8, flexDirection: "row", alignItems: "center", gap: 8 },
-  recBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: colors.panel,
-  },
-  recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.warn },
-  recText: { color: colors.fg, fontFamily: fonts.displaySemiBold, fontSize: 14 },
+  startFloat: { position: "absolute", left: 8, bottom: 8 },
+
   start: {
     minHeight: 48,
     paddingHorizontal: 16,

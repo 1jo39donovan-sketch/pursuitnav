@@ -77,7 +77,7 @@ const metres = (a: { lat: number; lng: number }, b: { lat: number; lng: number }
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 };
 
-/** A stretch over the limit: from the first point over it to the last. */
+/** A stretch over the limit on one road: from the first point over it to the last. */
 export interface OverLimit {
   from: number;
   to: number;
@@ -106,7 +106,8 @@ export function summarise(record: PursuitRecord): PursuitSummary {
   let cur: OverLimit | null = null;
   for (const p of pts) {
     const over = p.mph !== null && p.limit !== null && p.mph > p.limit;
-    if (over && cur && cur.limit === p.limit) {
+    // A new stretch on each road, so each road's top speed is said against its own limit.
+    if (over && cur && cur.limit === p.limit && cur.road === p.road) {
       cur.to = p.t;
       cur.topMph = Math.max(cur.topMph, p.mph!);
     } else if (over) {
@@ -179,8 +180,10 @@ export function keyMoments(record: PursuitRecord): { t: number; text: string }[]
     else if (prev && !over && wasOver) why = why ? `${why}, back within the limit` : "Back within the limit";
     else if (why === null && p.t - lastLine >= 60_000) why = "";
     if (why !== null) {
+      // The first fix can be a moment older than the tap: the start is the tap.
+      const t = why === "Start" ? Math.max(p.t, record.startedAt) : p.t;
       const junction = p.junction ? `, approaching ${p.junction}` : "";
-      out.push({ t: p.t, text: `${why ? why + ": " : ""}${where}, ${speedText(p)}${junction}` });
+      out.push({ t, text: `${why ? why + ": " : ""}${where}, ${speedText(p)}${junction}` });
       lastLine = p.t;
     }
     prev = p;

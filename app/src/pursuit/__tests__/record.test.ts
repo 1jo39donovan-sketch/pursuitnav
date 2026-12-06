@@ -96,6 +96,11 @@ describe("summary", () => {
     ]);
   });
 
+  it("a stretch over the limit is split by road", () => {
+    const r = drive([pt(0, { mph: 28, limit: 20 }), pt(2, { mph: 28, limit: 20, road: "Holloway Road" })]);
+    expect(summarise(r).overLimit.map((o) => o.road)).toEqual(["Clapham Road", "Holloway Road"]);
+  });
+
   it("doesn't count unknown limits as over", () => {
     expect(summarise(drive([pt(0, { mph: 70, limit: null })])).overLimit).toEqual([]);
   });
@@ -142,5 +147,13 @@ describe("for the statement", () => {
       '6 Dec 2026 14:02:00,51.472300,-0.122800,5,25,30,"High Street, Brixton",NE,Lambeth,Stockwell Road',
     );
     expect(csv).toHaveLength(4);
+  });
+});
+
+describe("the start", () => {
+  it("is the tap, even if the first GPS fix is a moment older", () => {
+    let r = newRecord("p1", T0 + 900, "");
+    r = addPoint(r, pt(0));
+    expect(keyMoments(r)[0]!.t).toBe(T0 + 900);
   });
 });
