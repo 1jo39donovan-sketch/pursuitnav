@@ -206,6 +206,15 @@ BlueRoute in your service, we use your message only to reply.</p>
     policies apply.</li>
 </ul>
 
+<h2>Pursuit records (on your phone only)</h2>
+<p>When you tap <strong>Start pursuit</strong>, the app records the pursuit until you tap <strong>End pursuit</strong>:
+about every 2 seconds, the time, your position (and how accurate it is), your speed, the speed limit, the road, your
+direction, the borough and the next junction, as the Pursuit screen shows them. It's there to help you write your
+statement afterwards. It's kept only on your phone, never sent to us, and deleted automatically 7 days after the
+pursuit started (or sooner, if you delete it in Account → Pursuit records). It leaves your phone only if you share it
+yourself (as text or a spreadsheet file) through your phone's share sheet. It's an aide-memoire, not evidence, and may
+be disclosable: follow your force's policy on using and keeping it.</p>
+
 <h2>Location permission</h2>
 <p>The app asks for your location only while you’re using it, to give journey times and directions from where you
 are. On Android, while directions are on or after you tap Start pursuit, it keeps directions and voice going if the

@@ -1,6 +1,7 @@
 // Browser preview: the same store in localStorage. SQLite in the browser
 // needs cross-origin isolation headers that preview pages can't count on.
 import type { TripEvent, TripRecord } from "../fieldtest/trip";
+import type { PursuitRecord } from "../pursuit/record";
 import type { LogEntry, SavedPlace, Store } from "./types";
 
 const PREFIX = "blueroute:";
@@ -27,6 +28,7 @@ const memory = {
   places: read<SavedPlace[]>("places", []),
   log: read<LogEntry[]>("log", []),
   trips: read<TripRecord[]>("trips", []),
+  pursuits: read<PursuitRecord[]>("pursuits", []),
 };
 // Each trip's events under their own key, read only when asked for.
 const eventsKey = (id: string) => `trip-events:${id}`;
@@ -94,5 +96,14 @@ export const store: Store = {
       bytes += JSON.stringify(t).length;
     }
     return { trips: memory.trips.length, bytes };
+  },
+  savePursuit(r) {
+    memory.pursuits = [...memory.pursuits.filter((p) => p.id !== r.id), r];
+    write("pursuits", memory.pursuits);
+  },
+  listPursuits: () => [...memory.pursuits].sort((a, b) => b.startedAt - a.startedAt),
+  deletePursuit(id) {
+    memory.pursuits = memory.pursuits.filter((p) => p.id !== id);
+    write("pursuits", memory.pursuits);
   },
 };

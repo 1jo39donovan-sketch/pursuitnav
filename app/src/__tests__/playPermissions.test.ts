@@ -12,6 +12,10 @@ const locationPlugin = app.plugins.find((p: unknown) => Array.isArray(p) && p[0]
 describe("Play permissions", () => {
   it("declares notifications, and never background location", () => {
     expect(app.android.permissions).toContain("POST_NOTIFICATIONS");
+    // expo-task-manager hands each screen-off position to Android's job
+    // scheduler as a job kept across restarts, which Android refuses (and
+    // the app crashes on the first position) without this (emulator, 6 Dec).
+    expect(app.android.permissions).toContain("RECEIVE_BOOT_COMPLETED");
     expect(app.android.permissions).not.toContain("ACCESS_BACKGROUND_LOCATION");
     expect(locationPlugin.isAndroidBackgroundLocationEnabled).toBe(false);
     expect(locationPlugin.locationAlwaysPermission).toBe(false);

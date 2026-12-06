@@ -29,6 +29,11 @@ import {
   cameraFor,
   LABEL_LAYOUT,
   labelPaint,
+  BLOCK_LABEL_FILTER,
+  BLOCK_LABEL_MIN_ZOOM,
+  ESTATE_LABEL_FILTER,
+  ESTATE_LABEL_LAYOUT,
+  ESTATE_LABEL_MIN_ZOOM,
   TEAM_CIRCLE_PAINT,
   TEAM_DOT_FILTER,
   TEAM_LABEL_FILTER,
@@ -158,6 +163,9 @@ export function LiveMap({
     setLastFitTo(fitTo);
     if (fitTo?.length) setFollowing(false);
   }
+  // Bumped each time the map's style finishes loading: a fit asked for before
+  // then is lost (a pursuit record opened straight away showed all of London).
+  const [styleLoads, setStyleLoads] = useState(0);
   useEffect(() => {
     if (!fitTo?.length) return;
     // Wait for the layout to settle (the route panel opening shrinks the map).
@@ -166,7 +174,7 @@ export function LiveMap({
       FIT_DELAY_MS,
     );
     return () => clearTimeout(timer);
-  }, [fitTo, overlayTop, overlayBottom]);
+  }, [fitTo, overlayTop, overlayBottom, styleLoads]);
   const [mapFailed, setMapFailed] = useState(false);
 
   // Where the vehicle is drawn: on the route while navigating (snapTo), else the
@@ -212,7 +220,10 @@ export function LiveMap({
         attributionPosition={{ bottom: 8 + overlayBottom, left: 8 }}
         touchRotate={view === "north"}
         onDidFailLoadingMap={() => setMapFailed(true)}
-        onDidFinishLoadingStyle={() => setMapFailed(false)}
+        onDidFinishLoadingStyle={() => {
+          setMapFailed(false);
+          setStyleLoads((n) => n + 1);
+        }}
         onLongPress={(e) => onLongPress?.(e.nativeEvent.lngLat)}
         onPress={(e) => {
           // A tap on a place marker has its own card: wait a moment to see if it was one.
@@ -334,7 +345,23 @@ export function LiveMap({
           />
         )}
         <GeoJSONSource id="labels" data={labels ?? EMPTY_COLLECTION}>
-          <Layer type="symbol" id="block-labels" minzoom={15} layout={LABEL_LAYOUT} paint={labelPaint(mapTheme)} />
+          <Layer
+            type="symbol"
+            id="block-labels"
+            minzoom={BLOCK_LABEL_MIN_ZOOM}
+            filter={BLOCK_LABEL_FILTER}
+            layout={LABEL_LAYOUT}
+            paint={labelPaint(mapTheme)}
+          />
+          {/* Above the blocks, so an estate's name is placed first and wins. */}
+          <Layer
+            type="symbol"
+            id="estate-labels"
+            minzoom={ESTATE_LABEL_MIN_ZOOM}
+            filter={ESTATE_LABEL_FILTER}
+            layout={ESTATE_LABEL_LAYOUT}
+            paint={labelPaint(mapTheme)}
+          />
         </GeoJSONSource>
         <GeoJSONSource
           id="team"

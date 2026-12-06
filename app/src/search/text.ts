@@ -75,3 +75,22 @@ export function matchScore(name: string, query: string): number {
   const d = Math.min(editDistance(query, name, max), editDistance(query, name.slice(0, query.length), max));
   return d <= max ? 50 - d * 8 : 0;
 }
+
+/**
+ * A misspelling that may be wrong from the first letter ("Vemerton" for
+ * Bemerton, "Ebmerton"), which matchScore won't consider. Scored below every
+ * matchScore match, so it only ever fills in when nothing else matched.
+ * Compared with the name's start, and with each word in the name, so
+ * "Vemerton" finds "Bemerton Estate". Queries of 5 letters or more only.
+ */
+export function fuzzyScore(name: string, query: string): number {
+  if (query.length < 5) return 0;
+  const max = query.length <= 7 ? 1 : query.length <= 10 ? 2 : 3;
+  const qWords = query.split(" ").length;
+  const words = name.split(" ");
+  let d = editDistance(query, name.slice(0, query.length), max);
+  for (let i = 0; i + qWords <= words.length && d > 0; i++) {
+    d = Math.min(d, editDistance(query, words.slice(i, i + qWords).join(" "), max));
+  }
+  return d <= max ? 40 - d * 8 : 0;
+}

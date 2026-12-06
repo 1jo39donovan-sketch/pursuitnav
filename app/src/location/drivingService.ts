@@ -65,6 +65,11 @@ const holds = drivingHolds({
   },
 });
 
+// Android also restores a registered task when the phone restarts
+// (expo-task-manager, with RECEIVE_BOOT_COMPLETED): one left from before is
+// stopped as soon as BlueRoute opens.
+if (Platform.OS === "android") void holds.clearLeftover();
+
 /** Positions from the service, for when the app's own watch is held back in the background. */
 export function onDrivingFix(fn: (fix: Fix) => void): () => void {
   listeners.add(fn);

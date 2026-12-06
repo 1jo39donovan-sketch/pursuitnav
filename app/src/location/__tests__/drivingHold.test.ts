@@ -96,3 +96,21 @@ describe("on duty", () => {
     expect(f.calls).toEqual(["start:drive"]);
   });
 });
+
+describe("a service left from before", () => {
+  it("is stopped when nobody wants it", async () => {
+    const f = fake();
+    const h = drivingHolds(f.service);
+    await h.clearLeftover();
+    expect(f.calls).toEqual(["stop"]);
+  });
+
+  it("isn't stopped once something has started it", async () => {
+    const f = fake();
+    const h = drivingHolds(f.service);
+    void h.hold("navigate");
+    await h.clearLeftover();
+    expect(f.calls).toEqual(["start"]);
+    expect(h.running).toBe(true);
+  });
+});

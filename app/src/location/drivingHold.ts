@@ -49,6 +49,22 @@ export function drivingHolds(service: DrivingService) {
   };
 
   return {
+    /**
+     * Stops a service left running from before (the app was closed, or the
+     * phone restarted, mid-directions), unless someone already wants it. In
+     * the same queue, so it can't stop one that's just been started.
+     */
+    clearLeftover() {
+      queue = queue.then(async () => {
+        if (holders.size || mode) return;
+        try {
+          await service.stop();
+        } catch {
+          // Nothing to stop.
+        }
+      });
+      return queue;
+    },
     hold(who: string) {
       holders.add(who);
       return settle();
