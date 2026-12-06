@@ -462,3 +462,35 @@ export const ARROW_LAYOUT: SymbolLayerSpecification["layout"] = {
  * the whole time, cluttering the overview (4 Dec). Lines and roads still show.
  */
 export const PLACES_MIN_ZOOM = 14;
+
+/** Block and estate labels are kept within this of where the map is looking (labels show from zoom 14, about 2.5 km across on a phone). */
+export const LABELS_NEAR_KM = 3;
+/** The set is worked out again once the map has moved this far. */
+export const LABELS_MOVE_KM = 1;
+
+/**
+ * The labels near a point: the map is given a few hundred, not every block
+ * in the region (tens of thousands). Holding them all made MapLibre's
+ * clean-up time out on a phone short of memory and Android closed the app
+ * ("GeoJsonSource.finalize() timed out", emulator, 6 Dec 2026).
+ */
+export function labelsNear(all: GeoJSON.FeatureCollection, centre: LngLat, km = LABELS_NEAR_KM): GeoJSON.FeatureCollection {
+  const [lng, lat] = centre;
+  const dLat = km / 111.32;
+  const dLng = km / (111.32 * Math.cos((lat * Math.PI) / 180));
+  return {
+    type: "FeatureCollection",
+    features: all.features.filter((f) => {
+      if (f.geometry.type !== "Point") return false;
+      const [x, y] = f.geometry.coordinates as [number, number];
+      return Math.abs(y - lat) <= dLat && Math.abs(x - lng) <= dLng;
+    }),
+  };
+}
+
+/** Roughly how far apart two points are, km (good enough for "has the map moved a kilometre?"). */
+export function kmBetween(a: LngLat, b: LngLat): number {
+  const dLat = (b[1] - a[1]) * 111.32;
+  const dLng = (b[0] - a[0]) * 111.32 * Math.cos((a[1] * Math.PI) / 180);
+  return Math.hypot(dLat, dLng);
+}
