@@ -8,7 +8,7 @@ import { formatDistance } from "../format";
 import { distanceM } from "../geo";
 import { useLocation } from "../location/LocationProvider";
 import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
-import { SHARE_POLICIES } from "../team/sharePolicy";
+import { lockedLine, SHARE_POLICIES } from "../team/sharePolicy";
 import { useFollowIn } from "../team/useFollowIn";
 import { SendToTeam } from "./SendToTeam";
 import { Fold, TeamSafetySection } from "./TeamSafety";
@@ -116,7 +116,10 @@ export function TeamSection() {
           <Text style={styles.error}>No team code found: it’s 24 letters and numbers, in groups of four.</Text>
         )}
         <Text style={styles.small}>
-          Shares only while BlueRoute is open. Positions are encrypted on your phone; the server can’t read them. Not a
+          {Platform.OS === "android"
+            ? "Shares while BlueRoute is open or you’re signed on (on duty, with the screen locked too)."
+            : "Shares only while BlueRoute is open."}{" "}
+          Positions are encrypted on your phone; the server can’t read them. Not a
           force system: follow your force’s policy, and use your radio.
         </Text>
       </View>
@@ -314,7 +317,11 @@ export function ShareSettings() {
           );
         })}
       </View>
-      {hint && <Text style={styles.meta}>{hint} Only while BlueRoute is open: a locked phone shares nothing.</Text>}
+      {hint && (
+        <Text style={styles.meta}>
+          {hint} {lockedLine(Platform.OS)}
+        </Text>
+      )}
       <View style={styles.toggle}>
         <View style={styles.memberText}>
           <Text style={styles.toggleName} nativeID="battery-label">
