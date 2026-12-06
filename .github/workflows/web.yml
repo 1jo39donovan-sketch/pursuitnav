@@ -16,7 +16,7 @@ name: Web app
 on:
   push:
     branches: [main]
-    paths: ["app/**", "site/**", ".github/workflows/web.yml"]
+    paths: ["app/**", "site/**", "server/src/pages.ts", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:
@@ -91,17 +91,6 @@ jobs:
               .replaceAll("__SERVER_DOMAIN__", e.SERVER_DOMAIN).replaceAll("__WEB_DOMAIN__", e.WEB_DOMAIN)
               .replace("__STORES__", stores).replace("__SHOTS__", shots);
             fs.writeFileSync("../site-out/index.html", html);
-            // /privacy and /support here too: they open the pages on the server, so there is one copy of each.
-            for (const page of ["privacy", "support", "terms"]) {
-              const url = `https://${e.SERVER_DOMAIN}/${page}`;
-              fs.mkdirSync(`../site-out/${page}`);
-              fs.writeFileSync(`../site-out/${page}/index.html`,
-                `<!doctype html><meta charset="utf-8"><title>BlueRoute</title><link rel="canonical" href="${url}">` +
-                `<meta http-equiv="refresh" content="0; url=${url}"><body style="background:#0c1220;color:#e8edf6;font-family:sans-serif">` +
-                `<p><a style="color:#ffb627" href="${url}">Open the BlueRoute ${page} page</a></p>` +
-                // The one contact address, here too, for a browser that does not follow the redirect.
-                `<p>Contact: <a style="color:#ffb627" href="mailto:support@${e.WEB_DOMAIN}">support@${e.WEB_DOMAIN}</a></p>`);
-            }
             // The test app: unlisted, so search engines leave it out.
             const screens = fs.readdirSync("../site-out/app", { withFileTypes: true })
               .filter((d) => d.isDirectory() && fs.existsSync(`../site-out/app/${d.name}/index.html`))
@@ -110,6 +99,9 @@ jobs:
               fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("<head>", "<head><meta name=\"robots\" content=\"noindex\">"));
             }
           '
+          # /privacy, /support and /terms as pages of the site itself (privacy.html is served at
+          # /privacy with a 200, no redirect, as Google Play asks), from the server's own words.
+          node --experimental-strip-types ../site/pages.mjs ../site-out "support@${WEB_DOMAIN}"
           printf "User-agent: *\nDisallow: /app/\n" > ../site-out/robots.txt
           cp assets/icon.png ../site-out/icon.png
           cp ../site/share.png ../site-out/share.png
@@ -118,6 +110,7 @@ jobs:
           node -e '
             const fs = require("fs");
             const go = "<script>(function(){var p=location.pathname;if(p===\"/app\"||p.indexOf(\"/app/\")===0)return;" +
+              "var m=/^\\/(privacy|support|terms)\\/+$/.exec(p);if(m){location.replace(\"/\"+m[1]);return;}" +
               "if(p.indexOf(\"/pursuitnav\")===0)p=p.slice(11)||\"/\";location.replace(\"/app\"+p+location.search+location.hash);})();</script>";
             fs.writeFileSync("../site-out/404.html", fs.readFileSync("dist-web/404.html", "utf8").replace("<head>", "<head>" + go));
           '

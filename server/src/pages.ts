@@ -10,8 +10,10 @@ const MAKER = "OPSVALE LTD";
 const COMPANY =
   'OPSVALE LTD, registered in England and Wales, company number 17605107. Registered office: 128 City Road, London EC1V 2NX. <a href="https://opsvale.co.uk/">opsvale.co.uk</a>';
 const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
-// Change TERMS_VERSION in app/src/components/TermsGate.tsx with it, so crews agree again.
+// The terms' date. Change TERMS_VERSION in app/src/legal/termsState.ts with it, so crews agree again.
 const UPDATED = "4 December 2026";
+/** The privacy policy's own date: it can change without crews agreeing to the terms again. */
+const PRIVACY_UPDATED = "6 December 2026";
 
 function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -65,9 +67,9 @@ ${body}
 export function privacyPage(email?: string): string {
   return page(
     "Privacy policy",
-    `<p class="muted">BlueRoute · last updated ${UPDATED}</p>
+    `<p class="muted">BlueRoute · last updated ${PRIVACY_UPDATED}</p>
 
-<p>BlueRoute is a navigation app for police, fire and ambulance crews, made by ${MAKER}. It’s independent: not a police
+<p>BlueRoute is a patrol and pursuit sat nav for police officers, made by ${MAKER}. It’s independent: not a police
 force or emergency service system. It has no accounts and no third-party analytics. It counts how much it's used, in the way described
 under “Usage counts” below.</p>
 <p>${MAKER} is the data controller for the information this policy describes (see “Questions” below to reach us).
@@ -129,6 +131,10 @@ with the saved copy), and deletes it
 within 12 hours, sooner if the sender withdraws it or the team ends. Phones show messages until then and don’t save
 them. Everyone with the team code can read every team message, whoever it’s addressed to. In a team you can also choose
 not to share your position at all (Never (desk)), for example in an office, and still send and receive messages.</p>
+<p><strong>Report</strong> on a message from a colleague opens an email to us in your own mail app, filled in with
+that message (its type, the sender’s callsign, when it was sent, its place and text) and the app version. You can read
+and change it first, and nothing is sent unless you do. <strong>Block sender</strong> hides that sender’s messages on
+your phone until you leave or change team; nothing about it is sent anywhere. EMERs are never hidden.</p>
 <p>Senders decide what goes in a message. Don’t put anything in one that your service doesn’t allow on this app,
 including personal details about members of the public, unless your service has authorised you to.</p>
 
@@ -201,12 +207,13 @@ BlueRoute in your service, we use your message only to reply.</p>
 
 <h2>Location permission</h2>
 <p>The app asks for your location only while you’re using it, to give journey times and directions from where you
-are. On Android, while you navigate or have Pursuit open, it keeps directions and voice going if the screen locks or
-you switch app, and shows a “BlueRoute: directions on” notification while it does; that stops when you finish or close
-the app. It never asks for location “all the time”, and doesn’t use location at any other time.</p>
+are. On Android, while directions are on or after you tap Start pursuit, it keeps directions and voice going if the
+screen locks or you switch app, and shows a “BlueRoute: directions on” notification while it does; that stops when you
+finish directions, tap End pursuit or close the app. Opening the Pursuit tab alone doesn’t start it. On Android 13 and
+later, the first time this happens the app asks to show notifications, so that notice can appear. It never asks for location “all the time”, and doesn’t use location at any other time.</p>
 
 <h2>Children</h2>
-<p>BlueRoute is meant for emergency-service crews and isn’t directed at children.</p>
+<p>BlueRoute is meant for police officers and isn’t directed at children.</p>
 
 <h2>Questions</h2>
 <p>To ask about this policy, ${contact(email)}. If this policy changes, the date above changes and the new version is
@@ -217,8 +224,8 @@ published here. Using BlueRoute is also subject to its <a href="/terms">terms of
 export function supportPage(email?: string): string {
   return page(
     "Support",
-    `<p>BlueRoute gives emergency-service crews address and place search filtered to the area they're working, a standard
-route and (for emergency-service drivers) a faster blue-light route, sized to their vehicle, turn-by-turn navigation
+    `<p>BlueRoute gives police officers address and place search filtered to the area they're working, a standard
+route and (for police drivers) a faster blue-light route, sized to their vehicle, turn-by-turn navigation
 with spoken directions, and a pursuit screen. Maps and search cover London, Kent and Essex for now.</p>
 
 <h2>Getting help or reporting a problem</h2>

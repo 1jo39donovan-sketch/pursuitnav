@@ -15,6 +15,7 @@ import { Fold, TeamSafetySection } from "./TeamSafety";
 import { routeToMessage } from "../team/routeToMessage";
 import { colors, fonts } from "../theme";
 import { Button } from "./Button";
+import { MessageReport } from "./MessageReport";
 import { useTextStyles, useColors } from "../textSize";
 
 const STATUS: Record<string, string> = {
@@ -233,7 +234,7 @@ export function TeamSection() {
   );
 }
 
-/** Team messages on this phone, with Send a note, Route here and Withdraw. */
+/** Team messages on this phone, with Send a note, Route here, Withdraw, and Report and Block on colleagues'. */
 function TeamMessages() {
   const styles = useTextStyles(baseStyles);
   const team = useTeam();
@@ -260,6 +261,7 @@ function TeamMessages() {
                 {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${m.cs}${m.to ? " to you" : ""}`} ·{" "}
                 {ago(now - m.at)} · deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
               </Text>
+              <MessageReport m={m} />
             </View>
             {m.mine ? (
               <Button

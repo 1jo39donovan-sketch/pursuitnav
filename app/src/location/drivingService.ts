@@ -1,7 +1,8 @@
 // Android stops an app's GPS and voice soon after the screen locks or the
 // operator switches app, unless it runs a foreground service: the "BlueRoute:
-// directions on" notification. It runs only while navigating or in Pursuit,
-// needs no "all the time" location permission, and ends with the app.
+// directions on" notification. It runs only while directions are on or a
+// pursuit has been started (Start pursuit), never just because a screen is
+// open; needs no "all the time" location permission, and ends with the app.
 // iOS keeps going with the screen on (keep-awake); nothing to do there.
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
@@ -10,6 +11,7 @@ import { Platform } from "react-native";
 
 import { colors } from "../theme";
 import { drivingHolds } from "./drivingHold";
+import { askNotifications } from "./notifyPermission";
 import type { Fix } from "./LocationProvider";
 import { toFix } from "./locationSource";
 
@@ -25,6 +27,8 @@ if (Platform.OS === "android") {
 
 const holds = drivingHolds({
   async start() {
+    // Android 13+: so the "directions on" notice can show (asked once, with a reason).
+    await askNotifications();
     await Location.startLocationUpdatesAsync(TASK, {
       accuracy: Location.Accuracy.BestForNavigation,
       timeInterval: 1000,

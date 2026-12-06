@@ -48,6 +48,7 @@ import {
   type MessagePlace,
   type TeamMessage,
 } from "./messages";
+import { withoutBlocked } from "./moderation";
 import { atPoliceStation, shareDecision, type SharePolicy } from "./sharePolicy";
 import {
   autoEndedText,
@@ -142,6 +143,8 @@ interface TeamValue {
   withdraw: (id: string) => Promise<void>;
   /** Puts a message away (it stays in the list on Session until it runs out). */
   dismiss: (id: string) => void;
+  /** Hides a sender's messages on this phone until it leaves or changes team. EMERs still come through. */
+  block: (memberId: string) => void;
   /** The last team ended (12 hours after it started) and was wiped from this phone. */
   teamEnded: boolean;
   /** Tries again to reach (or remake) the team now. */
@@ -340,6 +343,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const [teamEnded, setTeamEnded] = useState(false);
   const [mapPoints, setMapPoints] = useState<GeoJSON.FeatureCollection>(NO_POINTS);
   const [messages, setMessages] = useState<TeamMessage[]>([]);
+  // Senders blocked on this phone (member IDs), for this team only.
+  const blocked = useRef(new Set<string>());
   const [contacts, setContacts] = useState<TeamContact[]>([]);
   // Messages put away, kept on the phone: one dealt with doesn't pop up again
   // after a reload or restart (two-browser check, 20 Nov).
@@ -416,6 +421,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setDismissed(new Set());
     announced.current = new Set();
     warned.current = new Set();
+    blocked.current = new Set();
     setExpiresAt(null);
     setTeamEnded(false);
     setStatus("connecting");
@@ -458,6 +464,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     answered.current = new Set();
     announced.current = new Set();
     warned.current = new Set();
+    blocked.current = new Set();
     setMembers([]);
     setContacts([]);
     setMapPoints(NO_POINTS);
@@ -586,10 +593,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           ...everyone.filter((c) => c.me),
           ...onePerPerson(everyone, (c) => c.updatedAt, latest.current.callsign, Date.now()),
         ]);
-        const msgs = team.messages
-          .map((m) => toMessage(m, open(key, m.blob), me.current.memberId, Date.now()))
-          .filter((m): m is TeamMessage => m !== null)
-          .sort((a, b) => b.at - a.at);
+        const msgs = withoutBlocked(
+          team.messages
+            .map((m) => toMessage(m, open(key, m.blob), me.current.memberId, Date.now()))
+            .filter((m): m is TeamMessage => m !== null),
+          blocked.current,
+        ).sort((a, b) => b.at - a.at);
         // Said aloud as it arrives (newest only if several came at once);
         // what was there when the team was joined is shown, not read out.
         const fresh = msgs.filter((m) => !m.mine && !announced.current.has(m.id));
@@ -747,6 +756,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     [code],
   );
   const dismiss = useCallback((id: string) => setDismissed((d) => new Set(d).add(id)), []);
+  const block = useCallback((memberId: string) => {
+    blocked.current.add(memberId);
+    setMessages((list) => withoutBlocked(list, blocked.current));
+  }, []);
 
   // ---- Locate, EMER and area searches ----
   const sendSignal = useCallback(
@@ -965,6 +978,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       send,
       withdraw,
       dismiss,
+      block,
       create,
       join,
       leave,
@@ -977,6 +991,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       send,
       withdraw,
       dismiss,
+      block,
       code,
       status,
       members,

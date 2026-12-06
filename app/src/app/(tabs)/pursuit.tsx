@@ -1,7 +1,7 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { Tabs, useIsFocused } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchPursuitInfo } from "../../api/pursuit";
@@ -28,6 +28,8 @@ import type { ErrorBoundaryProps } from "expo-router";
 import { ScreenError } from "../../components/ScreenError";
 
 const POLL_MS = 1000;
+/** Room under the map for Start pursuit, so Recentre and the credits sit above it. */
+const START_ROOM = 60;
 /** Below this (m/s, about 10 mph), the road changes slowly: ask the server every 2 s instead (PM, item 13). */
 const SLOW_MS = 4.5;
 const SLOW_POLL_MS = 2000;
@@ -67,7 +69,10 @@ export default function PursuitScreen() {
     };
   }, [focused]);
   const { fix, simulated } = useLocation();
-  useDrivingService("pursuit", focused && !simulated);
+  // The screen-off service (Android) runs only once a pursuit is started, and
+  // stops when it's ended: opening this tab alone doesn't start it (Play review).
+  const [started, setStarted] = useState(false);
+  useDrivingService("pursuit", started && !simulated);
   usePrecise("pursuit", focused && !simulated);
   const { mapView } = useSession();
   const { mapPoints: teamMap } = useTeam();
@@ -327,6 +332,7 @@ export default function PursuitScreen() {
         labels={blockLabels}
         followZoom={16}
         compact
+        overlayBottom={Platform.OS === "android" && !simulated ? START_ROOM : 0}
       />
       {/* GPS warnings float over the map, never pushing the readouts about (PM, item 5). */}
       <View style={styles.gpsFloat} pointerEvents="box-none">
@@ -334,6 +340,18 @@ export default function PursuitScreen() {
         {/* A team message (a caution ahead, a place to go) over the map. */}
         <TeamMessageCard />
       </View>
+      {Platform.OS === "android" && !simulated && (
+        <View style={styles.startFloat} pointerEvents="box-none">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint={started ? "Stops GPS with the screen off" : "Keeps GPS going with the screen off"}
+            onPress={() => setStarted((on) => !on)}
+            style={({ pressed }) => [styles.start, started && styles.end, pressed && { opacity: 0.85 }]}
+          >
+            <Text style={[styles.startText, started && styles.endText]}>{started ? "End pursuit" : "Start pursuit"}</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 
@@ -360,6 +378,18 @@ export default function PursuitScreen() {
 
 const baseStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  startFloat: { position: "absolute", left: 8, bottom: 8 },
+  start: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: colors.amber,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  end: { backgroundColor: colors.panel, borderWidth: 2, borderColor: colors.warn },
+  startText: { color: "#1a1200", fontFamily: fonts.displaySemiBold, fontSize: 16 },
+  endText: { color: colors.warn },
   row: { flex: 1, flexDirection: "row" },
   side: { flex: 0.9 },
   cells: { padding: 6, gap: 5 },
