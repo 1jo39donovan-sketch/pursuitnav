@@ -29,6 +29,11 @@ import {
   easeBearing,
   LABEL_LAYOUT,
   labelPaint,
+  BLOCK_LABEL_FILTER,
+  BLOCK_LABEL_MIN_ZOOM,
+  ESTATE_LABEL_FILTER,
+  ESTATE_LABEL_LAYOUT,
+  ESTATE_LABEL_MIN_ZOOM,
   TEAM_CIRCLE_PAINT,
   TEAM_DOT_FILTER,
   TEAM_LABEL_FILTER,
@@ -276,8 +281,19 @@ export function LiveMap({
           id: "block-labels",
           type: "symbol",
           source: "labels",
-          minzoom: 15,
+          minzoom: BLOCK_LABEL_MIN_ZOOM,
+          filter: BLOCK_LABEL_FILTER,
           layout: LABEL_LAYOUT,
+          paint: labelPaint(theme.current),
+        });
+        // Above the blocks, so an estate's name is placed first and wins.
+        m.addLayer({
+          id: "estate-labels",
+          type: "symbol",
+          source: "labels",
+          minzoom: ESTATE_LABEL_MIN_ZOOM,
+          filter: ESTATE_LABEL_FILTER,
+          layout: ESTATE_LABEL_LAYOUT,
           paint: labelPaint(theme.current),
         });
       }

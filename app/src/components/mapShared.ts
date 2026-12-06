@@ -332,6 +332,25 @@ export const LABEL_LAYOUT: SymbolLayerSpecification["layout"] = {
   "text-max-width": 8,
   "text-allow-overlap": false,
 };
+/** Block names from here; estates from ESTATE_LABEL_MIN_ZOOM. */
+export const BLOCK_LABEL_MIN_ZOOM = 15;
+/** Estates are labelled from zoom 14, when a crew is still picking out the area (PM, 6 Dec). */
+export const ESTATE_LABEL_MIN_ZOOM = 14;
+export const BLOCK_LABEL_FILTER: FilterSpecification = ["!", ["to-boolean", ["get", "estate"]]];
+export const ESTATE_LABEL_FILTER: FilterSpecification = ["to-boolean", ["get", "estate"]];
+/**
+ * Estate names: a little larger, and in a layer above the block names and
+ * the base map's labels. MapLibre places the top layer's labels first, so a
+ * block or street label that would collide gives way to the estate, never
+ * the other way round. Estates still don't overlap each other, so two side
+ * by side at zoom 14 stay readable (one waits for the next zoom).
+ */
+export const ESTATE_LABEL_LAYOUT: SymbolLayerSpecification["layout"] = {
+  ...LABEL_LAYOUT,
+  "text-size": 15,
+  "text-max-width": 9,
+  "text-allow-overlap": false,
+};
 export function labelPaint(theme: "night" | "day"): SymbolLayerSpecification["paint"] {
   return theme === "night"
     ? { "text-color": "#93c5fd", "text-halo-color": "#0c1220", "text-halo-width": 2 }
@@ -402,13 +421,16 @@ export const SEARCH_COVERED_PAINT: LineLayerSpecification["paint"] = {
 export const SEARCH_COVERED_LAYOUT: LineLayerSpecification["layout"] = { "line-cap": "round", "line-join": "round" };
 
 /** Points with a name, for the labels prop. */
-export function namedPoints(items: { name: string; lat: number; lng: number }[]): GeoJSON.FeatureCollection {
+export function namedPoints<T extends { name: string; lat: number; lng: number }>(
+  items: T[],
+  extra?: (p: T) => Record<string, unknown>,
+): GeoJSON.FeatureCollection {
   return {
     type: "FeatureCollection",
     features: items.map((p) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-      properties: { name: p.name },
+      properties: { name: p.name, ...extra?.(p) },
     })),
   };
 }

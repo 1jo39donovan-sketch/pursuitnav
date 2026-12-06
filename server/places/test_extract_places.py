@@ -10,6 +10,8 @@ import extract_places
 # Around Highbury Corner, Islington.
 LAT, LNG = 51.5466, -0.1035
 D = 0.0004  # ~40 m
+# Hendon, in Barnet.
+BARNET_LAT, BARNET_LNG = 51.5836, -0.2266
 
 
 def write_fixture(path):
@@ -60,6 +62,12 @@ def write_fixture(path):
     # Named only in its address, as many council blocks are.
     closed_way(8, LAT + 12 * D, LNG, building="residential", **{"addr:housename": "Quadrant House", "addr:street": "Highbury Quadrant"})
     closed_way(9, LAT + 14 * D, LNG, building="roof", name="Esso canopy")  # a roof: left out
+    # Barnet: unnamed houses with OSM addresses, 1-11 Addison Way, which place
+    # the council's "Addison Way 1-11" (extra_places.py). One is a node.
+    for i, n in enumerate(range(1, 11)):
+        closed_way(100 + i, BARNET_LAT + i * 0.00005, BARNET_LNG, building="house",
+                   **{"addr:housenumber": str(n), "addr:street": "Addison Way", "addr:postcode": "N11 6QR"})
+    node(BARNET_LAT + 0.0005, BARNET_LNG, **{"addr:housenumber": "11", "addr:street": "Addison Way"})
     w.close()
 
 
@@ -197,3 +205,18 @@ def test_only_home_like_named_buildings_are_blocks():
     assert classify({"building": "yes", "name": "The Granary"}) is None
     assert classify({"building": "yes", "name": "London King's Cross Railway Station"}) is None
     assert classify({"building": "office", "name": "Legacy Tower"}) is None
+
+
+def test_council_blocks_are_placed_from_osm_addresses(places):
+    row = places["1-11 Addison Way"]
+    assert row[1] == "Addison Way 1-11"
+    assert row[2:4] == ["Block of flats", "housing"]
+    assert extract_places.BOROUGHS[int(row[4])] == "Barnet"
+    assert abs(int(row[5]) / 1e5 - (BARNET_LAT + 0.00025)) < 0.0002
+    assert row[7] == "Addison Way, N11 6QR"
+
+
+def test_council_estates_are_added(places):
+    row = places["Abersham Road Estate"]
+    assert row[2:4] == ["Housing estate", "housing"]
+    assert extract_places.BOROUGHS[int(row[4])] == "Hackney"
