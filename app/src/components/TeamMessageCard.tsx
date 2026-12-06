@@ -1,6 +1,7 @@
 // A team message that's come in: who it's from, what and where, with Route
 // here for a place. Floats over the map on Search, Pursuit and navigation;
-// OK puts it away (it stays on Session until it runs out).
+// OK puts it away (it stays on Session until it runs out). Report and Block
+// sender for anything that shouldn't have been sent.
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { TeamMessage } from "../team/messages";
@@ -8,6 +9,7 @@ import { routeToMessage } from "../team/routeToMessage";
 import { useTeam } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
 import { useTextStyles } from "../textSize";
+import { MessageReport } from "./MessageReport";
 import { ago, useNow } from "./TeamSection";
 
 const TAG: Record<TeamMessage["kind"], string> = { go: "GO HERE", caution: "⚠ CAUTION", note: "NOTE" };
@@ -56,6 +58,7 @@ export function TeamMessageCard({ onRoute }: { onRoute?: (m: TeamMessage) => voi
         </Pressable>
         {unread.length > 1 && <Text style={styles.more}>+{unread.length - 1} more</Text>}
       </View>
+      <MessageReport key={m.id} m={m} />
     </View>
   );
 }
