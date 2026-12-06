@@ -28,6 +28,9 @@ import {
   boundsOf,
   cameraFor,
   LABEL_LAYOUT,
+  labelsNear,
+  kmBetween,
+  LABELS_MOVE_KM,
   labelPaint,
   BLOCK_LABEL_FILTER,
   BLOCK_LABEL_MIN_ZOOM,
@@ -176,6 +179,14 @@ export function LiveMap({
     return () => clearTimeout(timer);
   }, [fitTo, overlayTop, overlayBottom, styleLoads]);
   const [mapFailed, setMapFailed] = useState(false);
+  // Only the block and estate labels near where the map is looking (labelsNear).
+  const [labelCentre, setLabelCentre] = useState<LngLat | null>(null);
+  // Until the map reports where it is, the officer's position.
+  if (!labelCentre && fix) setLabelCentre([fix.lng, fix.lat]);
+  const nearLabels = useMemo(
+    () => (labels && labelCentre ? labelsNear(labels, labelCentre) : EMPTY_COLLECTION),
+    [labels, labelCentre],
+  );
 
   // Where the vehicle is drawn: on the route while navigating (snapTo), else the
   // GPS fix; gliding from one to the next rather than jumping once a second.
@@ -269,7 +280,11 @@ export function LiveMap({
           if (e.nativeEvent.userInteraction) setFollowing(false);
         }}
         onRegionIsChanging={(e) => setBearing(e.nativeEvent.bearing)}
-        onRegionDidChange={(e) => setBearing(e.nativeEvent.bearing)}
+        onRegionDidChange={(e) => {
+          setBearing(e.nativeEvent.bearing);
+          const c = e.nativeEvent.center as unknown as LngLat | undefined;
+          if (c && (!labelCentre || kmBetween(labelCentre, c) >= LABELS_MOVE_KM)) setLabelCentre([c[0], c[1]]);
+        }}
       >
         <Camera
           ref={camera}
@@ -344,7 +359,7 @@ export function LiveMap({
             paint={roadNamePaint(mapTheme)}
           />
         )}
-        <GeoJSONSource id="labels" data={labels ?? EMPTY_COLLECTION}>
+        <GeoJSONSource id="labels" data={nearLabels}>
           <Layer
             type="symbol"
             id="block-labels"
