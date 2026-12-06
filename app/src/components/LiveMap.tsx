@@ -163,6 +163,9 @@ export function LiveMap({
     setLastFitTo(fitTo);
     if (fitTo?.length) setFollowing(false);
   }
+  // Bumped each time the map's style finishes loading: a fit asked for before
+  // then is lost (a pursuit record opened straight away showed all of London).
+  const [styleLoads, setStyleLoads] = useState(0);
   useEffect(() => {
     if (!fitTo?.length) return;
     // Wait for the layout to settle (the route panel opening shrinks the map).
@@ -171,7 +174,7 @@ export function LiveMap({
       FIT_DELAY_MS,
     );
     return () => clearTimeout(timer);
-  }, [fitTo, overlayTop, overlayBottom]);
+  }, [fitTo, overlayTop, overlayBottom, styleLoads]);
   const [mapFailed, setMapFailed] = useState(false);
 
   // Where the vehicle is drawn: on the route while navigating (snapTo), else the
@@ -217,7 +220,10 @@ export function LiveMap({
         attributionPosition={{ bottom: 8 + overlayBottom, left: 8 }}
         touchRotate={view === "north"}
         onDidFailLoadingMap={() => setMapFailed(true)}
-        onDidFinishLoadingStyle={() => setMapFailed(false)}
+        onDidFinishLoadingStyle={() => {
+          setMapFailed(false);
+          setStyleLoads((n) => n + 1);
+        }}
         onLongPress={(e) => onLongPress?.(e.nativeEvent.lngLat)}
         onPress={(e) => {
           // A tap on a place marker has its own card: wait a moment to see if it was one.
