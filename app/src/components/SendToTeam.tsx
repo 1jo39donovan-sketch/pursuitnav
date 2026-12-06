@@ -141,7 +141,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
           />
           <Text style={styles.small}>
             Everyone with the team code can read it. Encrypted on this device: the BlueRoute server can’t read it, and
-            deletes it within 12 hours. You’re responsible for what you send: only send what your force allows on this
+            deletes it within 12 hours. You’re responsible for what you send: only send what your organisation allows on this
             app. Not for anything urgent: messages can be late or not arrive. Use your radio.
           </Text>
           {state.status === "error" && <Text style={styles.error}>{state.error}</Text>}

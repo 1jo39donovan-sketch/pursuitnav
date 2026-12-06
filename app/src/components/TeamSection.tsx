@@ -119,8 +119,8 @@ export function TeamSection() {
           {Platform.OS === "android"
             ? "Shares while BlueRoute is open or you’re signed on (on duty, with the screen locked too)."
             : "Shares only while BlueRoute is open."}{" "}
-          Positions are encrypted on your phone; the server can’t read them. Not a
-          force system: follow your force’s policy, and use your radio.
+          Positions are encrypted on your phone; the server can’t read them. Not an official system: follow your
+          organisation’s policy, and use your radio.
         </Text>
       </View>
     );
