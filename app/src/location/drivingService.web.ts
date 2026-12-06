@@ -6,3 +6,6 @@ export function onDrivingFix(_fn: (fix: Fix) => void): () => void {
 }
 
 export function useDrivingService(_who: string, _on: boolean) {}
+
+/** On duty (Android only): a browser can't keep running with the screen locked. */
+export function useDutyService(_on: boolean) {}
