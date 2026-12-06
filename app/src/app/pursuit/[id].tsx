@@ -121,7 +121,9 @@ export default function PursuitRecordScreen() {
             style={[styles.button, styles.danger]}
             accessibilityHint={confirmDelete ? "Deletes this record from the phone" : "Asks again before deleting"}
           >
-            <Text style={[styles.buttonText, styles.dangerText]}>{confirmDelete ? "Tap again to delete" : "Delete"}</Text>
+            <Text style={[styles.buttonText, styles.dangerText]}>
+              {confirmDelete ? "Tap again to delete" : "Delete"}
+            </Text>
           </Pressable>
         </View>
         {error && <Text style={styles.warn}>{error}</Text>}
