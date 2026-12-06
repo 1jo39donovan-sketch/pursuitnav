@@ -182,7 +182,8 @@ searches, callsigns or IP addresses are kept with these counts, and no third-par
 <h2>Waitlist and emails to us</h2>
 <p><strong>Report a problem</strong> in the app opens an email in your own mail app, with the app version and a
 summary of the route (length, time, vehicle and how many restrictions it used; no addresses, positions or road names). You can read and change it before you
-send it, and nothing is sent unless you do.</p>
+send it, and nothing is sent unless you do. If a screen fails, <strong>Email support</strong> on it does the same, with
+an error code, the app version, the screen's name and the error message; no location or anything about a job.</p>
 <p>If you email us to join the waitlist, we use your email address (and the service or role, if you give it) only to
 tell you when BlueRoute is in the App Store and Google Play. It isn't used for marketing or anything else, isn't
 shared, and is deleted once we've told you, or sooner if you ask. If you email us for support or about using
