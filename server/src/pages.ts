@@ -69,8 +69,9 @@ export function privacyPage(email?: string): string {
     "Privacy policy",
     `<p class="muted">BlueRoute · last updated ${PRIVACY_UPDATED}</p>
 
-<p>BlueRoute is a patrol and pursuit sat nav for police officers, made by ${MAKER}. It’s independent: not a police
-force or emergency service system. It has no accounts and no third-party analytics. It counts how much it's used, in the way described
+<p>BlueRoute is a navigation tool for people who work in or respond to emergency situations, made by ${MAKER}.
+It’s independent: it is not made, approved or endorsed by any emergency service or other public body, and isn’t
+their system. It has no accounts and no third-party analytics. It counts how much it's used, in the way described
 under “Usage counts” below.</p>
 <p>${MAKER} is the data controller for the information this policy describes (see “Questions” below to reach us).
 ${COMPANY}</p>
@@ -212,7 +213,7 @@ direction, the borough and the next junction, as the Pursuit screen shows them. 
 statement afterwards. It's kept only on your phone, never sent to us, and deleted automatically 7 days after the
 pursuit started (or sooner, if you delete it in Account → Pursuit records). It leaves your phone only if you share it
 yourself (as text or a spreadsheet file) through your phone's share sheet. It's an aide-memoire, not evidence, and may
-be disclosable: follow your force's policy on using and keeping it.</p>
+be disclosable: follow your organisation's policy on using and keeping it.</p>
 
 <h2>Location permission</h2>
 <p>The app asks for your location only while you’re using it, to give journey times and directions from where you
@@ -222,7 +223,7 @@ finish directions, tap End pursuit or close the app. Opening the Pursuit tab alo
 later, the first time this happens the app asks to show notifications, so that notice can appear. It never asks for location “all the time”, and doesn’t use location at any other time.</p>
 
 <h2>Children</h2>
-<p>BlueRoute is meant for police officers and isn’t directed at children.</p>
+<p>BlueRoute is meant for people working in or responding to emergencies and isn’t directed at children.</p>
 
 <h2>Questions</h2>
 <p>To ask about this policy, ${contact(email)}. If this policy changes, the date above changes and the new version is
@@ -233,9 +234,10 @@ published here. Using BlueRoute is also subject to its <a href="/terms">terms of
 export function supportPage(email?: string): string {
   return page(
     "Support",
-    `<p>BlueRoute gives police officers address and place search filtered to the area they're working, a standard
-route and (for police drivers) a faster blue-light route, sized to their vehicle, turn-by-turn navigation
-with spoken directions, and a pursuit screen. Maps and search cover London, Kent and Essex for now.</p>
+    `<p>BlueRoute is a navigation tool for people who work in or respond to emergency situations. It gives address and
+place search filtered to the area being worked, a standard route and (for drivers legally allowed to use emergency
+exemptions) a faster blue-light route, sized to the vehicle, turn-by-turn navigation with spoken directions, and a
+pursuit screen. Maps and search cover parts of England for now.</p>
 
 <h2>Getting help or reporting a problem</h2>
 <p>${contact(email).replace(/^./, (c) => c.toUpperCase())}. Say what you searched for or tapped, what you expected,
@@ -249,8 +251,8 @@ and what happened, but please don’t send real addresses from jobs.</p>
     drive through London.</li>
   <li><strong>Search can’t find a block or estate?</strong> Save it in the Search tab with the road it’s on.</li>
   <li><strong>Team sessions?</strong> Start a team in the Session tab and share the code. You see each other only while
-    BlueRoute is open on both phones, and it needs signal. It doesn’t replace your radio or any force system, and it’s
-    for you to check it fits your force’s policy.</li>
+    BlueRoute is open on both phones, and it needs signal. It doesn’t replace your radio or any official system, and it’s
+    for you to check it fits your organisation’s policy.</li>
   <li><strong>Road closures?</strong> Routes avoid roads TfL lists as fully closed, and motorways and major A-roads
     National Highways lists as closed (Kent and Essex too), updated every 5 minutes. Lane closures, closures on
     council roads outside London, and incidents not listed yet aren’t included.</li>
