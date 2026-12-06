@@ -19,9 +19,11 @@ import {
   waitForTeam,
 } from "../api/teams";
 import { keepLinked } from "./instantLink";
+import { onDrivingFix, useDutyService } from "../location/drivingService";
+import { everyWithFixes, pauseWithFixes } from "../location/fixClock";
 import { newRequestId, sendOnce, UNCONFIRMED } from "./sendOnce";
 import { onePerPerson } from "./people";
-import { signedOffValue, startsSignedOff } from "./duty";
+import { onDuty as onDutyNow, signedOffValue, startsSignedOff } from "./duty";
 import { SETUP_DONE_KEY } from "../setup/steps";
 import { noTeamAnswer } from "./rejoin";
 import { useLocation } from "../location/LocationProvider";
@@ -130,6 +132,8 @@ interface TeamValue {
   setShareAtPolice: (on: boolean) => void;
   /** Signed off (Session): nothing shared, off colleagues' maps, the drive forgotten. Kept for next time. */
   signedOff: boolean;
+  /** Signed on in a running team: on Android, alerts, Locate and sharing carry on with the screen locked. */
+  onDuty: boolean;
   setSignedOff: (off: boolean) => void;
   /** Everyone in the team, sharing their position or not (a desk member), to address messages to. */
   contacts: TeamContact[];
@@ -341,6 +345,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [expiresAt]);
   // The last team ended on time and its data was wiped from this phone: said once on Session.
   const [teamEnded, setTeamEnded] = useState(false);
+  // On duty (Android): signed on in a running team keeps it all going with the
+  // screen locked, under the "BlueRoute: on duty" notice.
+  const onDuty = onDutyNow({ code, signedOff, status });
+  useDutyService(onDuty);
   const [mapPoints, setMapPoints] = useState<GeoJSON.FeatureCollection>(NO_POINTS);
   const [messages, setMessages] = useState<TeamMessage[]>([]);
   // Senders blocked on this phone (member IDs), for this team only.
@@ -670,7 +678,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     };
     void tick();
     refreshNow.current = () => tick();
-    const timer = setInterval(() => void tick(), SHARE_EVERY_MS);
+    // Every 15 s, carrying on with the screen locked while on duty (Android):
+    // the service's positions stand in for the timer, which stops in the background.
+    const stopEvery = everyWithFixes(SHARE_EVERY_MS, () => void tick(), onDrivingFix);
     // The instant link: an EMER (or any message) posted by a colleague is
     // loaded within a second, not at the next 15-second check.
     const link = new AbortController();
@@ -680,12 +690,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       wait: (since) => waitForTeam(teamId, since, link.signal),
       changed: () => void tick(),
       stopped: () => stopped,
-      pause: (ms) => new Promise((done) => setTimeout(done, ms)),
+      pause: (ms) => pauseWithFixes(ms, onDrivingFix),
       now: () => Date.now(),
     });
     return () => {
       stopped = true;
-      clearInterval(timer);
+      stopEvery();
       link.abort();
     };
   }, [code]);
@@ -944,6 +954,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       shareAtPolice,
       setShareAtPolice,
       signedOff,
+      onDuty,
       setSignedOff,
       teamEnded,
       retry,
@@ -1008,6 +1019,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       shareAtPolice,
       setShareAtPolice,
       signedOff,
+      onDuty,
       setSignedOff,
       teamEnded,
       retry,

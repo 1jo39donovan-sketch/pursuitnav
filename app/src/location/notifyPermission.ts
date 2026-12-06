@@ -1,15 +1,15 @@
 // Android 13 and later hide an app's notifications until the user allows
-// them, so without asking, the "BlueRoute: directions on" notice never shows
-// (the service still runs). Asked once, when directions or a pursuit first
-// keep going with the screen off, after a one-line reason. Never on iOS, the
-// web, or Android 12 and earlier, which don't ask.
+// them, so without asking, the "directions on" or "on duty" notice never
+// shows (the service still runs). Asked once, after a one-line reason, when
+// directions, a pursuit or duty first carry on with the screen off. Never on
+// iOS, the web, or Android 12 and earlier, which don't ask.
 import { Alert, PermissionsAndroid, Platform } from "react-native";
 
 /** Android 13 is API level 33. */
 export const NOTIFY_ASK_FROM_API = 33;
 
 export const NOTIFY_REASON =
-  "Allow notifications so BlueRoute can show “Directions on” while it keeps directions going with the screen off.";
+  "Allow notifications so BlueRoute can show that it’s running while directions or team alerts carry on with the screen off.";
 
 export interface NotifyDeps {
   os: string;
@@ -52,7 +52,7 @@ function realDeps(): NotifyDeps {
     granted: () => PermissionsAndroid.check(permission),
     explain: (reason) =>
       new Promise<void>((resolve) =>
-        Alert.alert("Directions on", reason, [{ text: "Continue", onPress: () => resolve() }], {
+        Alert.alert("BlueRoute notice", reason, [{ text: "Continue", onPress: () => resolve() }], {
           cancelable: true,
           onDismiss: () => resolve(),
         }),

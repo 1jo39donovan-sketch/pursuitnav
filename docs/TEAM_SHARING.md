@@ -17,17 +17,21 @@ How a phone in a team session decides whether to share its position. Written 28 
 
 Whatever the choice, a box at the top of Location sharing (and a line in the Team section) says plainly what's happening: "Sharing while BlueRoute is open", "Not sharing: you're at a police station", and so on. When a phone isn't sharing, Session's Team summary also says "you're hidden".
 
-## Locked phone or app in the background: fails closed
+## Locked phone: On duty (Android), otherwise fails closed
 
-BlueRoute has **no background location**. A locked phone, or another app in front, shares nothing. Colleagues see the last share age out ("Updated 6 min ago", in amber after 5 minutes).
+**On duty (Android, Josh 6 Dec 2026).** Signed on in a running team, the phone runs a foreground service with a "BlueRoute: on duty" notification for as long as it lasts (`team/duty.ts`, `location/drivingService.ts`). With the screen locked:
+- the team is still checked every 15 s, and the instant link still waits for news;
+- an EMER still sounds (three beeps and the callsign);
+- Locate is still answered;
+- the position is still shared, exactly as the sharing choice says.
 
-This applies to all three choices. "Always" means "always while BlueRoute is open". Sharing in the background would need:
-- a new native build, with `expo-location` background updates, `expo-task-manager` and an Android foreground service (a notification while it runs);
-- Apple's background-location justification at review;
-- Google Play's background-location declaration and review (including a video);
-- Intune policies, which can block it on force phones.
+React Native's timers stop in the background on Android, so the service's positions (every 5 s on duty) stand in for them (`location/fixClock.ts`).
 
-It's deferred until the store accounts exist and OPSVALE decides it's worth those reviews.
+It stops when the officer signs off, leaves, the team ends, or the app is closed (swiped away, or the phone restarts) until it's opened again. Directions and a started pursuit switch the service to precise GPS every second, and back to duty after.
+
+This needs no "all the time" location: the officer starts the service with the app open, which Android counts as foreground location. Play needs the **foreground service (location)** declaration, not the background-location one.
+
+**Everywhere else** (iPhone, the web, signed off, or the app closed), a locked phone shares nothing and doesn't hear the team: it fails closed. Colleagues see the last share age out ("Updated 6 min ago", in amber after 5 minutes). iPhone needs the App Store build with its own background setting; push notifications (to reach a phone with the app closed) are a later step.
 
 ## Police Location (hidden by default)
 
@@ -47,7 +51,7 @@ It's deferred until the store accounts exist and OPSVALE decides it's worth thos
 - **Standing still** (moved less than 25 m): a share at most once a minute, instead of every 15 s.
 - **Not sharing:** one "hidden" share when it stops, then one a minute to stay in the team.
 - **Reading colleagues' positions** stays at every 15 s. It's a small request and doesn't use GPS.
-- GPS itself runs only while BlueRoute is open, as before; there's no extra high-rate GPS for team sharing.
+- GPS runs while BlueRoute is open, and on Android on duty: a fix every 5 s ("high" accuracy, not navigation grade), the main battery cost of On duty. Not measured on a device yet.
 
 Rough expected impact, not measured on a device yet:
 
@@ -95,7 +99,7 @@ To **one callsign or everyone**. The "To" list includes members not sharing thei
 - **Not a radio:**
   - the send sheet says so;
   - the terms (section 6) put responsibility for content on the sender and tell them to follow force policy;
-  - messages only arrive while BlueRoute is open, with no push notifications;
+  - messages only arrive while BlueRoute is open, or on duty on Android, with no push notifications;
   - they are not an emergency or officer-safety system.
 - **Lock screen:** no message content appears on it.
 - **Callsigns aren't checked.** They're typed in by each person, so anyone with the code can send under any callsign. The terms say to confirm anything that matters by radio or with control. Verified identities would need accounts, which v1 deliberately doesn't have.

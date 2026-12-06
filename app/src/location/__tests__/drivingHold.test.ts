@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { drivingHolds } from "../drivingHold";
+import { drivingHolds, DUTY, modeFor, type DrivingMode } from "../drivingHold";
 
 function fake(fail = false) {
   const calls: string[] = [];
@@ -48,6 +48,52 @@ describe("driving service holds", () => {
     expect(h.running).toBe(false);
     await h.release("navigate");
     expect(f.calls).toEqual(["start"]);
+  });
+});
+
+describe("on duty", () => {
+  function modes() {
+    const calls: string[] = [];
+    return {
+      calls,
+      service: {
+        start: async (mode: DrivingMode) => {
+          calls.push(`start:${mode}`);
+        },
+        stop: async () => {
+          calls.push("stop");
+        },
+      },
+    };
+  }
+
+  it("driving beats duty", () => {
+    expect(modeFor(new Set())).toBeNull();
+    expect(modeFor(new Set([DUTY]))).toBe("duty");
+    expect(modeFor(new Set([DUTY, "navigate"]))).toBe("drive");
+    expect(modeFor(new Set(["pursuit"]))).toBe("drive");
+  });
+
+  it("switches to precise GPS for directions and back to duty after", async () => {
+    const f = modes();
+    const h = drivingHolds(f.service);
+    await h.hold(DUTY);
+    await h.hold("navigate");
+    expect(h.mode).toBe("drive");
+    await h.release("navigate");
+    expect(h.mode).toBe("duty");
+    await h.release(DUTY);
+    expect(h.running).toBe(false);
+    expect(f.calls).toEqual(["start:duty", "stop", "start:drive", "stop", "start:duty", "stop"]);
+  });
+
+  it("stays driving when duty ends mid-route", async () => {
+    const f = modes();
+    const h = drivingHolds(f.service);
+    await h.hold("navigate");
+    await h.hold(DUTY);
+    await h.release(DUTY);
+    expect(f.calls).toEqual(["start:drive"]);
   });
 });
 

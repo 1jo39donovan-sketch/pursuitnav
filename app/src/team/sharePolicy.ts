@@ -4,9 +4,18 @@
 // at a police station: officers there aren't on a job, and a team map isn't
 // the place to show who's at which nick. Pure, so it can be tested.
 //
-// Sharing only ever happens while BlueRoute is open on screen: the app has no
-// background location, so a locked phone or another app in front shares
-// nothing (it fails closed). Colleagues see the last share age out.
+// Sharing happens while BlueRoute is open, and on Android also while on duty
+// (signed on in a team): the "BlueRoute: on duty" service keeps the app
+// running with the screen locked (team/duty.ts). Otherwise (iPhone, the web,
+// signed off, or the app closed) a locked phone shares nothing (it fails
+// closed). Colleagues see the last share age out. No "all the time" location.
+
+/** Said under the sharing choice: what happens with the screen locked on this phone. */
+export function lockedLine(os: string): string {
+  return os === "android"
+    ? "Signed on, it carries on with the screen locked, with a “BlueRoute: on duty” notice. Signing off stops it."
+    : "Only while BlueRoute is open: a locked phone shares nothing.";
+}
 
 export type SharePolicy = "always" | "navigating" | "arrived" | "never";
 
