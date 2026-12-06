@@ -20,7 +20,7 @@ import type { SavedPlace } from "../storage/types";
 import type { Borough } from "./boroughs";
 import { fetchNewer, loadCached } from "./dataFiles";
 import { parsePostcodesInSlices, parseRoadsInSlices, parseServerRoadsInSlices } from "./data";
-import { SearchIndex, type AreaFilter, type Place, type SearchResults } from "./engine";
+import { isEstateLabel, SearchIndex, type AreaFilter, type Place, type SearchResults } from "./engine";
 import { starterEstatePlaces } from "./estates";
 import { loadText } from "./loadText";
 import { parsePlacesFileInSlices } from "./places";
@@ -140,12 +140,13 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     };
   }, [data]);
 
-  // Estates and saved places are matched alongside roads.
+  // Estates and saved places are matched alongside roads. Again once the
+  // places file is in: the starter estates it already has are left out.
   useEffect(() => {
     if (data.status === "ready") {
       data.index.setPlaces([...savedPlaces.map(toPlace), ...starterEstatePlaces(data.index)]);
     }
-  }, [data, savedPlaces]);
+  }, [data, savedPlaces, places]);
 
   // A road or place just over the line from a chosen borough counts too:
   // officers are often told the wrong borough for roads near a boundary.
@@ -170,7 +171,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const blockLabels = useMemo(
-    () => (data.status === "ready" && places.status === "ready" ? namedPoints(data.index.allHousing()) : null),
+    () => (data.status === "ready" && places.status === "ready" ? namedPoints(data.index.allHousing(), (p) => ({ estate: isEstateLabel(p) })) : null),
     [data, places],
   );
 

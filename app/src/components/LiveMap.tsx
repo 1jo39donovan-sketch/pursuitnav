@@ -29,6 +29,11 @@ import {
   cameraFor,
   LABEL_LAYOUT,
   labelPaint,
+  BLOCK_LABEL_FILTER,
+  BLOCK_LABEL_MIN_ZOOM,
+  ESTATE_LABEL_FILTER,
+  ESTATE_LABEL_LAYOUT,
+  ESTATE_LABEL_MIN_ZOOM,
   TEAM_CIRCLE_PAINT,
   TEAM_DOT_FILTER,
   TEAM_LABEL_FILTER,
@@ -334,7 +339,23 @@ export function LiveMap({
           />
         )}
         <GeoJSONSource id="labels" data={labels ?? EMPTY_COLLECTION}>
-          <Layer type="symbol" id="block-labels" minzoom={15} layout={LABEL_LAYOUT} paint={labelPaint(mapTheme)} />
+          <Layer
+            type="symbol"
+            id="block-labels"
+            minzoom={BLOCK_LABEL_MIN_ZOOM}
+            filter={BLOCK_LABEL_FILTER}
+            layout={LABEL_LAYOUT}
+            paint={labelPaint(mapTheme)}
+          />
+          {/* Above the blocks, so an estate's name is placed first and wins. */}
+          <Layer
+            type="symbol"
+            id="estate-labels"
+            minzoom={ESTATE_LABEL_MIN_ZOOM}
+            filter={ESTATE_LABEL_FILTER}
+            layout={ESTATE_LABEL_LAYOUT}
+            paint={labelPaint(mapTheme)}
+          />
         </GeoJSONSource>
         <GeoJSONSource
           id="team"

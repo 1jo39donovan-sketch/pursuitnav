@@ -28,6 +28,7 @@ import { useSession } from "../session/SessionProvider";
 import { currentInstallId, newInstallId, setUsageOn, usageOn } from "../usage/usage";
 import { APPEARANCES, type Appearance } from "../theme";
 import { bcuFor } from "../search/boroughGroups";
+import { COUNCIL_CREDITS } from "../search/estates";
 import { SERVICES, VEHICLES, vehiclesFor } from "../vehicles";
 import { useTextStyles, useColors } from "../textSize";
 import type { ErrorBoundaryProps } from "expo-router";
@@ -542,6 +543,9 @@ export default function AccountScreen() {
             Search data: contains OS data © Crown copyright and database right; Royal Mail data © Royal Mail copyright
             and database right; National Statistics data © Crown copyright and database right. Map data © OpenStreetMap
             contributors (places and map).
+          </Text>
+          <Text style={styles.attribution}>
+            {COUNCIL_CREDITS.join(" ")}
           </Text>
           <Text style={styles.attribution}>
             {"Road closures: Powered by TfL Open Data. Powered by National Highways' Transport Data Feeds. "}

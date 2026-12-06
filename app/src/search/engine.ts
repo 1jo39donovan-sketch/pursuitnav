@@ -5,9 +5,10 @@
 import type { Borough } from "./boroughs";
 import { mapInSlices, Slicer } from "./chunked";
 import { expandNicknames } from "./nicknames";
-import { formatPostcode, parseQuery } from "./parse";
+import { BOROUGHS } from "./boroughs";
+import { formatPostcode, parseQuery, ROAD_ENDING } from "./parse";
 import { splitKind, stationName, typesForQuery, type PlaceGroup, type PointOfInterest } from "./places";
-import { matchScore, normalise } from "./text";
+import { fuzzyScore, matchScore, normalise } from "./text";
 
 export interface Road {
   name: string;
@@ -93,6 +94,8 @@ const MAX_LIST_RESULTS = 1000;
 const NEAR_ROAD_KM = 0.6;
 const ON_ROAD_BONUS = 15;
 const NEAR_ROAD_BONUS = 5;
+// A block within this of an estate named with it is on that estate.
+const ON_ESTATE_KM = 0.4;
 const OFFICE_PENALTY = 12;
 // Areas "Generally towards" can name; towns and villages are looked for further ahead.
 const TOWN_TYPES = new Set(["City", "Town", "Village"]);
@@ -128,9 +131,43 @@ const distanceKm = (a: { lat: number; lng: number }, b: { lat: number; lng: numb
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 };
 
-/** The last word of a road's name ("Holloway Road", "Upper St"). */
-const ROAD_ENDING =
-  /^(road|rd|street|st|lane|ln|avenue|ave|way|grove|gr|place|pl|hill|terrace|gardens|gdns|crescent|close|square|sq|parade|row|walk|mews|drive|dr|green|rise|broadway|park|vale|wharf|yard|court|ct)$/i;
+/** Neighbourhood and locality types an estate is sometimes mapped as. */
+const ESTATE_AREA_TYPES = new Set(["Neighbourhood", "Locality"]);
+
+/** An estate mapped only as a neighbourhood or locality: "Aylesbury Estate". */
+export function isEstateArea(p: Pick<PointOfInterest, "group" | "type" | "name">): boolean {
+  return p.group === "area" && ESTATE_AREA_TYPES.has(p.type) && /\bestate\b/i.test(p.name);
+}
+
+/** Drawn as an estate on the maps (larger, from zoom 14, over block names). */
+export function isEstateLabel(p: Pick<PointOfInterest, "group" | "type" | "name">): boolean {
+  return p.type === "Housing estate" || isEstateArea(p);
+}
+
+/** Boroughs and districts by their normalised names, longest first, for "Bemerton Estate Islington". */
+const BOROUGH_NAMES = [...BOROUGHS].map((b) => ({ borough: b, norm: normalise(b) })).sort((a, b) => b.norm.length - a.norm.length);
+
+/** "Bemerton Estate Islington" → the borough on the end, and the rest. Null if none, or nothing before it. */
+export function boroughSuffix(raw: string): { borough: Borough; rest: string } | null {
+  const words = raw.trim().replace(/,\s*$/, "").split(/\s+/);
+  const norm = normalise(raw);
+  for (const { borough, norm: b } of BOROUGH_NAMES) {
+    if (!norm.endsWith(` ${b}`)) continue;
+    const n = b.split(" ").length;
+    const rest = words.slice(0, -n).join(" ").replace(/,\s*$/, "");
+    if (normalise(rest).length >= 2) return { borough, rest };
+  }
+  return null;
+}
+
+/** Three-letter pieces from the middle of a word, for the misspelt-start index. */
+function middles(word: string): string[] {
+  if (word.length < 5) return [];
+  return [word.slice(1, 4), word.slice(2, 5), word.slice(3, 6)].filter((k) => k.length === 3);
+}
+
+/** Named places an estate search can fall back to when no estate has the name: blocks and neighbourhoods. */
+const ESTATE_FALLBACK_TYPES = new Set(["Block of flats", "Building", "Neighbourhood", "Locality", "Housing estate"]);
 
 export class SearchIndex {
   private roads: Indexed<Road>[];
@@ -142,6 +179,15 @@ export class SearchIndex {
   private poiByWordStart = new Map<string, number[]>();
   /** Outside-area name matches counted but not built during the current search. */
   private lastPoiOutsideRest = 0;
+  /** Housing estates (and estates mapped as neighbourhoods): what "Coatbridge House Bemerton" is near. */
+  private estateAnchors: { norm: string; lat: number; lng: number }[] = [];
+  /**
+   * Blocks, estates and neighbourhoods by three letters from the middle of
+   * each word (letters 2–4, 3–5 and 4–6), for a name misspelt in its first
+   * two letters: "Vemerton" and "Emerton" still share "mer" or "ert" with
+   * "Bemerton" (indexes into pois).
+   */
+  private housingByMiddle = new Map<string, number[]>();
 
   constructor(roads: Road[], postcodes: PostcodePoint[], places: Place[] = []) {
     this.roads = roads.map((item) => ({ item, norm: normalise(item.name) }));
@@ -186,7 +232,22 @@ export class SearchIndex {
       }
       if (start + batch < pois.length) await new Promise((r) => setTimeout(r, 0));
     }
+    const anchors: typeof this.estateAnchors = [];
+    const byMiddle = new Map<string, number[]>();
+    indexed.forEach(({ item, norms }, i) => {
+      if (isEstateLabel(item)) for (const norm of norms) anchors.push({ norm, lat: item.lat, lng: item.lng });
+      if (item.group !== "housing" && item.group !== "area") return;
+      const keys = new Set<string>();
+      for (const n of norms) for (const w of n.split(" ")) for (const k of middles(w)) keys.add(k);
+      for (const k of keys) {
+        const list = byMiddle.get(k);
+        if (list) list.push(i);
+        else byMiddle.set(k, [i]);
+      }
+    });
     // Swap in all at once, so a search never sees half an index.
+    this.estateAnchors = anchors;
+    this.housingByMiddle = byMiddle;
     this.pois = indexed;
     this.poiByWordStart = byWordStart;
     this.poiTypes = new Set(pois.map((p) => p.type));
@@ -308,27 +369,44 @@ export class SearchIndex {
   }
 
   /**
-   * Every named block and estate, for labelling the maps at street zoom. Not
-   * a "block" that shares its name with a place drawn otherwise within
-   * 150 m (a police station, prison or station building mapped as a building
-   * too: "British Transport Police", "HM Prison Pentonville", 18 Nov).
+   * Every named block and estate, for labelling the maps at street zoom.
+   * Estates OpenStreetMap tags only as a neighbourhood or locality ("Aylesbury
+   * Estate") count too. Not a "block" that shares its name with a place drawn
+   * otherwise within 150 m (a police station, prison or station building
+   * mapped as a building too: "British Transport Police", "HM Prison
+   * Pentonville", 18 Nov); an estate mapped twice (estate and neighbourhood)
+   * is labelled once, not dropped.
    */
   allHousing(): PointOfInterest[] {
     const others = new Map<string, PointOfInterest[]>();
     for (const { item, norms } of this.pois) {
-      if (item.group === "housing" || !norms[0]) continue;
+      if (item.group === "housing" || item.group === "area" || !norms[0]) continue;
       const list = others.get(norms[0]) ?? [];
       list.push(item);
       others.set(norms[0], list);
     }
-    return this.pois
-      .filter(
-        (p) =>
-          p.item.group === "housing" &&
-          !(others.get(p.norms[0] ?? "") ?? []).some((o) => distanceKm(o, p.item) <= 0.15) &&
-          !/\b(station|police|prison)\b/i.test(p.item.name),
-      )
-      .map((p) => p.item);
+    const housing = this.pois.filter(
+      (p) =>
+        p.item.group === "housing" &&
+        !(others.get(p.norms[0] ?? "") ?? []).some((o) => distanceKm(o, p.item) <= 0.15) &&
+        !/\b(station|police|prison)\b/i.test(p.item.name),
+    );
+    const byName = new Map<string, PointOfInterest[]>();
+    for (const p of housing) {
+      const list = byName.get(p.norms[0] ?? "") ?? [];
+      list.push(p.item);
+      byName.set(p.norms[0] ?? "", list);
+    }
+    const estateAreas = this.pois.filter(
+      (p) => isEstateArea(p.item) && !(byName.get(p.norms[0] ?? "") ?? []).some((h) => distanceKm(h, p.item) <= 0.15),
+    );
+    return [...housing, ...estateAreas].map((p) => p.item);
+  }
+
+  /** Whether the places file has an estate of this name within 300 m (so a starter estate isn't listed twice). */
+  hasEstate(name: string, near: { lat: number; lng: number }): boolean {
+    const norm = normalise(name);
+    return this.estateAnchors.some((a) => a.norm === norm && distanceKm(a, near) < 0.3);
   }
 
   /** Named blocks and estates within `metres` of a point, nearest first (for map labels). */
@@ -405,12 +483,27 @@ export class SearchIndex {
    * (Cally Pool), but not for roads it's merely spelt like.
    */
   search(raw: string, area: AreaFilter): SearchResults {
+    const results = this.searchKinds(raw, area);
+    // "Bemerton Estate Islington": a borough on the end, with no comma. Only
+    // when the whole didn't match well, so "High Barnet" stays a place.
+    const hint = boroughSuffix(raw);
+    if (!hint || (results.inArea[0]?.score ?? 0) >= 90) return results;
+    const narrowed = this.searchKinds(hint.rest, area);
+    if (!narrowed.inArea.length) return results;
+    const inBorough = (r: SearchResult) => r.borough === hint.borough;
+    return {
+      ...narrowed,
+      inArea: [...narrowed.inArea.filter(inBorough), ...narrowed.inArea.filter((r) => !inBorough(r))],
+    };
+  }
+
+  private searchKinds(raw: string, area: AreaFilter): SearchResults {
     const results = this.searchNicknames(raw, area);
     // "Angel tube station": the station called Angel, first.
-    const kind = splitKind(expandNicknames(raw) ?? raw, this.poiTypes);
+    // Not with commas: "Coatbridge House, Bemerton Estate" is a block on an estate, matched part by part.
+    const kind = raw.includes(",") ? null : splitKind(expandNicknames(raw) ?? raw, this.poiTypes);
     if (!kind) return results;
     const named = this.searchOnce(kind.name, area);
-    const ofKind = (rs: SearchResult[]) => rs.filter((r) => r.kind === "poi" && kind.types.includes(r.placeType ?? ""));
     const seen = new Set<string>();
     const unique = (rs: SearchResult[]) =>
       rs.filter((r) => {
@@ -418,12 +511,39 @@ export class SearchIndex {
         seen.add(r.key);
         return true;
       });
-    const outside = unique([...ofKind(named.outside), ...results.outside]);
+    // "Broadfield Estate": the estate called that; if none, a block or
+    // neighbourhood called Broadfield; exact names before partial ones.
+    const first = kind.types.includes("Housing estate")
+      ? (rs: SearchResult[], more: SearchResult[]) => this.estatesFirst(kind.name, [...rs, ...more])
+      : (rs: SearchResult[]) => rs.filter((r) => r.kind === "poi" && kind.types.includes(r.placeType ?? ""));
+    const outside = unique([...first(named.outside, results.outside), ...results.outside]);
     return {
-      inArea: unique([...ofKind(named.inArea), ...results.inArea]),
+      inArea: unique([...first(named.inArea, results.inArea), ...results.inArea]),
       outside,
       outsideCount: Math.max(outside.length, results.outsideCount ?? results.outside.length),
     };
+  }
+
+  /**
+   * For "X Estate": estates named X (or "X Estate") first, then, only if
+   * there's no such estate, a block or neighbourhood named exactly X, then
+   * estates whose names only partly match, best first.
+   */
+  private estatesFirst(name: string, candidates: SearchResult[]): SearchResult[] {
+    const base = normalise(name);
+    const want = new Set([base, `${base} estate`]);
+    const exact = (r: SearchResult) => want.has(normalise(r.label));
+    const isEstate = (r: SearchResult) =>
+      r.kind === "estate" ||
+      (r.kind === "poi" &&
+        isEstateLabel({ group: r.placeGroup ?? "other", type: r.placeType ?? "", name: r.label }));
+    const estates = candidates.filter(isEstate);
+    const exactEstates = estates.filter(exact);
+    const fallback = exactEstates.length
+      ? []
+      : candidates.filter((r) => r.kind === "poi" && ESTATE_FALLBACK_TYPES.has(r.placeType ?? "") && exact(r));
+    const partial = estates.filter((r) => !exact(r)).sort((a, b) => b.score - a.score);
+    return [...exactEstates, ...fallback, ...partial];
   }
 
   private searchNicknames(raw: string, area: AreaFilter): SearchResults {
@@ -536,10 +656,12 @@ export class SearchIndex {
     // Named places can be any part ("Costa, Upper Street"; "Smith House, Holloway Road"),
     // or a name then a road with no comma ("Costa Coffee Holloway Road").
     if (!q.number && !q.flat) {
-      const split = q.parts.length === 1 ? this.nameThenRoad(q.parts[0]!) : [];
+      const split = q.parts.length === 1 ? [...this.nameThenRoad(q.parts[0]!), ...this.nameThenEstate(q.parts[0]!)] : [];
       hits.push(...this.matchPointsOfInterest(q.parts, area));
       for (const parts of split) hits.push(...this.matchPointsOfInterest(parts, area));
     }
+    // "58-66 George Downing Estate": a block whose name starts with numbers.
+    if (q.numberedName) hits.push(...this.matchPointsOfInterest([q.numberedName, ...q.parts.slice(1)], area));
 
     // A postcode on the end pins the right one of several same-named roads,
     // and gives a closer point than the road's own.
@@ -573,9 +695,27 @@ export class SearchIndex {
     for (let k = 1; k < words.length; k++) {
       const road = words.slice(k).join(" ");
       const roadNorm = normalise(road);
+      // Not a bare "Street" or "Road": "Upper Street" is the road, not "Upper" on any street.
+      if (ROAD_ENDING.test(road)) continue;
       if (roadNorm.length < 4 || !this.roads.some((r) => matchScore(r.norm, roadNorm) >= 90)) continue;
       out.push([words.slice(0, k).join(" "), road]);
       if (k > 1) out.push([words[0]!, road]);
+    }
+    return out;
+  }
+
+  /**
+   * "Coatbridge House Bemerton" as ["Coatbridge House", "Bemerton"]: a block,
+   * then the estate it's on, with no comma. Each way of ending the words with
+   * an estate's name (or the start of one). Empty when no ending is an estate.
+   */
+  private nameThenEstate(part: string): string[][] {
+    const words = part.trim().split(/\s+/);
+    const out: string[][] = [];
+    for (let k = 1; k < words.length; k++) {
+      const rest = normalise(words.slice(k).join(" "));
+      if (rest.length < 4 || rest === "estate") continue;
+      if (this.estateAnchors.some((a) => matchScore(a.norm, rest) >= 90)) out.push([words.slice(0, k).join(" "), words.slice(k).join(" ")]);
     }
     return out;
   }
@@ -588,19 +728,34 @@ export class SearchIndex {
       const others = norms.filter((_, j) => j !== i);
       // Points of roads named in the other parts, to rank places near them.
       const nearRoads = others.flatMap((o) => this.roads.filter((r) => matchScore(r.norm, o) >= 90).map((r) => r.item));
-      for (const idx of this.poiByWordStart.get(norm.slice(0, 2)) ?? []) {
+      // Estates named in the other parts: a block on the estate named is the one ("Coatbridge House, Bemerton").
+      const nearEstates = others.flatMap((o) => (o.length >= 4 ? this.estateAnchors.filter((a) => matchScore(a.norm, o) >= 90) : []));
+      const consider = (idx: number, scoreOf: (n: string) => number) => {
         const p = this.pois[idx]!;
         let score = 0;
-        for (const n of p.norms) score = Math.max(score, matchScore(n, norm));
-        if (!score) continue;
+        for (const n of p.norms) score = Math.max(score, scoreOf(n));
+        if (!score) return;
         // On the road named (its address says so: the weekly data fills in
         // the road a place fronts) beats merely near the road's one mapped point,
         // which on a long road can be 1 km away (Costa, Junction Road).
         if (others.some((o) => p.address.includes(o))) score += ON_ROAD_BONUS;
+        else if (nearEstates.some((e) => distanceKm(e, p.item) < ON_ESTATE_KM)) score += ON_ROAD_BONUS;
         else if (nearRoads.some((r) => distanceKm(r, p.item) < NEAR_ROAD_KM)) score += NEAR_ROAD_BONUS;
         // A brand's head office is rarely where a crew is going: after its shops.
         if (/office/i.test(p.item.type) && p.item.group === "services") score -= OFFICE_PENALTY;
         scored.push({ idx, score });
+      };
+      const before = scored.length;
+      for (const idx of this.poiByWordStart.get(norm.slice(0, 2)) ?? []) consider(idx, (n) => matchScore(n, norm));
+      // Nothing, perhaps because the first letters are wrong ("Vemerton
+      // Estate"): blocks, estates and neighbourhoods, allowing for that.
+      if (scored.length === before && norm.length >= 5) {
+        const candidates = new Set<number>();
+        for (const w of norm.split(" ")) {
+          if (w.length < 5) continue;
+          for (const idx of this.housingByMiddle.get(w.slice(2, 5)) ?? []) candidates.add(idx);
+        }
+        for (const idx of candidates) consider(idx, (n) => fuzzyScore(n, norm));
       }
     });
     scored.sort((a, b) => b.score - a.score);
