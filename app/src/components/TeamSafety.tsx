@@ -379,7 +379,7 @@ export function TeamSafetySection() {
       <Fold title="Locate" count={people.length}>
         <Text style={styles.meta}>
           Asks a colleague’s phone for its position now, whatever their sharing setting. They’re told, and it only works
-          while BlueRoute is open on their phone.
+          while BlueRoute is open on their phone, or (Android) they’re signed on with the screen locked.
         </Text>
         {people.length === 0 ? (
           <Text style={styles.meta}>Nobody else in the team yet.</Text>

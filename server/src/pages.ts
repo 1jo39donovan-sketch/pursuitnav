@@ -111,14 +111,15 @@ ${COMPANY}</p>
 has no database of users. Connections use HTTPS.</p>
 
 <h2>Team sessions (only if you start or join one)</h2>
-<p>In a team, while BlueRoute is open, your phone shares your callsign, position (and how accurate it is) and the way you’ve
+<p>In a team, while BlueRoute is open (on Android, also with the screen locked while you’re signed on: see “Location
+permission”), your phone shares your callsign, position (and how accurate it is) and the way you’ve
 driven in the last two hours with the others in the team, every 15 seconds. It’s encrypted on your phone with a key that’s part of the team
 code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory, with a copy
 of the same sealed data on its own disk so that restarting the server doesn’t break up the team; the copy is never
 sent anywhere else. It drops your entry when you leave, and ends the team 12 hours after it was started, deleting
 everything shared in it, the saved copy included: positions, drives, messages, Locates, EMERs and area searches. Its code can’t be used again.
 Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
-<p>You choose when it shares (Account → Location sharing): always while BlueRoute is open, only while navigating, or only once
+<p>You choose when it shares (Account → Location sharing): always (while BlueRoute is open, or signed on on Android), only while navigating, or only once
 you’re within 150 m of where you navigated to. Battery saver shares only while navigating, and less often when you’re
 standing still. <strong>Sign off</strong>, at the top of Session, stops all sharing at once until you sign on again. At a police station (public locations from OpenStreetMap) you’re hidden from the team and your drive
 there isn’t kept, unless you turn on sharing there. When you’re not sharing, your position isn’t sent and you drop off
@@ -219,8 +220,15 @@ be disclosable: follow your organisation's policy on using and keeping it.</p>
 <p>The app asks for your location only while you’re using it, to give journey times and directions from where you
 are. On Android, while directions are on or after you tap Start pursuit, it keeps directions and voice going if the
 screen locks or you switch app, and shows a “BlueRoute: directions on” notification while it does; that stops when you
-finish directions, tap End pursuit or close the app. Opening the Pursuit tab alone doesn’t start it. On Android 13 and
-later, the first time this happens the app asks to show notifications, so that notice can appear. It never asks for location “all the time”, and doesn’t use location at any other time.</p>
+finish directions, tap End pursuit or close the app. Opening the Pursuit tab alone doesn’t start it.</p>
+<p><strong>On duty (Android).</strong> While you’re signed on in a team, the app also keeps running with the screen
+locked, and shows a “BlueRoute: on duty” notification all the time it does. While it shows, your phone keeps checking
+the team, so an EMER still sounds and a Locate is still answered, and it shares your position with the team exactly as
+your sharing choice says, with the screen locked too. That’s the same data, sent to the same team, as with the app open:
+nothing more is collected or kept. It stops when you sign off, leave the team, the team ends, or you close the app.
+On iPhone and in a browser, a locked phone shares nothing and doesn’t hear the team.</p>
+<p>On Android 13 and later, the first time the app runs with the screen off it asks to show notifications, so these
+notices can appear. The app never asks for location “all the time”, and doesn’t use location at any other time.</p>
 
 <h2>Children</h2>
 <p>BlueRoute is meant for people working in or responding to emergencies and isn’t directed at children.</p>
