@@ -1,6 +1,6 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { Tabs, useIsFocused } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -10,7 +10,8 @@ import { closestLandmark, LANDMARK_TYPES, landmarkName } from "../../area/closes
 import { GpsStatus } from "../../components/GpsStatus";
 import { LiveMap } from "../../components/LiveMap";
 import { formatDistance } from "../../format";
-import { useDrivingService } from "../../location/drivingService";
+import { onDrivingFix, useDrivingService } from "../../location/drivingService";
+import { pursuitRecorder } from "../../pursuit/instance";
 import { TeamMessageCard } from "../../components/TeamMessageCard";
 import { usePrecise } from "../../location/precision";
 import { recentFixes, useLocation, type Fix } from "../../location/LocationProvider";
@@ -73,8 +74,20 @@ export default function PursuitScreen() {
   // stops when it's ended: opening this tab alone doesn't start it (Play review).
   const [started, setStarted] = useState(false);
   useDrivingService("pursuit", started && !simulated);
+  const { callsign } = useSession();
+  // Start pursuit also records it (pursuit/record.ts): on the phone only,
+  // for the officer's statement afterwards. Not on a demo drive.
+  const startPursuit = (on: boolean) => {
+    setStarted(on);
+    if (on && !simulated) pursuitRecorder.start(callsign);
+    else pursuitRecorder.end();
+  };
   usePrecise("pursuit", focused && !simulated);
   const { mapView } = useSession();
+  const recording = useSyncExternalStore(
+    (fn) => pursuitRecorder.subscribe(fn),
+    () => pursuitRecorder.recording?.id ?? null,
+  );
   const { mapPoints: teamMap } = useTeam();
   const { data, places, blockLabels } = useSearch();
   const { width, height } = useWindowDimensions();
@@ -118,8 +131,10 @@ export default function PursuitScreen() {
     // A tick that came while an answer was still on its way.
     let missed = false;
     let lastSent = 0;
+    let lastTick = 0;
     const controller = new AbortController();
     const tick = async () => {
+      lastTick = Date.now();
       setNow(Date.now());
       const { fixes, course } = traceRef.current;
       if (!fixes.length) return;
@@ -152,10 +167,17 @@ export default function PursuitScreen() {
       if (missed) void tick();
     };
     const timer = setInterval(tick, POLL_MS);
+    // With the screen locked (Android, pursuit started) the timer stops, but
+    // the screen-off service's positions still come: they keep the road and
+    // limit coming for the record.
+    const offFix = onDrivingFix(() => {
+      if (Date.now() - lastTick >= POLL_MS) void tick();
+    });
     // At once, not a second later: the 30 Oct browser test took ~7 s to show the road.
     void tick();
     return () => {
       clearInterval(timer);
+      offFix();
       controller.abort();
     };
     // Again as soon as the first fix arrives.
@@ -192,6 +214,25 @@ export default function PursuitScreen() {
   const heading = trace.course;
   const towards = fix && heading != null ? generallyTowards(fix.lat, fix.lng, heading, areas) : null;
   const closest = fix ? closestLandmark(landmarks, fix, heading) : null;
+
+  // While recording: this moment as the screen shows it (a point every 2 s, pursuit/record.ts).
+  useEffect(() => {
+    if (!recording || !fix) return;
+    pursuitRecorder.add({
+      t: fix.timestamp,
+      lat: fix.lat,
+      lng: fix.lng,
+      acc: fix.accuracy,
+      mph: speed,
+      limit,
+      road: pursuit?.road ?? null,
+      heading: heading != null ? cardinal(heading) : null,
+      borough,
+      junction: pursuit?.nextJunction?.name ?? null,
+    });
+    // Once per GPS fix.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recording, fix?.timestamp]);
 
   const speedCell = (
     <View style={[styles.cell, styles.speedCell]}>
@@ -332,7 +373,7 @@ export default function PursuitScreen() {
         labels={blockLabels}
         followZoom={16}
         compact
-        overlayBottom={Platform.OS === "android" && !simulated ? START_ROOM : 0}
+        overlayBottom={!simulated ? START_ROOM : 0}
       />
       {/* GPS warnings float over the map, never pushing the readouts about (PM, item 5). */}
       <View style={styles.gpsFloat} pointerEvents="box-none">
@@ -340,16 +381,28 @@ export default function PursuitScreen() {
         {/* A team message (a caution ahead, a place to go) over the map. */}
         <TeamMessageCard />
       </View>
-      {Platform.OS === "android" && !simulated && (
+      {!simulated && (
         <View style={styles.startFloat} pointerEvents="box-none">
           <Pressable
             accessibilityRole="button"
-            accessibilityHint={started ? "Stops GPS with the screen off" : "Keeps GPS going with the screen off"}
-            onPress={() => setStarted((on) => !on)}
+            accessibilityHint={
+              started
+                ? "Stops recording the pursuit"
+                : Platform.OS === "android"
+                  ? "Records the pursuit and keeps GPS going with the screen off"
+                  : "Records the pursuit while BlueRoute is open"
+            }
+            onPress={() => startPursuit(!started)}
             style={({ pressed }) => [styles.start, started && styles.end, pressed && { opacity: 0.85 }]}
           >
             <Text style={[styles.startText, started && styles.endText]}>{started ? "End pursuit" : "Start pursuit"}</Text>
           </Pressable>
+          {recording && (
+            <View style={styles.recBadge} accessibilityRole="text" accessibilityLabel="Recording the pursuit">
+              <View style={styles.recDot} />
+              <Text style={styles.recText}>Recording</Text>
+            </View>
+          )}
         </View>
       )}
     </View>
@@ -378,7 +431,18 @@ export default function PursuitScreen() {
 
 const baseStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  startFloat: { position: "absolute", left: 8, bottom: 8 },
+  startFloat: { position: "absolute", left: 8, bottom: 8, flexDirection: "row", alignItems: "center", gap: 8 },
+  recBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: colors.panel,
+  },
+  recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.warn },
+  recText: { color: colors.fg, fontFamily: fonts.displaySemiBold, fontSize: 14 },
   start: {
     minHeight: 48,
     paddingHorizontal: 16,

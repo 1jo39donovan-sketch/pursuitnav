@@ -1,5 +1,5 @@
-import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Linking, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -29,6 +29,8 @@ import { currentInstallId, newInstallId, setUsageOn, usageOn } from "../usage/us
 import { APPEARANCES, type Appearance } from "../theme";
 import { bcuFor } from "../search/boroughGroups";
 import { COUNCIL_CREDITS } from "../search/estates";
+import { pursuitRecorder } from "../pursuit/instance";
+import { clock, day, summarise } from "../pursuit/record";
 import { SERVICES, VEHICLES, vehiclesFor } from "../vehicles";
 import { useTextStyles, useColors } from "../textSize";
 import type { ErrorBoundaryProps } from "expo-router";
@@ -38,7 +40,7 @@ import { accountSummary } from "../session/account";
 /** The browser version is for testing (the store app is the real one): testing tools start open. */
 const TESTING_FIRST = Platform.OS === "web";
 
-type SectionId = "profile" | "sharing" | "map" | "offline" | "saved" | "testing" | "privacy";
+type SectionId = "profile" | "sharing" | "map" | "offline" | "saved" | "pursuits" | "testing" | "privacy";
 
 /** Dark or light screens (the map has its own Day and Night). */
 // One choice for the screens and the map together (PM, item 8).
@@ -105,6 +107,9 @@ export default function AccountScreen() {
     void serverLearns().then(setCanLearn);
   }, []);
   const { savedPlaces, deletePlace, places } = useSearch();
+  // Pursuit records on this phone, read again whenever Account is shown (one may have just ended or been deleted).
+  const [pursuits, setPursuits] = useState(() => pursuitRecorder.list());
+  useFocusEffect(useCallback(() => setPursuits(pursuitRecorder.list()), []));
   const team = useTeam();
   const [naturalPrompts, setNaturalPromptsState] = useState(() => naturalPromptsOn());
   // The voice and speed live outside the session: re-read for the summary when changed.
@@ -455,6 +460,43 @@ export default function AccountScreen() {
             </View>
           </Section>
         )}
+
+        <Section
+          id="pursuits"
+          title="Pursuit records"
+          summary={pursuits.length ? `${pursuits.length} on this phone` : "None"}
+          open={open}
+          toggle={toggle}
+        >
+          <View style={styles.field}>
+            <Text style={styles.placeMeta}>
+              Start pursuit records your speed, the speed limit, road and route, to help you write your statement. Kept
+              only on this phone, deleted after 7 days, and shared only if you choose to.
+            </Text>
+            {pursuits.map((r) => {
+              const s = summarise(r);
+              return (
+                <Pressable
+                  key={r.id}
+                  accessibilityRole="button"
+                  onPress={() => router.push(`/pursuit/${r.id}`)}
+                  style={styles.placeRow}
+                >
+                  <View style={styles.placeText}>
+                    <Text style={styles.placeName}>
+                      {day(r.startedAt)}, {clock(r.startedAt).slice(0, 5)}
+                    </Text>
+                    <Text style={styles.placeMeta}>
+                      {s.roads[0] ?? "No road recorded"}
+                      {s.roads.length > 1 ? ` → ${s.roads.at(-1)}` : ""} · {Math.max(1, Math.round(s.durationS / 60))} min
+                    </Text>
+                  </View>
+                  <Text style={styles.placeMeta}>›</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Section>
 
         {STORE_LOOK ? (
           // In the stores, only the demo drive (for reviewers): the test tools stay out of sight.
