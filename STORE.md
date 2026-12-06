@@ -230,7 +230,7 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
   - **Directions** and **a started pursuit** (Start pursuit to End pursuit) show "BlueRoute: directions on". They keep turn-by-turn, spoken directions and the pursuit screen's live speed going while the screen is locked or another app is open.
   - **Signed on in a team** shows "BlueRoute: on duty". It keeps team alerts (EMER), Locate and position sharing going with the screen locked.
   - It stops when the user finishes directions, ends the pursuit, signs off or leaves the team. Opening Pursuit alone doesn't start it.
-  - **Video:** see `04 Reviews and Briefs/Briefs/Play foreground-service video 6 Dec 2026/` in OPSVALE's files. It's shared from Google Drive by link.
+  - **Video:** recorded 6 December 2026 (Islington, Holloway Road) and kept on the company Google Drive. The link goes only in the Play Console declaration, never in this repository or anywhere public.
   - **Other permissions:** the app also declares `RECEIVE_BOOT_COMPLETED`, a normal permission users aren't asked for. It's there because the location library schedules each position as a job kept across restarts, and Android refuses that (the app crashed) without it. `POST_NOTIFICATIONS` is asked for, with a one-line reason, the first time the screen-off service starts on Android 13 or later. Exact alarms: not used.
 
 ### Screenshots
@@ -325,7 +325,7 @@ Everything here must be done before **Submit for Review** on either store. Statu
 |---|---|---|---|
 | 1 | **G1:** see a blue-light route work on your own phone, on the native Android build | Josh | Not done |
 | 2 | Real drive on the Android build: spoken directions keep going with the screen locked; the log is still there after closing and reopening the app | Josh | Not done |
-| 3 | Record the short Play foreground-service video on that drive: start a route, lock the screen, show the "directions on" notification and the voice carrying on | Josh | Not done |
+| 3 | Record the short Play foreground-service video: start a route, lock the screen, show the "directions on" notification and directions carrying on, and the same for Pursuit | Josh | Done (6 Dec 2026; on the company Google Drive) |
 | 4 | iPhone (browser version for now): spoken directions with the silent switch on; download a Premium voice | Josh | Not done |
 | 5 | Open **organisation** accounts in the name of OPSVALE LTD (company 17605107, formed November 2026): ask Dun & Bradstreet for its free D-U-N-S number first (Apple needs it; it can take one to two weeks). Both store accounts are OPSVALE's, so BlueRoute and every later app publish as OPSVALE LTD | Josh | Ready: start with the D-U-N-S number |
 | 6 | Store name: plain "BlueRoute" (decided 6 Dec 2026) | Josh | Done |
@@ -333,7 +333,7 @@ Everything here must be done before **Submit for Review** on either store. Statu
 | 8 | Confirm the Kent and Essex area groupings and council codes | Josh | Open |
 | 9 | Run the **Store screenshots** workflow on the commit you'll submit, and check the eight shots | Claude runs, Josh checks | Retaken 29 November on build eb9e402 (all 16 in `store/screenshots/`, committed in b0c6598; dark look, store-build Session). The route shot shows both routes with the restriction list open. PM check 30 Nov: 15 of 16 pass; `android-2-session` retaken on its own on 30 November so no card is clipped under the header. Retake if the app changes before submitting (Run workflow; **only** takes named shots) |
 | 10 | Paste the listing, reviewer notes, age rating, data safety and privacy answers above | Josh | Ready |
-| 11 | Play Console: the foreground-service declaration (wording above) with the video from 3 | Josh | Ready once 3 is done |
+| 11 | Play Console: the foreground-service declaration (wording above), with the video link from 3 pasted there | Josh | Ready once the Play account exists |
 | 12 | Optional: a solicitor's read of the terms and privacy policy, especially section 6 (team messages) | Josh | Your call |
 | 13 | Satellite map: open a free ArcGIS Location Platform account, make an API key with basemap access, and add it as the GitHub secret `IMAGERY_KEY` (and to the live server). Until then the Satellite style uses Esri's public service, which Esri's terms expect an account for in an app | Josh | Open |
 
