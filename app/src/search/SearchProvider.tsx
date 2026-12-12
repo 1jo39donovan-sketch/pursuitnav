@@ -63,7 +63,7 @@ const toPlace = (p: SavedPlace): Place => ({ ...p, kind: "saved" });
  * the officer's saved places in the search.
  */
 export function SearchProvider({ children }: { children: ReactNode }) {
-  const { boroughs } = useSession();
+  const { boroughs, policeOnMap } = useSession();
   const [data, setData] = useState<DataState>({ status: "loading" });
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(() => store.listPlaces());
   const [places, setPlaces] = useState<PlacesInfo>({ status: "none" });
@@ -179,9 +179,9 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   const services = useMemo(
     () =>
       data.status === "ready" && places.status === "ready"
-        ? servicePoints(data.index.pointsOfInterestOfType(SERVICE_SOURCE_TYPES))
+        ? withoutPolice(servicePoints(data.index.pointsOfInterestOfType(SERVICE_SOURCE_TYPES)), !policeOnMap)
         : null,
-    [data, places],
+    [data, places, policeOnMap],
   );
 
   const value = useMemo(
@@ -195,4 +195,10 @@ export function useSearch(): SearchContextValue {
   const ctx = useContext(SearchContext);
   if (!ctx) throw new Error("useSearch must be used inside SearchProvider");
   return ctx;
+}
+
+/** The service badges without police stations and custody, when the Places switch has them off. */
+function withoutPolice(fc: GeoJSON.FeatureCollection, drop: boolean): GeoJSON.FeatureCollection {
+  if (!drop) return fc;
+  return { ...fc, features: fc.features.filter((f) => f.properties?.kind !== "police" && f.properties?.kind !== "custody") };
 }
