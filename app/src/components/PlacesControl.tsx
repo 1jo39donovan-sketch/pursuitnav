@@ -56,7 +56,7 @@ export function PlacesControl({ police, onPolice, lines, onLines, policeCount }:
             "Police stations",
             policeCount === null
               ? "Place data hasn’t downloaded yet."
-              : `${policeCount.toLocaleString("en-GB")} in your areas, as dots`,
+              : `${policeCount.toLocaleString("en-GB")} in your areas, custody marked`,
             police,
             onPolice,
           )}
