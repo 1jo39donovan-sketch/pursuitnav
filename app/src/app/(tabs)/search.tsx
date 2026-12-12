@@ -114,6 +114,8 @@ export default function SearchScreen() {
     setTransport,
     policeOnMap,
     setPoliceOnMap,
+    blockNamesOnMap,
+    setBlockNamesOnMap,
   } = useSession();
   const { mapPoints: teamMap, members: teamMembers, code: teamCode } = useTeam();
   // "Send to team": a place picked on the map, or the destination chosen.
@@ -695,6 +697,8 @@ export default function SearchScreen() {
               onPolice={setPoliceOnMap}
               lines={transport}
               onLines={setTransport}
+              blockNames={blockNamesOnMap}
+              onBlockNames={setBlockNamesOnMap}
               policeCount={places.status === "ready" ? policeCount : null}
             />
           </View>

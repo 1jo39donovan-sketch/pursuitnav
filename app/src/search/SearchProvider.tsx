@@ -63,7 +63,7 @@ const toPlace = (p: SavedPlace): Place => ({ ...p, kind: "saved" });
  * the officer's saved places in the search.
  */
 export function SearchProvider({ children }: { children: ReactNode }) {
-  const { boroughs, policeOnMap } = useSession();
+  const { boroughs, policeOnMap, blockNamesOnMap } = useSession();
   const [data, setData] = useState<DataState>({ status: "loading" });
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(() => store.listPlaces());
   const [places, setPlaces] = useState<PlacesInfo>({ status: "none" });
@@ -170,9 +170,13 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     setSavedPlaces(store.listPlaces());
   }, []);
 
+  // Off with the Places switch: no block or estate names on any map (search still finds them).
   const blockLabels = useMemo(
-    () => (data.status === "ready" && places.status === "ready" ? namedPoints(data.index.allHousing(), (p) => ({ estate: isEstateLabel(p) })) : null),
-    [data, places],
+    () =>
+      blockNamesOnMap && data.status === "ready" && places.status === "ready"
+        ? namedPoints(data.index.allHousing(), (p) => ({ estate: isEstateLabel(p) }))
+        : null,
+    [data, places, blockNamesOnMap],
   );
 
   // Police stations, custody, fire, ambulance, A&E, courts, prisons: on every map.
