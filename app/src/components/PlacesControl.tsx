@@ -1,25 +1,43 @@
+// "Places" button on the map, opening two switches: police stations as dots,
+// and the Tube and rail lines. Field test, 12 Dec 2026: the map was "visually
+// overwhelming" with 13 kinds of coloured dot, so everything else is left to
+// search (still found by name or kind, just not dotted on the map).
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
-import type { PlaceGroup } from "../search/places";
-import { MARKER_GROUPS } from "../search/placeGroups";
 import { colors, fonts } from "../theme";
 import { useThemed, useColors } from "../textSize";
 
 interface Props {
-  groups: PlaceGroup[];
-  onChange: (groups: PlaceGroup[]) => void;
-  /** Places shown on the map now, or null if place data isn't on the phone. */
-  shownCount: number | null;
+  police: boolean;
+  onPolice: (on: boolean) => void;
+  lines: boolean;
+  onLines: (on: boolean) => void;
+  /** Police stations dotted in your areas now, or null if place data isn't on the phone. */
+  policeCount: number | null;
 }
 
-/** "Places" button on the map, opening a chooser of which kinds to mark. */
-export function PlacesControl({ groups, onChange, shownCount }: Props) {
+export function PlacesControl({ police, onPolice, lines, onLines, policeCount }: Props) {
   const palette = useColors();
   const styles = useThemed(baseStyles);
   const [open, setOpen] = useState(false);
-  const on = new Set(groups);
-  const toggle = (g: PlaceGroup) => onChange(on.has(g) ? groups.filter((x) => x !== g) : [...groups, g]);
+  const anyOn = police || lines;
+  const row = (id: string, label: string, detail: string, value: boolean, set: (on: boolean) => void) => (
+    <View style={styles.row}>
+      <View style={styles.rowText}>
+        <Text style={styles.label} nativeID={id}>
+          {label}
+        </Text>
+        <Text style={styles.note}>{detail}</Text>
+      </View>
+      <Switch
+        accessibilityLabelledBy={id}
+        value={value}
+        onValueChange={set}
+        trackColor={{ false: palette.line, true: palette.amber }}
+      />
+    </View>
+  );
 
   return (
     <View style={styles.wrap} pointerEvents="box-none">
@@ -27,46 +45,26 @@ export function PlacesControl({ groups, onChange, shownCount }: Props) {
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen((v) => !v)}
-        style={[styles.button, groups.length > 0 && styles.buttonOn]}
+        style={[styles.button, anyOn && styles.buttonOn]}
       >
-        <Text style={[styles.buttonText, groups.length > 0 && styles.buttonTextOn]}>
-          Places
-        </Text>
+        <Text style={[styles.buttonText, anyOn && styles.buttonTextOn]}>Places</Text>
       </Pressable>
       {open && (
         <View style={styles.sheet}>
-          {shownCount === null ? (
-            <Text style={styles.note}>Place data hasn’t downloaded yet. It comes from the BlueRoute server.</Text>
-          ) : (
-            <Text style={styles.note}>
-              {groups.length ? `${shownCount.toLocaleString("en-GB")} shown in your boroughs` : "Pick what to show"}
-            </Text>
+          {row(
+            "places-police",
+            "Police stations",
+            policeCount === null
+              ? "Place data hasn’t downloaded yet."
+              : `${policeCount.toLocaleString("en-GB")} in your areas, as dots`,
+            police,
+            onPolice,
           )}
-          <View style={styles.chips}>
-            {MARKER_GROUPS.map((g) => {
-              const selected = on.has(g.key);
-              return (
-                <Pressable
-                  key={g.key}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: selected }}
-                  onPress={() => toggle(g.key)}
-                  style={[styles.chip, selected && { borderColor: g.color }]}
-                >
-                  <View style={[styles.dot, { backgroundColor: g.color, opacity: selected ? 1 : 0.35 }]} />
-                  <Text style={[styles.chipText, !selected && { color: palette.muted }]}>{g.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <View style={styles.row}>
-            <Pressable onPress={() => onChange([])} style={styles.link}>
-              <Text style={styles.linkText}>Hide all</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.link}>
-              <Text style={styles.linkText}>Done</Text>
-            </Pressable>
-          </View>
+          {row("places-lines", "Tube and rail lines", "Lines and stations in their colours", lines, onLines)}
+          <Text style={styles.note}>Anything else: search for it by name or kind (“coffee shops”, “schools”).</Text>
+          <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.link}>
+            <Text style={styles.linkText}>Done</Text>
+          </Pressable>
         </View>
       )}
     </View>
@@ -92,24 +90,13 @@ const baseStyles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 10,
     padding: 12,
-    gap: 10,
+    gap: 12,
     alignSelf: "stretch",
   },
-  note: { color: colors.muted, fontFamily: fonts.mono, fontSize: 13 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderColor: colors.line,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  chipText: { color: colors.fg, fontFamily: fonts.body, fontSize: 13 },
-  row: { flexDirection: "row", justifyContent: "space-between" },
-  link: { paddingVertical: 4 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  rowText: { flex: 1, gap: 2 },
+  label: { color: colors.fg, fontFamily: fonts.displaySemiBold, fontSize: 16 },
+  note: { color: colors.muted, fontFamily: fonts.body, fontSize: 13 },
+  link: { alignSelf: "flex-end", paddingVertical: 4 },
   linkText: { color: colors.blue, fontFamily: fonts.bodyMedium, fontSize: 15 },
 });

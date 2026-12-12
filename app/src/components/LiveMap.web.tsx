@@ -29,6 +29,9 @@ import {
   easeBearing,
   LABEL_LAYOUT,
   labelPaint,
+  labelsNear,
+  kmBetween,
+  LABELS_MOVE_KM,
   BLOCK_LABEL_FILTER,
   BLOCK_LABEL_MIN_ZOOM,
   ESTATE_LABEL_FILTER,
@@ -512,7 +515,29 @@ export function LiveMap({
   useEffect(() => setSource("destination", destinationData), [destinationData, loaded, styleVersion]);
   useEffect(() => setSource("places", markers ?? EMPTY_COLLECTION), [markers, loaded, styleVersion]);
   useEffect(() => setSource("restrictions", restrictionsData), [restrictionsData, loaded, styleVersion]);
-  useEffect(() => setSource("labels", labels ?? EMPTY_COLLECTION), [labels, loaded, styleVersion]);
+  // Only the block and estate labels near where the map is looking, worked out
+  // again once it has moved a kilometre (labelsNear). Every label in the
+  // region at once kept Safari too busy to draw the base map while driving
+  // (field test, 12 Dec 2026: a blank map with only the route and block names).
+  const [labelCentre, setLabelCentre] = useState<[number, number] | null>(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !loaded) return;
+    const moved = () => {
+      const c = m.getCenter();
+      const at: [number, number] = [c.lng, c.lat];
+      setLabelCentre((was: [number, number] | null) => (!was || kmBetween(was, at) >= LABELS_MOVE_KM ? at : was));
+    };
+    moved();
+    m.on("moveend", moved);
+    return () => {
+      m.off("moveend", moved);
+    };
+  }, [loaded]);
+  useEffect(
+    () => setSource("labels", labels && labelCentre ? labelsNear(labels, labelCentre) : EMPTY_COLLECTION),
+    [labels, labelCentre, loaded, styleVersion],
+  );
   useEffect(() => setSource("team", team ?? EMPTY_COLLECTION), [team, loaded, styleVersion]);
   /* eslint-enable react-hooks/exhaustive-deps */
 

@@ -46,8 +46,7 @@ import { SendToTeam } from "../../components/SendToTeam";
 import { TeamMessageCard } from "../../components/TeamMessageCard";
 import type { MessagePlace } from "../../team/messages";
 import { mergeAddresses } from "../../search/merge";
-import { DEFAULT_MARKER_GROUPS, GROUP_COLOR, MARKER_GROUPS } from "../../search/placeGroups";
-import type { PlaceGroup } from "../../search/places";
+import { GROUP_COLOR } from "../../search/placeGroups";
 import { useSearch } from "../../search/SearchProvider";
 import { useAddressLookup } from "../../search/useAddressLookup";
 import { useSession } from "../../session/SessionProvider";
@@ -56,7 +55,6 @@ import { useFollowIn } from "../../team/useFollowIn";
 import { FlaggedRoutes } from "../../components/FlaggedRoutes";
 import { ago, useNow } from "../../components/TeamSection";
 import { TEAM_COLOR } from "../../components/mapShared";
-import { store } from "../../storage/store";
 import { colors, fonts } from "../../theme";
 import { recordEvent } from "../../usage/usage";
 import { useTextStyles, useColors } from "../../textSize";
@@ -70,6 +68,9 @@ import { loadNotes, noteNear, saveNotes, withNote, type BlockNote } from "../../
 import { BOROUGHS, type Borough } from "../../search/boroughs";
 import type { ErrorBoundaryProps } from "expo-router";
 import { ScreenError } from "../../components/ScreenError";
+
+/** The one kind of place dotted on the map (Places). */
+const POLICE_STATION = "Police station";
 
 const FINDING = "Finding the address…";
 
@@ -102,7 +103,18 @@ export default function SearchScreen() {
   const sideways = screenW > screenH && screenH < 560;
   // Height of the floating search box (and any notes under it), from the top of the screen.
   const [topSpace, setTopSpace] = useState(insets.top + 72);
-  const { boroughs, policeRoutes, vehicle, roads, mapView, services: servicesOn } = useSession();
+  const {
+    boroughs,
+    policeRoutes,
+    vehicle,
+    roads,
+    mapView,
+    services: servicesOn,
+    transport,
+    setTransport,
+    policeOnMap,
+    setPoliceOnMap,
+  } = useSession();
   const { mapPoints: teamMap, members: teamMembers, code: teamCode } = useTeam();
   // "Send to team": a place picked on the map, or the destination chosen.
   const [sending, setSending] = useState<MessagePlace | null>(null);
@@ -119,13 +131,10 @@ export default function SearchScreen() {
   const request = useRef<AbortController | null>(null);
   // Routes asked for before the tap, for the likely match (navigation/prefetch.ts).
   const prefetch = useRef<Prefetch | null>(null);
-  const [markerGroups, setMarkerGroupsState] = useState<PlaceGroup[]>(() => loadMarkerGroups());
+
   // exact: a door from the map tap, so routing looks for its entrance.
   const [tapped, setTapped] = useState<{ marker: MarkerProperties; point: LngLat; exact?: boolean } | null>(null);
-  const setMarkerGroups = (groups: PlaceGroup[]) => {
-    setMarkerGroupsState(groups);
-    store.setSetting("markerGroups", JSON.stringify(groups));
-  };
+
 
   // Searching 40,000 roads on every keystroke can lag a little; let typing win.
   const deferredQuery = useDeferredValue(query);
@@ -458,16 +467,24 @@ export default function SearchScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigation.ended]);
 
-  // Place markers for the chosen kinds of place, across the selected boroughs.
+  // Police stations in the selected boroughs: dots, where they aren't drawn as
+  // badges already (badges off in Account). The only kind of place dotted
+  // since the 12 Dec field test; everything else is found by search.
+  const policeInArea = useMemo(
+    () =>
+      data.status === "ready" && places.status === "ready"
+        ? data.index.pointsOfInterestIn(area, new Set(["emergency"])).filter((p) => p.type === POLICE_STATION)
+        : [],
+    [data, places, area],
+  );
+  const policeCount = policeInArea.length;
   const markers = useMemo<GeoJSON.FeatureCollection | null>(() => {
-    if (data.status !== "ready" || places.status !== "ready" || !markerGroups.length) return null;
+    if (data.status !== "ready" || places.status !== "ready" || !policeOnMap) return null;
     // Places drawn as badges (police stations, A&E…) when those are on: not a dot over them as well.
     const badged = new Set(
       servicesOn ? (services?.features ?? []).map((f) => badgeKey(f.properties?.name, f.geometry)) : [],
     );
-    const pois = data.index
-      .pointsOfInterestIn(area, new Set(markerGroups))
-      .filter((p) => !badged.has(badgeKey(p.name, { type: "Point", coordinates: [p.lng, p.lat] })));
+    const pois = policeInArea.filter((p) => !badged.has(badgeKey(p.name, { type: "Point", coordinates: [p.lng, p.lat] })));
     return {
       type: "FeatureCollection",
       features: pois.map((p) => ({
@@ -482,7 +499,7 @@ export default function SearchScreen() {
         } satisfies MarkerProperties,
       })),
     };
-  }, [data, places, area, markerGroups, servicesOn, services]);
+  }, [data, places, policeInArea, policeOnMap, servicesOn, services]);
 
   // Blue-light routes only for someone who has said they drive for an emergency service.
   const shown = useMemo<PlanState | null>(
@@ -674,9 +691,11 @@ export default function SearchScreen() {
         {!showResults && !destination && (
           <View style={[styles.belowBar, { top: topSpace - 4 }]} pointerEvents="box-none">
             <PlacesControl
-              groups={markerGroups}
-              onChange={setMarkerGroups}
-              shownCount={places.status === "ready" ? (markers?.features.length ?? 0) : null}
+              police={policeOnMap}
+              onPolice={setPoliceOnMap}
+              lines={transport}
+              onLines={setTransport}
+              policeCount={places.status === "ready" ? policeCount : null}
             />
           </View>
         )}
@@ -1216,14 +1235,3 @@ const baseStyles = StyleSheet.create({
   recentText: { flex: 1, color: colors.fg, fontFamily: fonts.bodySemiBold, fontSize: 17 },
   recentMeta: { color: colors.muted, fontFamily: fonts.body, fontSize: 13 },
 });
-
-function loadMarkerGroups(): PlaceGroup[] {
-  const saved = store.getSetting("markerGroups");
-  if (saved === null) return DEFAULT_MARKER_GROUPS;
-  try {
-    const known = new Set(MARKER_GROUPS.map((g) => g.key));
-    return (JSON.parse(saved) as PlaceGroup[]).filter((g) => known.has(g));
-  } catch {
-    return DEFAULT_MARKER_GROUPS;
-  }
-}
