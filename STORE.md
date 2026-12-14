@@ -46,10 +46,10 @@ Charging nothing is fine on both stores: list it as a free app.
    1. On the repository page on GitHub, click **Code → Codespaces → Create codespace** (free).
    2. In the terminal that opens, run:
       ```
-      bash app/scripts/setup-ios.sh api.bluerouteapp.com
+      bash app/scripts/setup-ios.sh api.bluerouteapp.com opsvale-ltd
       ```
-      (the server's address).
-   3. Sign in to Expo, then to Apple, and say yes when it offers to create the certificate, provisioning profile and app.
+      (the server's address, then the Expo organisation that owns the project: `opsvale-ltd`).
+   3. Sign in to Expo (dev@opsvale.co.uk, a member of `opsvale-ltd`), then to Apple with OPSVALE's developer account, and say yes when it offers to create the certificate, provisioning profile and app. Use the same Expo organisation for the `EXPO_TOKEN` secret, or GitHub's builds and updates go to a different project.
    4. The build takes about 20–30 minutes, then goes to TestFlight.
 3. In [App Store Connect](https://appstoreconnect.apple.com), open the new app. The number in the address after `/apps/` is its **App ID**.
 4. Create an API key:
