@@ -1,5 +1,5 @@
-// "Places" button on the map, opening two switches: police stations as dots,
-// and the Tube and rail lines. Field test, 12 Dec 2026: the map was "visually
+// "Places" button on the map, opening three switches: police stations as dots,
+// the Tube and rail lines, and block and estate names. Field test, 12 Dec 2026: the map was "visually
 // overwhelming" with 13 kinds of coloured dot, so everything else is left to
 // search (still found by name or kind, just not dotted on the map).
 import { useState } from "react";
@@ -13,15 +13,17 @@ interface Props {
   onPolice: (on: boolean) => void;
   lines: boolean;
   onLines: (on: boolean) => void;
+  blockNames: boolean;
+  onBlockNames: (on: boolean) => void;
   /** Police stations dotted in your areas now, or null if place data isn't on the phone. */
   policeCount: number | null;
 }
 
-export function PlacesControl({ police, onPolice, lines, onLines, policeCount }: Props) {
+export function PlacesControl({ police, onPolice, lines, onLines, blockNames, onBlockNames, policeCount }: Props) {
   const palette = useColors();
   const styles = useThemed(baseStyles);
   const [open, setOpen] = useState(false);
-  const anyOn = police || lines;
+  const anyOn = police || lines || blockNames;
   const row = (id: string, label: string, detail: string, value: boolean, set: (on: boolean) => void) => (
     <View style={styles.row}>
       <View style={styles.rowText}>
@@ -61,6 +63,7 @@ export function PlacesControl({ police, onPolice, lines, onLines, policeCount }:
             onPolice,
           )}
           {row("places-lines", "Tube and rail lines", "Lines and stations in their colours", lines, onLines)}
+          {row("places-blocks", "Block and estate names", "The blue names at street level", blockNames, onBlockNames)}
           <Text style={styles.note}>Anything else: search for it by name or kind (“coffee shops”, “schools”).</Text>
           <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.link}>
             <Text style={styles.linkText}>Done</Text>
