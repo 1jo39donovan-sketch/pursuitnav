@@ -1,6 +1,6 @@
 # BlueRoute v1 checklist
 
-Every requirement in CLAUDE.md, how it's met, and what's still open. Checked 27 November 2026 against `main` and the live server (first written 25 October).
+Every requirement in the engineering brief, how it's met, and what's still open. Checked 27 November 2026 against `main` and the live server (first written 25 October).
 
 **Key:** ✅ met and tested · 🟡 met, with a limit or still to confirm · ⏳ waiting on something outside the code · ❌ not done
 
@@ -51,7 +51,7 @@ All 8 "must pass" items are met in the code, and 7 have automated tests. The PM'
 | **Offline map**: weekly PMTiles, Wi-Fi only unless allowed, used with no signal | ✅ | |
 | **Building entrances** (route to the door of a block) | 🟡 | Built and in the weekly data; A&E entrances also mark hospitals OpenStreetMap doesn't. Still to see on the drive: a route to a block of flats ends at an entrance |
 | **Data handling**: no request logs with addresses or positions, HTTPS, daily usage totals with salted hashes, OTA updates only | ✅ | `usage.test.ts`, privacy policy updated 25 October |
-| **Beyond London**: Kent and Essex pilots | ✅ | Districts on Session, routing, places, custody and closures; no house numbers there yet (as CLAUDE.md says) |
+| **Beyond London**: Kent and Essex pilots | ✅ | Districts on Session, routing, places, custody and closures; no house numbers there yet (as the engineering brief says) |
 | **Learning** (planned) | 🟡 | Built and tested, **switched off** on the server until you decide to turn it on (the store privacy answers change when you do: see STORE.md) |
 
 ## Build order
@@ -103,4 +103,4 @@ All 8 "must pass" items are met in the code, and 7 have automated tests. The PM'
 - Small Android phones (360 × 720): times on the route cards were cut off, the turn card took half the screen and END didn't work on a page opened from its address. Fixed 26 October.
 - Landscape turn list clipped on a phone (PM, round 4): closed 17 November. The Map check workflow photographed it on a small Android sideways (only the distance showed); fixed in #98 and re-checked on the live app: the turn, the "Then" line, the next turn and the arrival time all show.
 - PM desk re-check, 19 November, all closed: duplicate labels by Pentonville and Caledonian Road & Barnsbury (the base map's own labels now hidden where the app draws a badge or station); route lost on reload ("Resume route to …"); Essex custody list (Basildon and Clacton closed, Grays left out until confirmed open); "North Kent (Northfleet)"; Ealing Hospital's card says it has no children's A&E.
-- Street-level live traffic (TomTom or HERE): a later decision, as CLAUDE.md says.
+- Street-level live traffic (TomTom or HERE): a later decision, as the engineering brief says.

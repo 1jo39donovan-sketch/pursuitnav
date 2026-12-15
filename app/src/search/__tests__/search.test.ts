@@ -1,5 +1,5 @@
 // Search behaviour against the real bundled data, covering every way the
-// control room might give an address (see CLAUDE.md, "Address search").
+// control room might give an address (see the engineering brief, "Address search").
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
