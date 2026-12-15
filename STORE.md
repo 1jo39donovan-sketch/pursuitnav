@@ -41,29 +41,36 @@ Charging nothing is fine on both stores: list it as a free app.
 
 ### Apple
 
-1. Enrol at [developer.apple.com/programs](https://developer.apple.com/programs/enroll/) as an **organisation** (OPSVALE, with its D-U-N-S number), so OPSVALE shows as the seller. Enrolling as an individual shows a person's name instead. Your Apple ID needs two-factor authentication turned on. Approval usually takes 1–2 days.
-2. **First iOS build, once.** No Mac is needed.
+Order matters: move the Expo project to OPSVALE's Expo organisation first, so the iPhone app and the Android app stay one project.
+
+1. **Membership.** OPSVALE LTD is enrolled in the Apple Developer Program as an organisation (paid 14 Dec 2026, auto-renew off; the renewal is on OPSVALE's deadlines sheet). The Apple ID needs two-factor authentication.
+2. **Move the Expo project to `opsvale-ltd`.** At expo.dev, open the project **blue-route** in the old account, go to **Project settings → Advanced → Transfer project → Start transfer**, and choose `opsvale-ltd`. Whoever does it must be an Owner of the old account and an Owner or Admin of `opsvale-ltd`. Expo allows up to four transfers per project. Before confirming, check the project ID shown in Project settings; after the transfer it should be unchanged. If Expo says it will change, stop: installed Android builds would stop getting app updates.
+3. **Swap the GitHub token.** In `opsvale-ltd` → **Settings → Access tokens**, create a robot token and paste it over the `EXPO_TOKEN` secret in GitHub. Then run **Actions → App update** (or wait for the next merge) and check its log says "Project successfully linked" with the same project ID as before.
+4. **First iOS build, once, with an Apple sign-in.** Expo creates the distribution certificate and provisioning profile only when it can sign in to Apple interactively. An App Store Connect API key in CI is for later builds and repairs, and `eas submit` with a key can't create the App Store Connect app. So the first build is run once by hand. No Mac is needed.
    1. On the repository page on GitHub, click **Code → Codespaces → Create codespace** (free).
    2. In the terminal that opens, run:
       ```
       bash app/scripts/setup-ios.sh api.bluerouteapp.com opsvale-ltd
       ```
-      (the server's address, then the Expo organisation that owns the project: `opsvale-ltd`).
-   3. Sign in to Expo (dev@opsvale.co.uk, a member of `opsvale-ltd`), then to Apple with OPSVALE's developer account, and say yes when it offers to create the certificate, provisioning profile and app. Use the same Expo organisation for the `EXPO_TOKEN` secret, or GitHub's builds and updates go to a different project.
-   4. The build takes about 20–30 minutes, then goes to TestFlight.
-3. In [App Store Connect](https://appstoreconnect.apple.com), open the new app. The number in the address after `/apps/` is its **App ID**.
-4. Create an API key:
-   1. Go to **Users and Access → Integrations → App Store Connect API → Team Keys → +**.
-   2. Name it "BlueRoute builds" and give it the **App Manager** role.
-   3. Download the `.p8` file. You can only download it once.
-5. In GitHub, add these:
-   - Variable `ASC_APP_ID`: the App ID from step 3.
-   - Variable `ASC_KEY_ID`: the key's ID.
-   - Variable `ASC_ISSUER_ID`: the Issuer ID shown above the keys.
-   - Variable `APPLE_TEAM_ID`: from developer.apple.com → Account → Membership.
-   - Secret `ASC_API_KEY_P8`: open the `.p8` file in a text editor and paste all of it, including the BEGIN and END lines.
+      (the server's address, then the Expo organisation that owns the project).
+   3. Sign in to Expo with an account that is a member of `opsvale-ltd`. Then sign in to Apple with OPSVALE's developer account, pick the OPSVALE LTD team, and say yes when it offers to create the certificate, the provisioning profile and the App Store Connect app (bundle ID `com.blueroute.patrol`).
+   4. The build runs on Expo's servers (free builds queue; allow up to an hour), then uploads to TestFlight. Apple takes 5–15 minutes more to process it.
+5. **App Store Connect API key** (so GitHub does every later build with no sign-in):
+   1. In [App Store Connect](https://appstoreconnect.apple.com), open the new app. The number in the address after `/apps/` is its **App ID**.
+   2. Go to **Users and Access → Integrations → App Store Connect API → Team Keys → +**. It must be a **team** key (an individual key can't manage certificates). Name it "BlueRoute builds" and give it the **Admin** role, so it can renew certificates and profiles when they expire. Only the Account Holder or an Admin can create one.
+   3. Download the `.p8` file. It can only be downloaded once. Keep it out of email and chat.
+   4. In GitHub, add:
+      - Variable `ASC_APP_ID`: the App ID.
+      - Variable `ASC_KEY_ID`: the key's ID.
+      - Variable `ASC_ISSUER_ID`: the Issuer ID shown above the keys.
+      - Variable `APPLE_TEAM_ID`: from developer.apple.com → Account → Membership.
+      - Secret `ASC_API_KEY_P8`: the whole `.p8` file, including the BEGIN and END lines.
 
-After this, every iOS build runs from GitHub with no questions. Once a year, when Apple's certificate expires, run the Codespaces step again.
+After this, **Actions → Store builds** (platform `ios`, send to stores ticked) builds with `eas build -p ios --profile production --auto-submit` and sends it to TestFlight. If a certificate or profile has expired, the key lets Expo repair it in CI; if that fails, run step 4 again.
+
+**Build numbers** are kept by Expo (`appVersionSource: remote`, `autoIncrement`), not by `ios.buildNumber` in app.json. Version stays 1.0.0 until it's changed in app.json.
+
+**Export compliance.** The app declares `ITSAppUsesNonExemptEncryption`. Team sessions seal positions and messages with XChaCha20-Poly1305 (a standard, published algorithm) as well as HTTPS, so whether the declaration should say `true` is an open question for Josh (14 Dec 2026). Settle it before App Store review, and answer App Store Connect's encryption questions to match.
 
 ### Google
 
@@ -331,7 +338,7 @@ Everything here must be done before **Submit for Review** on either store. Statu
 | 6 | Store name: plain "BlueRoute" (decided 6 Dec 2026) | Josh | Done |
 | 7 | Set the GitHub variable `CONTACT_EMAIL` to `support@bluerouteapp.com` and redeploy so the privacy and support pages show it | Josh | Open |
 | 8 | Confirm the Kent and Essex area groupings and council codes | Josh | Open |
-| 9 | Run the **Store screenshots** workflow on the commit you'll submit, and check the eight shots | Claude runs, Josh checks | Retaken 29 November on build eb9e402 (all 16 in `store/screenshots/`, committed in b0c6598; dark look, store-build Session). The route shot shows both routes with the restriction list open. PM check 30 Nov: 15 of 16 pass; `android-2-session` retaken on its own on 30 November so no card is clipped under the header. Retake if the app changes before submitting (Run workflow; **only** takes named shots) |
+| 9 | Run the **Store screenshots** workflow on the commit you'll submit, and check the eight shots | Engineering runs, Josh checks | Retaken 29 November on build eb9e402 (all 16 in `store/screenshots/`, committed in b0c6598; dark look, store-build Session). The route shot shows both routes with the restriction list open. PM check 30 Nov: 15 of 16 pass; `android-2-session` retaken on its own on 30 November so no card is clipped under the header. Retake if the app changes before submitting (Run workflow; **only** takes named shots) |
 | 10 | Paste the listing, reviewer notes, age rating, data safety and privacy answers above | Josh | Ready |
 | 11 | Play Console: the foreground-service declaration (wording above), with the video link from 3 pasted there | Josh | Ready once the Play account exists |
 | 12 | Optional: a solicitor's read of the terms and privacy policy, especially section 6 (team messages) | Josh | Your call |
@@ -341,7 +348,7 @@ Everything here must be done before **Submit for Review** on either store. Statu
 
 The first plan (10 to 23 October) waited on the accounts, which aren't set up yet. Counting from the day you pay for them:
 
-| Day | You | Claude / GitHub |
+| Day | You | Engineering / GitHub |
 |---|---|---|
 | **1** | Pay for Apple (£79) and Google ($25) and start identity checks. Create the Expo account and add `EXPO_TOKEN`. | |
 | **2–3** | Once Apple has approved you, do the Codespaces iOS step and add the Apple variables and secret. | First iOS build goes to TestFlight. |
@@ -349,7 +356,7 @@ The first plan (10 to 23 October) waited on the accounts, which aren't set up ye
 | **4–5** | TestFlight: add an external group, turn on the public link, submit for Beta App Review (about a day). | |
 | **5–7** | Send testers the TestFlight and Play join links. **If the 12-tester rule applies (unconfirmed for an organisation account), get 12+ Android testers to join and keep it installed: Google's 14-day clock starts here.** | Fix anything they find. |
 | **6** | Paste the App Store listing and screenshots and **Submit for Review**. | |
-| **7–10** | Answer Apple's questions. If it's rejected, send Claude what Apple said. | Fix and resubmit the same day. |
+| **7–10** | Answer Apple's questions. If it's rejected, send engineering what Apple said. | Fix and resubmit the same day. |
 | **~10** | App Store live. | |
 | **~20–28** | After 14 days with 12+ testers, apply for production access in Play Console. | Run **Store builds** with track *production* once approved. |
 
@@ -408,7 +415,7 @@ Keep safety features free: the one-way protection, the "—" for unknown speed l
    Verification can take several days.
 4. **Create the subscription in both stores.** For example "BlueRoute Plus", £3.99 a month, one-month free trial, sold in the UK only.
 5. **Create a RevenueCat account** (free) and connect it to App Store Connect and Play Console. Its setup screens walk you through this.
-6. **Ask Claude to build it.** Claude adds RevenueCat, the subscribe and restore screens, a terms of use page, and the privacy policy changes, then locks the chosen features. If any of them run on the server, the server checks the subscription too.
+6. **Ask engineering to build it.** Engineering adds RevenueCat, the subscribe and restore screens, a terms of use page, and the privacy policy changes, then locks the chosen features. If any of them run on the server, the server checks the subscription too.
 7. **Update the privacy answers:**
    - Apple: "Purchases", used for app functionality and not linked to identity.
    - Google: "Purchase history".
@@ -416,6 +423,6 @@ Keep safety features free: the one-way protection, the "—" for unknown speed l
 
 ## If something goes wrong
 
-- **Apple rejects it under guideline 1.4 (physical harm) or 5 (legal) because of the blue-light route.** Reply in Resolution Center the same day explaining that the blue-light route is for drivers authorised to use it, is always offered beside a standard route with the restrictions it uses listed, never replaces the route on its own, and can be turned off on the Session tab, and point to the reviewer notes. If Apple still says no, ask Claude to leave police routes out of the iOS store build only (a small change). Officers still get search, standard routes, navigation, pursuit mode and the log, and TestFlight can carry the full version.
+- **Apple rejects it under guideline 1.4 (physical harm) or 5 (legal) because of the blue-light route.** Reply in Resolution Center the same day explaining that the blue-light route is for drivers authorised to use it, is always offered beside a standard route with the restrictions it uses listed, never replaces the route on its own, and can be turned off on the Session tab, and point to the reviewer notes. If Apple still says no, ask engineering to leave police routes out of the iOS store build only (a small change). Officers still get search, standard routes, navigation, pursuit mode and the log, and TestFlight can carry the full version.
 - **The Play closed test is stuck in review.** New accounts are often slower. It usually clears within 7 days. In the meantime, Android testers can use the APK from the GitHub release page.
 - **Fewer than 12 Android testers join.** The production clock doesn't start until 12 are opted in. Testers have to join through the link, not just be on the list.
