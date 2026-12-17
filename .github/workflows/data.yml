@@ -192,4 +192,4 @@ jobs:
           [ -n "$open" ] && { gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "Failed again: $run"; exit 0; }
           gh issue create --repo "$GITHUB_REPOSITORY" --label map-build --title "Weekly map build failed" --body "The scheduled map data build failed: $run
 
-          The server keeps the last good map, so routes still work on older roads and places. A Monday build tries again if Sunday's failed; otherwise run **Map data** from the Actions tab, or ask Claude to look at the log."
+          The server keeps the last good map, so routes still work on older roads and places. A Monday build tries again if Sunday's failed; otherwise run **Map data** from the Actions tab, or ask Opsvale engineering to look at the log."

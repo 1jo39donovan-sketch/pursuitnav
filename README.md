@@ -1,6 +1,6 @@
 # BlueRoute
 
-Patrol and pursuit navigation for Met Police officers. An OPSVALE product. `CLAUDE.md` is the brief.
+A navigation tool for people who work in or respond to emergency situations. An OPSVALE product, built by Opsvale engineering.
 
 - `app/`: the phone app (Expo / React Native, TypeScript). See `app/README.md`.
 - `server/`: Valhalla routing for London, the API, the places extractor, and Docker setup for one VPS. See `server/README.md`.

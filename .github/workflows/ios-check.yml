@@ -14,12 +14,16 @@ on:
   push:
     branches: [main]
     paths:
+      - app/plugins/**
+      - app/scripts/check-ios-plist.js
       - app/package.json
       - app/package-lock.json
       - app/app.json
       - .github/workflows/ios-check.yml
   pull_request:
     paths:
+      - app/plugins/**
+      - app/scripts/check-ios-plist.js
       - app/package.json
       - app/package-lock.json
       - app/app.json
@@ -60,6 +64,10 @@ jobs:
           xcodebuild -version
           CI=1 npx expo prebuild --platform ios --no-install
 
+      # What the project declares, before CocoaPods and the build.
+      - name: Check the generated Info.plist
+        run: node scripts/check-ios-plist.js ios/*/Info.plist
+
       - name: CocoaPods
         working-directory: app/ios
         run: |
@@ -80,6 +88,13 @@ jobs:
             exit 1
           fi
           tail -5 build.log
+
+      # What the built app actually carries (Release strips the dev launcher's keys).
+      - name: Check the built app's Info.plist
+        working-directory: app/ios
+        run: |
+          app=$(find build/Build/Products -maxdepth 2 -name '*.app' | head -1)
+          node ../scripts/check-ios-plist.js "$app/Info.plist" --release
 
       - name: Open it on a simulated iPhone
         working-directory: app/ios

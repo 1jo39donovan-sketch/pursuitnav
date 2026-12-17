@@ -187,7 +187,7 @@ for i in $(seq 1 20); do
   if curl -fsS "https://$DOMAIN/health" >/dev/null 2>&1; then
     echo "https://$DOMAIN/health is answering."
     printf '\n\033[1;32mBlueRoute server is up at https://%s\033[0m\n' "$DOMAIN"
-    echo "Next: put https://$DOMAIN into app/eas.json (or tell Claude) and build the app."
+    echo "Next: put https://$DOMAIN into app/eas.json (or tell Opsvale engineering) and build the app."
     exit 0
   fi
   sleep 6

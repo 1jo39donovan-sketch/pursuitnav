@@ -28,3 +28,29 @@ describe("iOS Info.plist", () => {
     expect(withoutFetch({ CFBundleName: "BlueRoute" })).toEqual({ CFBundleName: "BlueRoute" });
   });
 });
+
+// The check the iOS workflow runs on the generated and the built Info.plist.
+const { plistProblems, whenInUseText } = createRequire(__filename)(join(root, "scripts", "check-ios-plist.js"));
+
+describe("Info.plist check", () => {
+  const text = whenInUseText(root);
+  const good = { NSLocationWhenInUseUsageDescription: text, ITSAppUsesNonExemptEncryption: false };
+
+  it("passes what the app should declare", () => {
+    expect(plistProblems(good, text)).toEqual([]);
+    expect(plistProblems({ ...good, NSLocalNetworkUsageDescription: "dev" }, text)).toEqual([]);
+  });
+
+  it("fails background modes, motion, always location and other wording", () => {
+    expect(plistProblems({ ...good, UIBackgroundModes: ["fetch"] }, text)).toHaveLength(1);
+    expect(plistProblems({ ...good, NSMotionUsageDescription: "x" }, text)).toHaveLength(1);
+    expect(plistProblems({ ...good, NSLocationAlwaysAndWhenInUseUsageDescription: "x" }, text)).toHaveLength(1);
+    expect(plistProblems({ ...good, NSLocationWhenInUseUsageDescription: "For police only" }, text)).toHaveLength(1);
+    expect(plistProblems({ ...good, NSCameraUsageDescription: "x" }, text)).toHaveLength(1);
+  });
+
+  it("fails local network access in a Release build only", () => {
+    const withDev = { ...good, NSLocalNetworkUsageDescription: "dev" };
+    expect(plistProblems(withDev, text, { release: true })).toHaveLength(1);
+  });
+});
