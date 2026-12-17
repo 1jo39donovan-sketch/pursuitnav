@@ -10,23 +10,30 @@
 # native code (a new library, a permission) gives a new fingerprint: phones
 # then need a new build, and updates for it don't reach the old one.
 #
-# Changes app.json in the working copy only. Never commit the result: the
-# Expo project belongs to whoever's EXPO_TOKEN runs it.
+# Changes app.json in the working copy only. Never commit the result. The
+# token in EXPO_TOKEN must belong to the organisation that owns the project.
 #   bash scripts/link-updates.sh                 (CI: needs EXPO_TOKEN)
 #   bash scripts/link-updates.sh --interactive   (signed in with eas login)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CHANNEL=${UPDATES_CHANNEL:-production}
-args=(--force)
+# BlueRoute's Expo project (opsvale-ltd/blue-route). Not a secret. Linking by
+# ID, not by name, means a token from the wrong Expo account fails here
+# instead of quietly creating a second project and sending updates to it.
+PROJECT_ID=c1835163-48f5-41c4-bc9a-22432b92be70
+args=(--id "$PROJECT_ID" --force)
 [ "${1:-}" = --interactive ] || args+=(--non-interactive)
-npx --yes eas-cli@latest init "${args[@]}"
+if ! npx --yes eas-cli@latest init "${args[@]}"; then
+  echo "::error::Couldn't link Expo project $PROJECT_ID. Is EXPO_TOKEN a token for the opsvale-ltd organisation? Nothing was created." >&2
+  exit 1
+fi
 
 node -e '
 const fs = require("fs");
 const cfg = JSON.parse(fs.readFileSync("app.json", "utf8"));
 const id = cfg.expo.extra?.eas?.projectId;
-if (!id) { console.error("No Expo project ID in app.json after eas init"); process.exit(1); }
+if (id !== process.argv[2]) { console.error(`Expo project ID in app.json is ${id}, expected ${process.argv[2]}`); process.exit(1); }
 cfg.expo.updates = {
   ...cfg.expo.updates,
   enabled: true,
@@ -37,4 +44,4 @@ cfg.expo.updates = {
 };
 fs.writeFileSync("app.json", JSON.stringify(cfg, null, 2) + "\n");
 console.log(`Over-the-air updates on: project ${id}, channel ${process.argv[1]}`);
-' "$CHANNEL"
+' "$CHANNEL" "$PROJECT_ID"
