@@ -58,7 +58,7 @@
           "locationAlwaysPermission": false,
           "isAndroidForegroundServiceEnabled": true,
           "isAndroidBackgroundLocationEnabled": false,
-          "motionUsagePermission": false
+          "motionUsagePermission": "BlueRoute doesn't use motion and fitness data and never asks for it. The location component it's built with can, so Apple requires this text."
         }
       ],
       "@maplibre/maplibre-react-native",

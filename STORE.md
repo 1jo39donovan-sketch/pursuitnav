@@ -72,6 +72,8 @@ After this, **Actions → Store builds** (platform `ios`, send to stores ticked)
 
 **Export compliance.** The app declares `ITSAppUsesNonExemptEncryption`. Team sessions seal positions and messages with XChaCha20-Poly1305 (a standard, published algorithm) as well as HTTPS, so whether the declaration should say `true` is an open question for Josh (14 Dec 2026). Settle it before App Store review, and answer App Store Connect's encryption questions to match.
 
+**Motion text.** The app never asks for motion and fitness data, but the location library (expo-location) contains code that can, so Apple refuses any build without an `NSMotionUsageDescription` (error 90683, which stopped build 1.0.0 (6) on 24 Dec 2026). The text, set in app.json, says BlueRoute doesn't use it. iPhone users never see it, because the app never asks. Nothing changes in the privacy answers.
+
 ### Google
 
 1. Sign up at [play.google.com/console](https://play.google.com/console) with a **personal** account and pay the US$25. Identity verification can take a few days, so start on day 1.
