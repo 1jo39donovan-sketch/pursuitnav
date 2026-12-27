@@ -39,7 +39,8 @@ interface Drive {
 }
 
 function driveAlong(path: [number, number][], loop: boolean): Drive {
-  const legs = path.slice(1).map((to, i) => ({ from: path[i], to, length: distanceM(path[i], to) }));
+  // path[i] is the point before `to`: always there.
+  const legs = path.slice(1).map((to, i) => ({ from: path[i]!, to, length: distanceM(path[i]!, to) }));
   return { legs, totalM: legs.reduce((sum, leg) => sum + leg.length, 0), loop };
 }
 
@@ -81,7 +82,7 @@ export function demoFixAt(elapsedS: number, now = Date.now(), drive: Drive = PAT
 
 function parkedAtEnd(drive: Drive, now: number): Fix {
   const last = drive.legs.length ? drive.legs[drive.legs.length - 1] : null;
-  const end = last?.to ?? ROUTE[0];
+  const end = last?.to ?? ROUTE[0]!;
   return {
     lng: end[0],
     lat: end[1],

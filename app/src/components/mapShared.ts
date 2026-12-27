@@ -105,7 +105,7 @@ export function destinationGeoJSON(point: LngLat | null | undefined, number?: st
 /** The door number at the start of an address: "54" from "Flat 3, 54 Caledonian Road" or "54A Caledonian Road". */
 export function doorNumberOf(title: string | null | undefined): string | null {
   const m = /^(?:(?:flat|apartment|unit)\s+\w+,?\s+)?(\d{1,4}[A-Za-z]?)(?:-\d{1,4}[A-Za-z]?)?,?\s+\D/i.exec((title ?? "").trim());
-  return m ? m[1] : null;
+  return m?.[1] ?? null;
 }
 
 /** Glyph font for marker labels; OpenFreeMap's styles serve Noto Sans. */

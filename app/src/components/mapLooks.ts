@@ -306,14 +306,22 @@ export function restyle(style: StyleSpecification, look: MapLook, theme: MapThem
 
 // Styles fetched once a launch, by URL.
 const fetched = new Map<string, Promise<StyleSpecification>>();
+// A style that hasn't come in this long has failed: on a weak signal a fetch
+// can hang, and a hung one stayed cached, so the look never came that launch.
+const STYLE_TIMEOUT_MS = 15_000;
 function styleJson(base: string): Promise<StyleSpecification> {
-  if (base.trim().startsWith("{")) return Promise.resolve(JSON.parse(base) as StyleSpecification);
+  // As a rejection, never a throw: a damaged offline style mustn't crash the screen.
+  if (base.trim().startsWith("{")) return Promise.resolve().then(() => JSON.parse(base) as StyleSpecification);
   let p = fetched.get(base);
   if (!p) {
-    p = fetch(base).then((r) => {
-      if (!r.ok) throw new Error(`style ${r.status}`);
-      return r.json() as Promise<StyleSpecification>;
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), STYLE_TIMEOUT_MS);
+    p = fetch(base, { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error(`style ${r.status}`);
+        return r.json() as Promise<StyleSpecification>;
+      })
+      .finally(() => clearTimeout(timer));
     p.catch(() => fetched.delete(base));
     fetched.set(base, p);
   }

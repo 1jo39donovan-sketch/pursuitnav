@@ -106,7 +106,7 @@ describe("speaking", () => {
   it("speaks at once, even when the phone never lists its voices", () => {
     say("Turn left onto Clapham Road.", "urgent");
     expect(speech.speak).toHaveBeenCalledTimes(1);
-    expect(speech.speak.mock.calls[0][0]).toBe("Turn left onto Clapham Road.");
+    expect(speech.speak.mock.calls[0]?.[0]).toBe("Turn left onto Clapham Road.");
   });
 
   it("carries on if the phone never says a prompt finished", () => {
@@ -254,7 +254,7 @@ describe("clips and the queue (PM's review of #174)", () => {
     expect(speech.speak).not.toHaveBeenCalled();
     fail();
     expect(speech.speak).toHaveBeenCalledTimes(1);
-    expect(speech.speak.mock.calls[0][0]).toBe("Turn left now.");
+    expect(speech.speak.mock.calls[0]?.[0]).toBe("Turn left now.");
     hush();
   });
 

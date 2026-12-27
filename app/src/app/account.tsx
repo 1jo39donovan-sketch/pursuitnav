@@ -144,7 +144,7 @@ export default function AccountScreen() {
   const profileSummary = accountSummary({
     service: SERVICES.find((sv) => sv.id === service)?.label ?? null,
     vehicle: VEHICLES.find((v) => v.id === vehicle)?.label ?? null,
-    area: boroughs.length === 0 ? null : (police && bcu?.name) || boroughs[0],
+    area: boroughs.length === 0 ? null : (police && bcu?.name) || (boroughs[0] ?? null),
     moreAreas: police && bcu?.name ? 0 : Math.max(0, boroughs.length - 1),
     roads,
   });
