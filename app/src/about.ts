@@ -11,7 +11,7 @@ export function aboutApp(a: {
   updatesOn: boolean;
   embedded: boolean;
   updateDate: Date | null;
-}): { summary: string; rows: Array<[string, string]> } {
+}): { summary: string; rows: [string, string][] } {
   const running =
     a.platform === "web"
       ? "The website (always the latest)"

@@ -497,7 +497,7 @@ export default function SearchScreen() {
           type: p.type,
           address: p.address,
           borough: p.borough,
-          color: GROUP_COLOR[p.group] ?? GROUP_COLOR.other,
+          color: GROUP_COLOR[p.group] ?? GROUP_COLOR.other ?? "#64748b",
         } satisfies MarkerProperties,
       })),
     };

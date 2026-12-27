@@ -24,8 +24,7 @@ export function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
       {state.routes.map((route, index) => {
         if (route.name === "pursuit" && !showPursuit) return null;
         const focused = state.index === index;
-        const { options } = descriptors[route.key];
-        const label = options.title ?? route.name;
+        const label = descriptors[route.key]?.options.title ?? route.name;
         return (
           <Pressable
             key={route.key}
