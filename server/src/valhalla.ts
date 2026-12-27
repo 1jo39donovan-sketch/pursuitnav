@@ -275,6 +275,14 @@ function tripRoute(data: ValhallaRouteResponse): Route {
 export const ARRIVE_TYPES = new Set([4, 5, 6]);
 
 /** Talks to a Valhalla server over HTTP. */
+/**
+ * The furthest a road can be from the car and still be "the road it's on".
+ * Valhalla otherwise looks up to 35 km away: outside the map data (near Tring,
+ * 27 Dec 2026) Pursuit showed a road miles off, with that road's speed limit.
+ * GPS is rarely more than 30 m out; 75 m allows for a dual carriageway.
+ */
+export const LOCATE_CUTOFF_M = 75;
+
 export class ValhallaClient implements Router, Matcher {
   private readonly lanes: Lanes;
 
@@ -370,21 +378,16 @@ export class ValhallaClient implements Router, Matcher {
     }
   }
 
-  /** Road edges at a point; with a heading, only those running that way. */
+  /** Road edges at a point; with a heading, only those running that way. None further than LOCATE_CUTOFF_M. */
   async locate(point: LngLat, heading?: number, options: LocateOptions = {}): Promise<LocatedEdge[]> {
-    const data = await this.post<ValhallaLocateResponse[]>("/locate", {
-      locations: [
-        {
-          ...location({ point, heading }),
-          ...(options.radiusM ? { radius: options.radiusM } : {}),
-          // Valhalla's lowest road class searched: residential leaves out service roads and driveways.
-          ...(options.publicRoads ? { search_filter: { min_road_class: "residential" } } : {}),
-        },
-      ],
-      costing: "auto",
-      costing_options: { auto: { ignore_oneways: true } },
-      verbose: true,
-    });
+    let data: ValhallaLocateResponse[];
+    try {
+      data = await this.locateRaw(point, heading, options);
+    } catch (err) {
+      // No road within the cutoff: Valhalla may answer with an error rather than no edges.
+      if (err instanceof ValhallaError && err.httpStatus < 500) return [];
+      throw err;
+    }
     return (data[0]?.edges ?? []).map((e) => {
       const shape = decodePolyline6(e.edge_info.shape);
       return {
@@ -398,6 +401,23 @@ export class ValhallaClient implements Router, Matcher {
         use: e.edge.classification.use,
         speedLimitKph: signedLimit(e.edge_info.speed_limit),
       };
+    });
+  }
+
+  private locateRaw(point: LngLat, heading: number | undefined, options: LocateOptions): Promise<ValhallaLocateResponse[]> {
+    return this.post<ValhallaLocateResponse[]>("/locate", {
+      locations: [
+        {
+          ...location({ point, heading }),
+          ...(options.radiusM ? { radius: options.radiusM } : {}),
+          search_cutoff: LOCATE_CUTOFF_M,
+          // Valhalla's lowest road class searched: residential leaves out service roads and driveways.
+          ...(options.publicRoads ? { search_filter: { min_road_class: "residential" } } : {}),
+        },
+      ],
+      costing: "auto",
+      costing_options: { auto: { ignore_oneways: true } },
+      verbose: true,
     });
   }
 
