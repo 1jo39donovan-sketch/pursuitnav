@@ -1,195 +1,104 @@
-# Builds London, Kent and Essex's map and search data each week on GitHub's machines (free
-# for a public repository, and far bigger than the server) and publishes them
-# as a release, data-YYYYMMDD-HHMM. Servers download the newest one daily
-# (server/scripts/fetch-data.sh) instead of building it themselves: minutes
-# instead of two hours, with nothing competing with officers' requests.
-#
-# What's built (the same scripts a server would run, server/scripts):
-#   - the routing map: Valhalla tiles with travel speeds (map-build.sh)
-#   - the places and named-roads lists the app keeps offline (map-build.sh)
-#   - the map phones keep for no signal: tiles, styles, fonts (offline-map.sh)
-#   - the house-number search: a Nominatim database (geocoder-import.sh),
-#     London only for now (Kent's and Essex's would need a bigger server)
-# All of it is OpenStreetMap data (© OpenStreetMap contributors, ODbL),
-# already public; no officer or search data is involved.
+# TRIAL ONLY, on the trial/uk-routing branch; never to be merged.
+# Builds Great Britain's routing map (Valhalla) the way the weekly build does,
+# measures its size, memory and build time, then serves it inside a memory cap
+# like the live 4 GB server's and times some Pursuit-style requests.
+# Publishes nothing: read-only permissions, no release, no upload.
 name: Map data
 
 on:
-  schedule:
-    # Sundays 01:00 UTC: Geofabrik's London extract is out by then.
-    - cron: "0 1 * * 0"
-    # Mondays: a second chance, only if Sunday's didn't publish (see "fresh").
-    - cron: "0 1 * * 1"
   workflow_dispatch:
-  # A change to this workflow on main builds and publishes at once, so it's
-  # tried for real. Only main: a branch (a Dependabot update, a pull request)
-  # mustn't publish data that servers then download. Run by hand on a branch
-  # (workflow_dispatch), it builds everything and publishes nothing.
-  push:
-    branches: [main]
-    paths: [".github/workflows/data.yml"]
 
 permissions:
-  contents: write
-  issues: write
-
-concurrency:
-  group: map-data
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  # On Monday's schedule, build only if no data was published in the last two
-  # days (Sunday's failed: the London extract gave 404 on 22 Nov 2026).
-  fresh:
+  trial:
     runs-on: ubuntu-latest
-    outputs:
-      build: ${{ steps.check.outputs.build }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - id: check
-        run: |
-          if [ "${{ github.event_name }}" != schedule ] || [ "$(date -u +%u)" = 7 ]; then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          newest=$(gh release list -R "$GITHUB_REPOSITORY" --limit 20 --json tagName,createdAt --jq '[.[] | select(.tagName | startswith("data-"))][0].createdAt')
-          age=$(( ($(date +%s) - $(date -d "${newest:-1970-01-01}" +%s)) / 3600 ))
-          echo "Newest data release: ${newest:-none}, ${age} hours old"
-          if [ "$age" -gt 48 ]; then echo "build=true" >> "$GITHUB_OUTPUT"; else echo "build=false" >> "$GITHUB_OUTPUT"; fi
-
-  build:
-    needs: fresh
-    if: needs.fresh.outputs.build == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 340
     defaults:
       run:
         working-directory: server
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Room to build (toolchains this job doesn't use)
+      - name: Room to build
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h .
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af >/dev/null || true
+          df -h . ; nproc ; free -m
 
       - name: Tools
         run: |
-          printf 'DOMAIN=localhost\n' > .env
+          printf 'DOMAIN=localhost\nPBF_URL=https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf\nEXTRA_PBF_URLS=https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf https://download.geofabrik.de/europe/united-kingdom/wales-latest.osm.pbf\n' > .env
           docker compose build places
 
-      - name: Routing map and places
+      - name: Build Great Britain's routing map (with memory sampling)
         run: |
+          ( while true; do free -m | awk '/Mem:/{print $3}' >> "$RUNNER_TEMP/mem.txt"; sleep 5; done ) &
+          sampler=$!
           start=$(date +%s)
-          bash scripts/map-build.sh
-          echo "MAP_MINUTES=$(( ($(date +%s) - start + 59) / 60 ))" >> "$GITHUB_ENV"
-          du -sh data/valhalla-next data/places-next
-
-      - name: Offline map for phones
-        id: offline
-        # It downloads coastline and water shapes from outside servers, which
-        # can be down (3 Nov: "No route to host" twice). The routing map and
-        # places must still go out: last week's offline map is used instead.
-        continue-on-error: true
-        run: |
-          start=$(date +%s)
-          bash scripts/offline-map.sh
-          echo "OFFLINE_MINUTES=$(( ($(date +%s) - start + 59) / 60 ))" >> "$GITHUB_ENV"
-          echo "OFFLINE_MB=$(python3 -c 'import json; print(round(json.load(open("data/places-next/offline/manifest.json"))["bytes"] / 1e6))')" >> "$GITHUB_ENV"
-
-      - name: Last week's offline map, if this week's couldn't be built
-        if: steps.offline.outcome == 'failure'
-        run: |
-          prev=$(gh release list --limit 20 --json tagName --jq '.[].tagName' | grep '^data-' | sort -r | head -1)
-          [ -n "$prev" ] || { echo "No earlier data release to take the offline map from"; exit 1; }
-          echo "Taking the offline map from $prev"
-          rm -rf "$RUNNER_TEMP/prev" && sudo rm -rf data/places-next/offline && mkdir -p "$RUNNER_TEMP/prev"
-          gh release download "$prev" --pattern 'places.tar.zst.part*' --dir "$RUNNER_TEMP/prev"
-          # The map build's folder belongs to root (its container wrote it).
-          cat "$RUNNER_TEMP"/prev/places.tar.zst.part* | sudo tar --zstd -x -C data/places-next ./offline
-          test -s data/places-next/offline/map.pmtiles
-          echo "OFFLINE_MINUTES=0 (last week's, from $prev)" >> "$GITHUB_ENV"
-          echo "OFFLINE_MB=$(python3 -c 'import json; print(round(json.load(open("data/places-next/offline/manifest.json"))["bytes"] / 1e6))')" >> "$GITHUB_ENV"
-
-      - name: House-number search
-        run: |
-          # As root, as on a server: the database's files belong to its container's postgres user.
-          sudo env BUILD_REPORT="$RUNNER_TEMP/geocoder.json" GEOCODER_THREADS=4 bash scripts/geocoder-import.sh ./data/nominatim/a
-          cat "$RUNNER_TEMP/geocoder.json"
-
-      - name: Package
-        run: |
-          sudo bash scripts/data-package.sh ./data/nominatim/a data/release "$RUNNER_TEMP/geocoder.json"
-          ls -la data/release
-
-      - name: What's in it
-        run: |
-          # Rows per region (area numbers: London 0–32, Kent 33–45, Essex 46–59), so a build that lost one shows.
-          for f in places roads; do
-            sudo zcat "data/places-next/$f.txt.gz" | tail -n +2 | python3 -c "
-          import sys
-          col = 4 if '$f' == 'places' else 1
-          n = [0, 0, 0]
-          for line in sys.stdin:
-              a = int(line.split('|')[col])
-              n[0 if a < 33 else 1 if a < 46 else 2] += 1
-          print('$f: London', n[0], 'Kent', n[1], 'Essex', n[2])
-          assert all(n), 'a region has no rows'
-          "
-          done
-          echo "lines: $(sudo zcat data/places-next/lines.txt.gz 2>/dev/null | tail -n +2 | cut -d'|' -f1 | sort -u | wc -l) lines, $(sudo zcat data/places-next/lines.txt.gz 2>/dev/null | tail -n +2 | wc -l) stretches"
-
-      - name: Publish
-        if: github.ref == 'refs/heads/main'
-        run: |
-          tag="data-$(date -u +%Y%m%d-%H%M)"
+          bash scripts/map-build.sh || { kill $sampler; exit 1; }
+          end=$(date +%s)
+          kill $sampler
           {
-            echo "London, Kent and Essex map data built $(date -u '+%d %b %Y %H:%M') UTC for BlueRoute servers."
-            echo
-            echo "Servers download this themselves (server/scripts/fetch-data.sh); there's nothing to install by hand."
-            echo "Map build: ${MAP_MINUTES} min. Offline map: ${OFFLINE_MB} MB in ${OFFLINE_MINUTES} min. House-number search: $(cat "$RUNNER_TEMP/geocoder.json")"
-            echo
-            echo "Map data © OpenStreetMap contributors, under the Open Database License."
-          } > "$RUNNER_TEMP/notes.md"
-          # GitHub's API now and then answers 500 (4 Nov): try again rather than lose
-          # a 40-minute build, removing any half-made release first.
-          for try in 1 2 3 4; do
-            if gh release create "$tag" data/release/* --title "Map data $(date -u +%Y-%m-%d)" \
-              --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false; then
-              echo "Published $tag"
-              exit 0
-            fi
-            echo "Publishing failed (try $try); trying again shortly"
-            gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
-            sleep $((try * 30))
-          done
-          exit 1
+            echo "BUILD_MINUTES=$(( (end - start + 59) / 60 ))"
+            echo "BUILD_PEAK_MIB=$(sort -n "$RUNNER_TEMP/mem.txt" | tail -1)"
+          } >> "$GITHUB_ENV"
+          sudo du -sh data/osm/region.osm.pbf data/valhalla-next data/places-next
+          sudo ls -la data/valhalla-next data/places-next
+          df -h .
 
-      - name: Keep the newest three
-        if: github.ref == 'refs/heads/main'
+      - name: Sizes
         run: |
-          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^data-' | sort -r | tail -n +4 |
-            while read -r old; do gh release delete "$old" --yes --cleanup-tag; echo "Deleted $old"; done
+          tiles=$(sudo stat -c %s data/valhalla-next/valhalla_tiles.tar)
+          sudo tar -C data/valhalla-next -cf - . | zstd -T0 -19 -q -o "$RUNNER_TEMP/valhalla.tar.zst"
+          sudo tar -C data/places-next -cf - . | zstd -T0 -19 -q -o "$RUNNER_TEMP/places.tar.zst"
+          {
+            echo "TILES_MB=$(( tiles / 1000000 ))"
+            echo "VALHALLA_DIR_MB=$(( $(sudo du -sb data/valhalla-next | cut -f1) / 1000000 ))"
+            echo "VALHALLA_ZST_MB=$(( $(stat -c %s "$RUNNER_TEMP/valhalla.tar.zst") / 1000000 ))"
+            echo "PLACES_ZST_MB=$(( $(stat -c %s "$RUNNER_TEMP/places.tar.zst") / 1000000 ))"
+          } >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP"/*.zst
 
-  # A scheduled build that fails opens an issue (GitHub emails the owner), so
-  # a stale map is noticed in days, not when the uptime check's 9 days run out;
-  # the next good build closes it.
-  alert:
-    needs: [fresh, build]
-    if: always() && github.event_name == 'schedule' && needs.fresh.outputs.build == 'true'
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - run: |
-          gh label create map-build --repo "$GITHUB_REPOSITORY" --color D93F0B --description "Opened and closed by the weekly map build" >/dev/null 2>&1 || true
-          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label map-build --json number --jq '.[0].number // empty')
-          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          if [ "${{ needs.build.result }}" = success ]; then
-            [ -n "$open" ] && gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "This week's map data is built and published: $run"
-            exit 0
-          fi
-          [ -n "$open" ] && { gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "Failed again: $run"; exit 0; }
-          gh issue create --repo "$GITHUB_REPOSITORY" --label map-build --title "Weekly map build failed" --body "The scheduled map data build failed: $run
+      - name: Serve it inside a memory cap and time Pursuit-style requests
+        run: |
+          sudo rm -rf data/valhalla && sudo mv data/valhalla-next data/valhalla
+          docker run -d --name vtrial -p 8002:8002 -m 1500m --memory-swap 1500m \
+            -v "$PWD/data/valhalla:/custom_files" -e use_tiles_ignore_pbf=True -e build_admins=True \
+            -e build_time_zones=True -e server_threads=2 -e serve_tiles=True \
+            ghcr.io/valhalla/valhalla-scripted:3.9.1
+          for i in $(seq 1 120); do curl -sf localhost:8002/status >/dev/null && break; sleep 5; done
+          curl -sf localhost:8002/status >/dev/null || { docker logs --tail 50 vtrial; exit 1; }
+          echo "Started; memory: $(docker stats --no-stream --format '{{.MemUsage}}' vtrial)"
+          # Public sample points: London, Tring, Manchester, Leeds, Bristol, Cardiff, Edinburgh, Inverness.
+          pts="51.5560,-0.1170 51.7905,-0.6870 53.4794,-2.2453 53.7997,-1.5492 51.4545,-2.5879 51.4816,-3.1791 55.9533,-3.1883 57.4778,-4.2247"
+          for p in $pts; do
+            lat=${p%,*}; lon=${p#*,}
+            t=$(curl -s -o "$RUNNER_TEMP/loc.json" -w '%{time_total}' localhost:8002/locate \
+              -d "{\"locations\":[{\"lat\":$lat,\"lon\":$lon,\"search_cutoff\":75}],\"costing\":\"auto\",\"verbose\":true}")
+            name=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); e=(d[0].get("edges") or []); print((e[0]["edge_info"].get("names") or ["(unnamed)"])[0] if e else "no road within 75 m")' "$RUNNER_TEMP/loc.json")
+            echo "locate $p: ${t}s, $name"
+          done
+          t=$(curl -s -o /dev/null -w '%{time_total} %{http_code}' localhost:8002/route \
+            -d '{"locations":[{"lat":51.5074,"lon":-0.1278},{"lat":55.9533,"lon":-3.1883}],"costing":"auto"}')
+          echo "route London to Edinburgh: $t"
+          t=$(curl -s -o /dev/null -w '%{time_total} %{http_code}' localhost:8002/route \
+            -d '{"locations":[{"lat":51.7905,"lon":-0.6870},{"lat":51.7520,"lon":-0.3360}],"costing":"auto"}')
+          echo "route Tring to St Albans: $t"
+          mem=$(docker stats --no-stream --format '{{.MemUsage}}' vtrial)
+          echo "SERVE_MEM=$mem" >> "$GITHUB_ENV"
+          echo "After requests, memory: $mem"
+          docker inspect vtrial --format 'OOM killed: {{.State.OOMKilled}}'
 
-          The server keeps the last good map, so routes still work on older roads and places. A Monday build tries again if Sunday's failed; otherwise run **Map data** from the Actions tab, or ask Opsvale engineering to look at the log."
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## UK routing trial (Great Britain)"
+            echo "- Build time: ${BUILD_MINUTES:-?} min; peak memory on the 16 GB runner: ${BUILD_PEAK_MIB:-?} MiB"
+            echo "- Valhalla tiles: ${TILES_MB:-?} MB (folder ${VALHALLA_DIR_MB:-?} MB); compressed ${VALHALLA_ZST_MB:-?} MB"
+            echo "- Places and roads lists, compressed: ${PLACES_ZST_MB:-?} MB"
+            echo "- Serving memory under a 1.5 GB cap: ${SERVE_MEM:-?}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
