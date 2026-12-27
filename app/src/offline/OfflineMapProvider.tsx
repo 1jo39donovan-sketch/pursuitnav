@@ -1,8 +1,9 @@
 // Downloads, keeps and deletes the map kept on the phone for when there's no
 // signal (Session, "Map for offline use"), and gives the maps its styles once
-// it's here. Wi-Fi only unless mobile data is allowed. A download carries on
-// where it stopped: when the app comes back from the background, when signal
-// returns, or the next time the app opens. Nothing about the officer is sent:
+// it's here. Wi-Fi only unless mobile data is allowed. The big map file keeps
+// downloading while the app is off screen (the phone's own background
+// download). Anything that stops part-way carries on when the app is back on
+// screen, when signal returns, or the next time the app opens. Nothing about the officer is sent:
 // the requests are for public map files, the same for everyone.
 import { Directory, DownloadTask, File, Paths } from "expo-file-system";
 import { addNetworkStateListener, getNetworkStateAsync, NetworkStateType } from "expo-network";
@@ -179,16 +180,33 @@ export function OfflineMapProvider({ children }: { children: ReactNode }) {
           } catch {
             resumable = null;
           }
-          if (resumable?.url === url) {
-            task = DownloadTask.fromSavable(resumable as never, { onProgress });
-          } else {
+          const fresh = () => {
             if (target.exists) target.delete();
-            task = File.createDownloadTask(url, target, { onProgress });
+            // "background": the phone carries on downloading while the app is off screen.
+            return File.createDownloadTask(url, target, { onProgress, sessionType: "background" });
+          };
+          let file: unknown;
+          if (resumable?.url === url) {
+            // A note left by an older version of the app, which paused downloads off screen.
+            // It can't always be resumed ("DownloadPauseState has no resumeData", iPhone,
+            // 27 Dec 2026): then this file starts again.
+            task = DownloadTask.fromSavable(resumable as never, { onProgress });
+            me.task = task;
+            try {
+              file = await task.resumeAsync();
+            } catch {
+              if (me.stopped) return;
+              store.setSetting("offlineMapResume", "");
+              task = fresh();
+              me.task = task;
+              file = await task.downloadAsync();
+            }
+          } else {
+            task = fresh();
+            me.task = task;
+            file = await task.downloadAsync();
           }
-          me.task = task;
-          const file = resumable?.url === url ? await task.resumeAsync() : await task.downloadAsync();
           me.task = null;
-          // Paused (to the background): carried on when the app is back.
           if (!file) return;
           store.setSetting("offlineMapResume", "");
         } else {
@@ -210,10 +228,17 @@ export function OfflineMapProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       if (me.stopped) return;
       store.setSetting("offlineMapResume", "");
+      const doneBytes = m.bytes - stillToFetch(m, (p) => sizeOnPhone(m.version, p)).bytes;
+      // Stopped while off screen (the phone can pause an app's own downloads):
+      // not a failure. It carries on when the app is back on screen.
+      if (AppState.currentState !== "active") {
+        setState({ status: "downloading", manifest: m, doneBytes });
+        return;
+      }
       // Signal gone part-way: carried on when it's back (this file from the start).
       const wifi = await onWifi();
       if (wifi === null) {
-        setState({ status: "waiting", manifest: m, doneBytes: m.bytes - stillToFetch(m, (p) => sizeOnPhone(m.version, p)).bytes, reason: "no-signal" });
+        setState({ status: "waiting", manifest: m, doneBytes, reason: "no-signal" });
       } else {
         store.setSetting("offlineMapPending", "");
         const prior = readySaved();
@@ -288,18 +313,14 @@ export function OfflineMapProvider({ children }: { children: ReactNode }) {
     }
   }, [go]);
 
-  // To the background: pause (keeping where it got to); back: carry on.
+  // Off screen, the download keeps going. It used to pause here, but leaving the
+  // app on an iPhone fires this twice ("inactive", then "background"); the
+  // second pause wiped the first's resume point and the download then failed
+  // (27 Dec 2026). Back on screen: carry on anything that stopped.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
-      const r = run.current;
       const s = stateRef.current;
-      if (next !== "active" && r?.task) {
-        const task = r.task;
-        task
-          .pauseAsync()
-          .then(() => store.setSetting("offlineMapResume", JSON.stringify(task.savable())))
-          .catch(() => {});
-      } else if (next === "active" && !run.current && (s.status === "downloading" || s.status === "waiting")) {
+      if (next === "active" && !run.current && (s.status === "downloading" || s.status === "waiting")) {
         void go(s.manifest);
       }
     });
