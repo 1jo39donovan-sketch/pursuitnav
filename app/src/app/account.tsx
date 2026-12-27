@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Linking, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BUILD_ID, STORE_LOOK } from "../build";
+import { ABOUT, STORE_LOOK } from "../build";
 import { API_URL, DEMO_MODE } from "../config";
 
 import { BoroughPicker } from "../components/BoroughPicker";
@@ -21,7 +21,7 @@ import { voiceSettings } from "../navigation/speaker";
 import { store } from "../storage/store";
 import { useTeam } from "../team/TeamProvider";
 import { SHARE_POLICIES } from "../team/sharePolicy";
-import { setRecording, useRecorder, APP_VERSION } from "../fieldtest/instance";
+import { setRecording, useRecorder } from "../fieldtest/instance";
 import { serverLearns } from "../learning/queue";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
@@ -40,7 +40,7 @@ import { accountSummary } from "../session/account";
 /** The browser version is for testing (the store app is the real one): testing tools start open. */
 const TESTING_FIRST = Platform.OS === "web";
 
-type SectionId = "profile" | "sharing" | "map" | "offline" | "saved" | "pursuits" | "testing" | "privacy";
+type SectionId = "profile" | "sharing" | "map" | "offline" | "saved" | "pursuits" | "testing" | "privacy" | "about";
 
 /** Dark or light screens (the map has its own Day and Night). */
 // One choice for the screens and the map together (PM, item 8).
@@ -561,9 +561,6 @@ export default function AccountScreen() {
             </View>
           )}
           <UsageNote />
-          <Text style={styles.placeMeta} selectable>
-            BlueRoute {APP_VERSION} · build {BUILD_ID}
-          </Text>
 
           {API_URL !== "" && (
             <View style={styles.linkRow}>
@@ -593,6 +590,18 @@ export default function AccountScreen() {
             {"Road closures: Powered by TfL Open Data. Powered by National Highways' Transport Data Feeds. "}
             Satellite imagery: Esri, Maxar, Earthstar Geographics.
           </Text>
+        </Section>
+
+        {/* Shown on the heading too, so it can be read without opening it. */}
+        <Section id="about" title="About this app" summary={ABOUT.summary} open={open} toggle={toggle}>
+          {ABOUT.rows.map(([label, value]) => (
+            <View key={label} style={styles.field}>
+              <Text style={styles.label}>{label}</Text>
+              <Text style={styles.placeName} selectable>
+                {value}
+              </Text>
+            </View>
+          ))}
         </Section>
       </ScrollView>
     </View>
