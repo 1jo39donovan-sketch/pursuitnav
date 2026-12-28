@@ -4,7 +4,7 @@
 // sender for anything that shouldn't have been sent.
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import type { TeamMessage } from "../team/messages";
+import { cautionTagLabel, wantsAck, type TeamMessage } from "../team/messages";
 import { routeToMessage } from "../team/routeToMessage";
 import { useTeam } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
@@ -16,15 +16,21 @@ const TAG: Record<TeamMessage["kind"], string> = { go: "GO HERE", caution: "⚠ 
 
 export function TeamMessageCard({ onRoute }: { onRoute?: (m: TeamMessage) => void }) {
   const styles = useTextStyles(baseStyles);
-  const { unread, dismiss } = useTeam();
+  const { unread, dismiss, confirmReceived, receivedByMe } = useTeam();
   const now = useNow();
   const m = unread[0];
   if (!m) return null;
   const caution = m.kind === "caution";
+  const tagLabel = cautionTagLabel(m.tag);
+  // A Go here or Caution asks for "Received", so the sender knows it got through.
+  const askReceived = wantsAck(m) && !receivedByMe(m);
   return (
     <View style={[styles.card, caution && styles.caution]} accessibilityRole="alert">
       <View style={styles.head}>
-        <Text style={[styles.tag, caution && styles.tagCaution]}>{TAG[m.kind]}</Text>
+        <Text style={[styles.tag, caution && styles.tagCaution]}>
+          {TAG[m.kind]}
+          {tagLabel ? ` · ${tagLabel.toUpperCase()}` : ""}
+        </Text>
         <Text style={styles.from} numberOfLines={1}>
           {m.cs} · {ago(now - m.at)}
           {m.to ? " · to you" : ""}
@@ -51,10 +57,15 @@ export function TeamMessageCard({ onRoute }: { onRoute?: (m: TeamMessage) => voi
         )}
         <Pressable
           accessibilityRole="button"
-          onPress={() => dismiss(m.id)}
-          style={({ pressed }) => [styles.button, pressed && { opacity: 0.85 }]}
+          accessibilityLabel={askReceived ? `Received: tell ${m.cs} you have it` : "OK"}
+          onPress={() => {
+            dismiss(m.id);
+            // Put away at once; if "Received" doesn't go, it's offered again on Session.
+            if (askReceived) void confirmReceived(m).catch(() => {});
+          }}
+          style={({ pressed }) => [styles.button, askReceived && styles.received, pressed && { opacity: 0.85 }]}
         >
-          <Text style={styles.buttonText}>OK</Text>
+          <Text style={styles.buttonText}>{askReceived ? "Received" : "OK"}</Text>
         </Pressable>
         {unread.length > 1 && <Text style={styles.more}>+{unread.length - 1} more</Text>}
       </View>
@@ -91,6 +102,7 @@ const baseStyles = StyleSheet.create({
     justifyContent: "center",
   },
   route: { backgroundColor: colors.amber, borderColor: colors.amber },
+  received: { borderColor: colors.blue, borderWidth: 2 },
   buttonText: { color: colors.fg, fontFamily: fonts.displaySemiBold, fontSize: 16 },
   routeText: { color: "#1a1200" },
   more: { color: colors.muted, fontFamily: fonts.body, fontSize: 13 },

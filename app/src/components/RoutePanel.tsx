@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from "react";
+import { DestinationCautions } from "./DestinationCautions";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import type { NoPoliceReason, Route, RoutePlan } from "../api/routes";
@@ -155,6 +156,7 @@ export function RoutePanel({
           {note}
         </Text>
       )}
+      <DestinationCautions point={destination} />
       {teamNote && (
         <Text style={styles.teamNote} accessibilityLabel={`Team message: ${teamNote}`}>
           ✉ {teamNote}

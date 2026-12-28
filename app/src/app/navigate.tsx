@@ -51,6 +51,7 @@ import {
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
 import { useTeam } from "../team/TeamProvider";
+import { DestinationCautions } from "../components/DestinationCautions";
 import {
   maneuverArrow,
   comingUp,
@@ -670,6 +671,7 @@ export default function NavigateScreen() {
         </>
       )}
       {active.note && <Text style={styles.note}>{active.note}</Text>}
+      <DestinationCautions point={active.destination} />
       {active.destination.teamNote && (
         <Text style={styles.teamNote} numberOfLines={2} accessibilityLabel={`Team message: ${active.destination.teamNote}`}>
           ✉ {active.destination.teamNote}

@@ -16,6 +16,28 @@ export const MESSAGE_KINDS: { id: MessageKind; label: string; needsPlace: boolea
   { id: "note", label: "Note", needsPlace: false },
 ];
 
+/**
+ * What a caution is about, so it reads the same on every phone and can be
+ * picked out at a glance (and matches the warning types planned for the
+ * address safety layer). Optional: a caution can still be free text alone.
+ */
+export type CautionTag = "weapons" | "violence" | "dog" | "occupant" | "hazard";
+export const CAUTION_TAGS: { id: CautionTag; label: string }[] = [
+  { id: "weapons", label: "Weapons" },
+  { id: "violence", label: "Violence" },
+  { id: "dog", label: "Dangerous dog" },
+  { id: "occupant", label: "Risk to occupant" },
+  { id: "hazard", label: "Hazard" },
+];
+export const cautionTagLabel = (t: CautionTag | undefined) => CAUTION_TAGS.find((c) => c.id === t)?.label;
+
+/** A "Received" from a crew for a Go here or Caution: sealed like a message, never shown as one. */
+export const ACK_KIND = "ack";
+/** A Go here or Caution to one callsign not confirmed within this is flagged to the sender. */
+export const ACK_DUE_MS = 2 * 60_000;
+/** Within this of a caution, it's shown with a route to there (before setting off). */
+export const CAUTION_AT_DESTINATION_M = 100;
+
 /** How long a message is kept: the most the server allows. */
 export const MESSAGE_KEEP_MS = 12 * 3600_000;
 /** Longest note. */
@@ -41,8 +63,20 @@ export interface MessageBody {
   toCs?: string;
   text: string;
   place?: MessagePlace;
+  /** What a caution is about (cautions only). */
+  tag?: CautionTag;
   /** The sender's request ID for this send, so the sender can see it arrived after a timeout. */
   rid?: string;
+}
+
+/** A crew's "Received" for a message. */
+export interface Ack {
+  /** The message it confirms. */
+  ref: string;
+  /** Member who confirmed, and their callsign. */
+  from: string;
+  cs: string;
+  at: number;
 }
 
 export interface TeamMessage extends MessageBody {
@@ -86,6 +120,7 @@ export function toMessage(m: SealedMessage, raw: unknown, me: string, now: numbe
     toCs: typeof b.toCs === "string" ? b.toCs.slice(0, 20) : undefined,
     text: String(b.text ?? "").slice(0, MAX_TEXT),
     place,
+    ...(b.kind === "caution" && CAUTION_TAGS.some((t) => t.id === b.tag) ? { tag: b.tag } : {}),
     ...(typeof b.rid === "string" ? { rid: b.rid.slice(0, 64) } : {}),
     id: m.id,
     from: m.from,
@@ -95,9 +130,54 @@ export function toMessage(m: SealedMessage, raw: unknown, me: string, now: numbe
   };
 }
 
+/** A "Received", or null when it isn't one (or can't be read). */
+export function toAck(m: SealedMessage, raw: unknown, now: number): Ack | null {
+  const b = raw as { v?: unknown; kind?: unknown; ref?: unknown; cs?: unknown } | null;
+  if (!b || b.v !== 1 || b.kind !== ACK_KIND || typeof b.ref !== "string" || m.expiresAt <= now) return null;
+  return { ref: b.ref.slice(0, 64), from: m.from, cs: String(b.cs ?? "").slice(0, 20) || "No callsign", at: m.at };
+}
+
+/** Whether a message asks the crew to confirm it: a Go here or a Caution. */
+export const wantsAck = (m: TeamMessage) => m.kind === "go" || m.kind === "caution";
+
+/**
+ * For the sender: who has confirmed one of their messages, and whether a
+ * message to one callsign has gone unconfirmed too long.
+ */
+export function ackState(
+  m: TeamMessage,
+  acks: readonly Ack[],
+  now: number,
+): { confirmedBy: string[]; overdue: boolean } | null {
+  if (!m.mine || !wantsAck(m)) return null;
+  const mineAcks = acks.filter((a) => a.ref === m.id);
+  const confirmedBy = [...new Set(mineAcks.map((a) => a.cs))];
+  const confirmed = m.to ? mineAcks.some((a) => a.from === m.to) : confirmedBy.length > 0;
+  return { confirmedBy, overdue: !!m.to && !confirmed && now - m.at > ACK_DUE_MS };
+}
+
+/** Whether this phone has already confirmed a message. */
+export const ackedByMe = (m: TeamMessage, acks: readonly Ack[], me: string) =>
+  acks.some((a) => a.ref === m.id && a.from === me);
+
+/** Colleagues' cautions within CAUTION_AT_DESTINATION_M of a destination, newest first. */
+export function cautionsAt(messages: readonly TeamMessage[], point: { lat: number; lng: number }): TeamMessage[] {
+  return messages
+    .filter((m) => m.kind === "caution" && m.place && metres(point, m.place) <= CAUTION_AT_DESTINATION_M)
+    .sort((a, b) => b.at - a.at);
+}
+
+/** One line for a caution: "Weapons. Rear door, two males" or the note alone. */
+export function cautionLine(m: TeamMessage): string {
+  const tag = cautionTagLabel(m.tag);
+  const text = m.text.trim();
+  return [tag, text].filter(Boolean).join(". ") || m.place?.label || "Caution";
+}
+
 /** What's spoken when a message arrives: short, never the whole note at length. */
 export function spokenArrival(m: TeamMessage): string {
-  const what = m.kind === "go" ? "Go to" : m.kind === "caution" ? "Caution at" : "Note";
+  const tag = cautionTagLabel(m.tag);
+  const what = m.kind === "go" ? "Go to" : m.kind === "caution" ? (tag ? `Caution, ${tag.toLowerCase()}, at` : "Caution at") : "Note";
   const where = m.place ? ` ${m.place.label}` : "";
   const note = m.text ? `${m.kind === "note" ? ": " : ". "}${m.text.slice(0, 120)}` : "";
   return `Team message from ${spokenCallsign(m.cs)}. ${what}${where}${note}`.replace(/\s+/g, " ").trim();
