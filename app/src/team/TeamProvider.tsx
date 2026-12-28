@@ -39,15 +39,21 @@ import { useSession } from "../session/SessionProvider";
 import { store } from "../storage/store";
 import { codeIn, formatCode, newTeamCode, normaliseCode, open, randomHex, seal, teamKeys } from "./crypto";
 import {
+  ACK_KIND,
+  ackState,
   cautionsNear,
   MAX_TEXT,
   MESSAGE_KEEP_MS,
   spokenArrival,
   spokenArrivalClips,
+  toAck,
   toMessage,
+  type Ack,
+  type CautionTag,
   type MessageBody,
   type MessageKind,
   type MessagePlace,
+  type SealedMessage,
   type TeamMessage,
 } from "./messages";
 import { withoutBlocked } from "./moderation";
@@ -142,7 +148,13 @@ interface TeamValue {
   /** Messages from colleagues not yet put away, newest first. */
   unread: TeamMessage[];
   /** Sends a message; throws (with a message for the crew) if it isn't sent. */
-  send: (m: { kind: MessageKind; to: TeamContact | null; text: string; place?: MessagePlace }) => Promise<void>;
+  send: (m: { kind: MessageKind; to: TeamContact | null; text: string; place?: MessagePlace; tag?: CautionTag }) => Promise<void>;
+  /** "Received"s for Go here and Caution messages, from anyone in the team. */
+  receipts: Ack[];
+  /** Tells the sender this crew has received a Go here or Caution; throws if it isn't sent. */
+  confirmReceived: (m: TeamMessage) => Promise<void>;
+  /** Whether this phone has already sent "Received" for a message. */
+  receivedByMe: (m: TeamMessage) => boolean;
   /** Withdraws a message this phone sent. */
   withdraw: (id: string) => Promise<void>;
   /** Puts a message away (it stays in the list on Session until it runs out). */
@@ -351,6 +363,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   useDutyService(onDuty);
   const [mapPoints, setMapPoints] = useState<GeoJSON.FeatureCollection>(NO_POINTS);
   const [messages, setMessages] = useState<TeamMessage[]>([]);
+  const [receipts, setReceipts] = useState<Ack[]>([]);
   // Senders blocked on this phone (member IDs), for this team only.
   const blocked = useRef(new Set<string>());
   const [contacts, setContacts] = useState<TeamContact[]>([]);
@@ -423,6 +436,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setMembers([]);
     setMapPoints(NO_POINTS);
     setMessages([]);
+    setReceipts([]);
+    store.setSetting(MESSAGES_KEPT_KEY, "");
     setSignals([]);
     setMyTrack([]);
     setContacts([]);
@@ -462,6 +477,20 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // Everything this phone holds about the team goes: positions, drives,
   // messages, Locates, EMERs and searches, and what was put away. The crew's
   // own callsign, profile and settings stay.
+  // Messages kept from last time, shown until the team answers (no signal after a restart).
+  useEffect(() => {
+    if (!code) return;
+    const { key } = teamKeys(code);
+    const kept = keptMessages()
+      .map((m) => toMessage(m, open(key, m.blob), me.current.memberId, Date.now()))
+      .filter((m): m is TeamMessage => m !== null)
+      .sort((a, b) => b.at - a.at);
+    if (!kept.length) return;
+    // Already seen before the restart: shown, not announced again.
+    kept.forEach((m) => announced.current.add(m.id));
+    setMessages((cur) => (cur.length ? cur : kept));
+    // Only on a fresh start with this team.
+  }, [code]);
   const wipe = useCallback(() => {
     store.setSetting("teamCode", "");
     store.setSetting("teamSeen", "");
@@ -477,6 +506,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setContacts([]);
     setMapPoints(NO_POINTS);
     setMessages([]);
+    setReceipts([]);
+    store.setSetting(MESSAGES_KEPT_KEY, "");
     setSignals([]);
     setMyTrack([]);
     setNotices([]);
@@ -613,6 +644,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         if (seen.current && speak && fresh[0]) say(spokenArrival(fresh[0]), fresh[0].kind === "caution" ? "urgent" : "normal", spokenArrivalClips(fresh[0]));
         msgs.forEach((m) => announced.current.add(m.id));
         setMessages(msgs);
+        setReceipts(
+          team.messages.map((m) => toAck(m, open(key, m.blob), Date.now())).filter((a): a is Ack => a !== null),
+        );
+        // Kept on the phone (still sealed) for their lifetime, so a restart with
+        // no signal still shows cautions and places sent to this crew.
+        keepMessages(team.messages.filter((m) => msgs.some((x) => x.id === m.id)));
         for (const m of msgs) if (m.mine && m.rid) seenRids.current.add(m.rid);
         const sigs = team.messages
           .map((m) => toSignal(m, open(key, m.blob), me.current.memberId, Date.now()))
@@ -700,6 +737,34 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     };
   }, [code]);
 
+  // A Go here or Caution to one callsign that hasn't been confirmed in time:
+  // the sender is told once, so they can check by radio.
+  const chased = useRef(new Set<string>());
+  useEffect(() => {
+    const check = () => {
+      const now = Date.now();
+      for (const m of messages) {
+        if (chased.current.has(m.id) || !ackState(m, receipts, now)?.overdue) continue;
+        chased.current.add(m.id);
+        // Long gone (after a restart, say): flagged on Session, not popped up again.
+        if (now - m.at > 15 * 60_000) continue;
+        const what = m.kind === "go" ? "Go here" : "Caution";
+        setNotices((n) => [
+          {
+            id: `unconfirmed:${m.id}`,
+            text: `${m.toCs ?? "They"} hasn't confirmed your ${what}${m.place ? ` (${m.place.label})` : ""}. Check by radio.`,
+            at: now,
+            kind: "info",
+          },
+          ...n,
+        ]);
+      }
+    };
+    check();
+    const t = setInterval(check, 15_000);
+    return () => clearInterval(t);
+  }, [messages, receipts]);
+
   // A colleague's caution nearby: said again (and shown again), once a launch.
   useEffect(() => {
     if (!fix) return;
@@ -733,7 +798,19 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   );
 
   const send = useCallback(
-    async ({ kind, to, text, place }: { kind: MessageKind; to: TeamContact | null; text: string; place?: MessagePlace }) => {
+    async ({
+      kind,
+      to,
+      text,
+      place,
+      tag,
+    }: {
+      kind: MessageKind;
+      to: TeamContact | null;
+      text: string;
+      place?: MessagePlace;
+      tag?: CautionTag;
+    }) => {
       if (!code) throw new Error("Not in a team.");
       // Messages go out under the sender's own callsign: none, no message.
       const cs = latest.current.callsign.trim();
@@ -748,6 +825,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         ...(to ? { toCs: to.callsign } : {}),
         text: text.trim().slice(0, MAX_TEXT),
         ...(place ? { place } : {}),
+        ...(kind === "caution" && tag ? { tag } : {}),
         rid,
       };
       const blob = seal(key, body, random);
@@ -756,6 +834,24 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       );
     },
     [code, deliver],
+  );
+  // "Received": sealed like a message, to the sender, and kept as long as the message.
+  const confirmReceived = useCallback(
+    async (m: TeamMessage) => {
+      if (!code) throw new Error("Not in a team.");
+      const { teamId, key } = teamKeys(code);
+      const cs = latest.current.callsign.trim() || "No callsign";
+      const blob = seal(key, { v: 1, kind: ACK_KIND, cs, to: m.from, ref: m.id }, random);
+      const keepMs = Math.max(60_000, m.expiresAt - Date.now());
+      await postMessage(teamId, me.current.memberId, me.current.token, blob, keepMs, newRequestId());
+      // Shown at once; the next check brings the server's copy.
+      setReceipts((r) => [...r, { ref: m.id, from: me.current.memberId, cs, at: Date.now() }]);
+    },
+    [code],
+  );
+  const receivedByMe = useCallback(
+    (m: TeamMessage) => receipts.some((a) => a.ref === m.id && a.from === me.current.memberId),
+    [receipts],
   );
   const withdraw = useCallback(
     async (id: string) => {
@@ -987,6 +1083,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       messages,
       unread,
       send,
+      receipts,
+      confirmReceived,
+      receivedByMe,
       withdraw,
       dismiss,
       block,
@@ -1000,6 +1099,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       messages,
       unread,
       send,
+      receipts,
+      confirmReceived,
+      receivedByMe,
       withdraw,
       dismiss,
       block,
@@ -1148,5 +1250,37 @@ function saveDismissed(ids: ReadonlySet<string>) {
     store.setSetting(DISMISSED_KEY, JSON.stringify([...ids].slice(-DISMISSED_MAX)));
   } catch {
     // Storage blocked: they're put away for this visit only.
+  }
+}
+
+const MESSAGES_KEPT_KEY = "teamMessagesKept";
+/** At most this many kept: the server keeps no more than 100 a team. */
+const MESSAGES_KEPT_MAX = 100;
+
+/** Team messages as they came (still sealed), kept on the phone until they run out. */
+function keepMessages(list: readonly SealedMessage[]) {
+  try {
+    store.setSetting(MESSAGES_KEPT_KEY, JSON.stringify(list.slice(0, MESSAGES_KEPT_MAX)));
+  } catch {
+    // Kept next time.
+  }
+}
+
+function keptMessages(): SealedMessage[] {
+  try {
+    const raw: unknown = JSON.parse(store.getSetting(MESSAGES_KEPT_KEY) ?? "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (m): m is SealedMessage =>
+        !!m &&
+        typeof m.id === "string" &&
+        typeof m.from === "string" &&
+        typeof m.blob === "string" &&
+        typeof m.at === "number" &&
+        typeof m.expiresAt === "number" &&
+        m.expiresAt > Date.now(),
+    );
+  } catch {
+    return [];
   }
 }

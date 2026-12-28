@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { MAX_TEXT, MESSAGE_KINDS, type MessageKind, type MessagePlace } from "../team/messages";
+import { CAUTION_TAGS, MAX_TEXT, MESSAGE_KINDS, type CautionTag, type MessageKind, type MessagePlace } from "../team/messages";
 import { SEARCH_RADII } from "../team/signals";
 import { EmerSheet } from "./TeamSafety";
 import { useSession } from "../session/SessionProvider";
@@ -28,10 +28,12 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   const [radius, setRadius] = useState<number>(600);
   const [to, setTo] = useState<TeamContact | null>(null);
   const [text, setText] = useState("");
+  // What a caution is about (optional): one tap, read the same on every phone.
+  const [tag, setTag] = useState<CautionTag | null>(null);
   const [state, setState] = useState<{ status: "idle" | "sending" | "sent" | "error"; error?: string }>({ status: "idle" });
   // Only colleagues with a callsign can be picked: "No callsign" says nothing about who it is.
   const others = team.contacts.filter((m) => !m.me && m.callsign.trim() && m.callsign !== "No callsign");
-  const needsText = special !== "search" && kind !== "go";
+  const needsText = special !== "search" && kind !== "go" && !(kind === "caution" && tag);
   const done = state.status === "sent";
   const canSend = hasCallsign && state.status !== "sending" && !done && (!needsText || text.trim().length > 0);
 
@@ -51,7 +53,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
     setState({ status: "sending" });
     try {
       if (special === "search" && place) await team.startSearch({ place, r: radius, text });
-      else await team.send({ kind, to, text, place });
+      else await team.send({ kind, to, text, place, ...(kind === "caution" && tag ? { tag } : {}) });
       setState({ status: "sent" });
       // Long enough to read; the button itself says so (PM desk test, 28 Nov:
       // a Go here sheet closed with "Sent." scrolled out of sight).
@@ -100,6 +102,14 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
             {place && chip("emer", "EMER here", special === "emer", () => setSpecial("emer"))}
           </View>
           {special === "emer" && place && <EmerSheet place={place} onClose={onClose} />}
+          {!special && kind === "caution" && (
+            <>
+              <Text style={styles.label}>About</Text>
+              <View style={styles.row}>
+                {CAUTION_TAGS.map((t) => chip(`tag-${t.id}`, t.label, tag === t.id, () => setTag(tag === t.id ? null : t.id)))}
+              </View>
+            </>
+          )}
           {special === "search" ? (
             <>
               <Text style={styles.label}>Radius</Text>

@@ -12,6 +12,7 @@ import { lockedLine, SHARE_POLICIES } from "../team/sharePolicy";
 import { useFollowIn } from "../team/useFollowIn";
 import { SendToTeam } from "./SendToTeam";
 import { Fold, TeamSafetySection } from "./TeamSafety";
+import { ackState, cautionTagLabel, wantsAck, type TeamMessage } from "../team/messages";
 import { routeToMessage } from "../team/routeToMessage";
 import { colors, fonts } from "../theme";
 import { Button } from "./Button";
@@ -237,6 +238,23 @@ export function TeamSection() {
   );
 }
 
+/**
+ * For the sender of a Go here or Caution: who has said "Received", and a
+ * clear flag when the one callsign it went to hasn't, after ACK_DUE_MS.
+ */
+function ReceivedLine({ m }: { m: TeamMessage }) {
+  const styles = useTextStyles(baseStyles);
+  const team = useTeam();
+  const now = useNow();
+  const state = ackState(m, team.receipts, now);
+  if (!state) return null;
+  if (state.overdue) {
+    return <Text style={styles.error}>{`Not confirmed by ${m.toCs ?? "them"}: check by radio`}</Text>;
+  }
+  if (state.confirmedBy.length) return <Text style={styles.small}>{`Received ✓ ${state.confirmedBy.join(", ")}`}</Text>;
+  return <Text style={styles.small}>{m.to ? `Waiting for ${m.toCs ?? "them"} to confirm` : "No one has confirmed yet"}</Text>;
+}
+
 /** Team messages on this phone, with Send a note, Route here, Withdraw, and Report and Block on colleagues'. */
 function TeamMessages() {
   const styles = useTextStyles(baseStyles);
@@ -257,6 +275,7 @@ function TeamMessages() {
             <View style={styles.memberText}>
               <Text style={styles.callsign}>
                 {m.kind === "go" ? "Go here" : m.kind === "caution" ? "⚠ Caution" : "Note"}
+                {cautionTagLabel(m.tag) ? ` (${cautionTagLabel(m.tag)})` : ""}
                 {m.place ? `: ${m.place.label}` : ""}
               </Text>
               {m.text ? <Text style={styles.meta}>{m.text}</Text> : null}
@@ -264,9 +283,16 @@ function TeamMessages() {
                 {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${m.cs}${m.to ? " to you" : ""}`} ·{" "}
                 {ago(now - m.at)} · deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
               </Text>
+              <ReceivedLine m={m} />
               <MessageReport m={m} />
             </View>
-            {m.mine ? (
+            {!m.mine && wantsAck(m) && !team.receivedByMe(m) ? (
+              <Button
+                label="Received"
+                variant="primary"
+                onPress={() => void team.confirmReceived(m).catch((e: Error) => setError(e.message))}
+              />
+            ) : m.mine ? (
               <Button
                 label="Withdraw"
                 variant="danger"
