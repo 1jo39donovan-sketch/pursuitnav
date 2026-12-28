@@ -8,6 +8,7 @@ import {
   type VehicleType,
 } from "./costing.js";
 import { cumulativeDistances, pointAlong, type LngLat } from "./geo.js";
+import { AbandonedError } from "./planContext.js";
 import { detectRestrictions, type Restriction } from "./restrictions.js";
 import {
   ValhallaError,
@@ -47,7 +48,9 @@ export type NoPoliceReason =
   /** Couldn't find a version that avoids limits the vehicle can't take. */
   | "vehicle-limit-unavoidable"
   /** Not looked for: the standard route was asked for on its own. */
-  | "not-checked";
+  | "not-checked"
+  /** The blue-light search failed; the standard route stands. */
+  | "check-failed";
 
 export interface Plan {
   standard: Route;
@@ -326,14 +329,42 @@ async function planFrom(
   const POLICE = policeFor(vehicle, opts.roads);
   const start = { point: from, heading, reachability, ...(leeway ? { radiusM: leeway[0] } : {}) };
   const end = { point: to, reachability, ...(leeway ? { radiusM: leeway[1] } : {}) };
+  // A failed blue-light search never costs the crew the standard route
+  // (review, 27 Dec 2026): it's reported as a failed check instead.
   const [firstStandard, firstPolice] = await Promise.all([
     router.route({ costing: STANDARD, from: start, to: end }),
-    opts.standardOnly ? null : router.route({ costing: POLICE, from: start, to: end }),
+    opts.standardOnly
+      ? null
+      : router.route({ costing: POLICE, from: start, to: end }).catch((err: unknown) => {
+          if (err instanceof AbandonedError) throw err;
+          return "failed" as const;
+        }),
   ]);
   const safeStandard = await withinLimits(router, STANDARD, vehicle, start, end, [], firstStandard);
   if (!safeStandard) throw new NoSafeRouteError();
   const standard = { ...safeStandard.route, ways: waysOf(safeStandard.edges) };
   if (!firstPolice) return { standard, police: null, noPoliceReason: "not-checked" };
+  if (firstPolice === "failed") return { standard, police: null, noPoliceReason: "check-failed" };
+  try {
+    return await policePlan(router, opts, vehicle, start, end, standard, firstPolice, STANDARD, POLICE);
+  } catch (err) {
+    if (err instanceof AbandonedError || err instanceof NoSafeRouteError) throw err;
+    return { standard, police: null, noPoliceReason: "check-failed" };
+  }
+}
+
+/** The blue-light half of a plan, once the standard route is known. */
+async function policePlan(
+  router: Router,
+  opts: PlanOptions,
+  vehicle: VehicleType,
+  start: Waypoint,
+  end: Waypoint,
+  standard: Plan["standard"],
+  firstPolice: Route,
+  STANDARD: Costing,
+  POLICE: Costing,
+): Promise<Plan> {
 
   const worthIt = (r: Route) => {
     const saving = standard.durationS - r.durationS;

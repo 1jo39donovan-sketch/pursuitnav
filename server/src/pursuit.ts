@@ -1,6 +1,6 @@
 // What pursuit mode needs from the road network: the road the car is on,
 // its signed speed limit, and the next junction ahead.
-import { bearingDeg, turnAngle, type LngLat } from "./geo.js";
+import { bearingDeg, distanceM, turnAngle, type LngLat } from "./geo.js";
 import type { LocatedEdge, Matcher } from "./valhalla.js";
 
 export interface PursuitInfo {
@@ -16,6 +16,8 @@ export interface PursuitInfo {
   roadShape: LngLat[] | null;
 }
 
+// The car must have moved this far for the trace to give its direction.
+const MIN_MOVE_M = 10;
 // Look this far ahead for a junction with another named road.
 const MAX_LOOKAHEAD_M = 2000;
 // Roads are drawn in short pieces (a crossing, a bus stop, a change of
@@ -50,9 +52,11 @@ export async function pursuitInfo(
   log?: (line: string) => void,
 ): Promise<PursuitInfo> {
   const here = trace[trace.length - 1]!;
-  // Direction: the phone's GPS course, else the bearing over the last stretch.
-  const prev = trace.length >= 2 ? trace[trace.length - 2]! : undefined;
-  const dir = heading ?? (prev ? bearingDeg(prev, here) : undefined);
+  // Direction: the phone's GPS course, else the bearing from the last point
+  // at least MIN_MOVE_M back. Between two points a few metres apart (stopped,
+  // or crawling) the bearing is only GPS jitter (review, 27 Dec 2026).
+  const moved = [...trace.slice(0, -1)].reverse().find((p) => distanceM(p, here) >= MIN_MOVE_M);
+  const dir = heading ?? (moved ? bearingDeg(moved, here) : undefined);
 
   const [matched, ahead] = await Promise.all([
     trace.length >= 2 ? matcher.matchRoad(trace) : Promise.resolve(null),
@@ -74,10 +78,13 @@ export async function pursuitInfo(
   const useMatched = !!matched?.names.length;
   const names = useMatched ? matched!.names : (current?.names ?? []);
   const limitKph = useMatched ? matched!.speedLimitKph : current?.speedLimitKph;
+  // The junction is looked for along the road the car is on: never along a
+  // side road found under it when that isn't the matched road.
+  const onMatched = current != null && (!useMatched || sameRoad(current.names, matched!.names));
   return {
     road: roadLabel(names),
     speedLimitMph: limitKph ? kphToMph(limitKph) : null,
-    nextJunction: current ? await findJunction(matcher, current, names, log) : null,
+    nextJunction: current && onMatched ? await findJunction(matcher, current, names, log) : null,
     // Only an edge on the matched road: a side road's shape would pull the arrow off.
     roadShape:
       current && (!matched || sameRoad(current.names, matched.names))
@@ -103,9 +110,12 @@ export function roadLabel(names: readonly string[]): string | null {
 /** The edge the car is on: running its way, preferably on the matched road. */
 function pickEdge(edges: LocatedEdge[], names: string[] | undefined, dir?: number): LocatedEdge | undefined {
   // Never one running against the car (the other carriageway, or the way back).
-  const drivable = edges.filter(
+  const running = edges.filter(
     (e) => e.car && e.shape.length >= 2 && (dir === undefined || Math.abs(turnAngle(dir, e.heading)) < 90),
   );
+  // On the matched road when any edge here is: required, not just preferred.
+  const onRoad = names?.length ? running.filter((e) => sameRoad(e.names, names)) : [];
+  const drivable = onRoad.length ? onRoad : running;
   const ranked = drivable.sort(
     (a, b) =>
       Number(!!names && sameRoad(b.names, names)) - Number(!!names && sameRoad(a.names, names)) ||

@@ -54,6 +54,17 @@ services:
       VERSION: ${VERSION:-}
       # Bearer token for GET /stats (usage counts); /stats is off without it.
       STATS_TOKEN: ${STATS_TOKEN:-}
+      # Optional settings the API reads (src/config.ts). Empty means its default;
+      # they used to stop here and never reach the API (review, 27 Dec 2026).
+      REGION_BOUNDS: ${REGION_BOUNDS:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
+      OS_MAPS_KEY: ${OS_MAPS_KEY:-}
+      TFL_CLOSURES: ${TFL_CLOSURES:-}
+      IMAGERY: ${IMAGERY:-}
+      RESTRICTION_CHECK_BUDGET: ${RESTRICTION_CHECK_BUDGET:-}
+      MIN_SAVING_SECONDS: ${MIN_SAVING_SECONDS:-}
+      MIN_SAVING_FRACTION: ${MIN_SAVING_FRACTION:-}
 
   # House numbers and streets from OpenStreetMap, for address search. Only on
   # the internal network (no ports), and no logs: searches are addresses.

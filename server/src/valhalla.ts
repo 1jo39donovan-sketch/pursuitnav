@@ -368,8 +368,12 @@ export class ValhallaClient implements Router, Matcher {
         trace_options: { search_radius: 35, gps_accuracy: 15 },
         filters: { attributes: ["edge.names", "edge.speed_limit", "matched.edge_index", "matched.type"], action: "include" },
       });
-      const last = [...(data.matched_points ?? [])].reverse().find((m) => m.type !== "unmatched");
-      const edge = last?.edge_index !== undefined ? data.edges?.[last.edge_index] : undefined;
+      // The road at the newest point, or none: an earlier point's road is
+      // where the car was, not where it is (review, 27 Dec 2026). A newest
+      // point off every mapped road means the car has left them.
+      const last = data.matched_points?.at(-1);
+      if (!last || last.type === "unmatched") return null;
+      const edge = last.edge_index !== undefined ? data.edges?.[last.edge_index] : undefined;
       if (!edge) return null;
       return { names: edge.names ?? [], speedLimitKph: signedLimit(edge.speed_limit) };
     } catch (err) {
