@@ -180,8 +180,11 @@ export function buildApp(
     const limiter = new RateLimiter(perMinute);
     app.addHook("onRequest", async (req, reply) => {
       if (req.url === "/health" || req.method === "OPTIONS") return;
-      // Behind Cloudflare, the visitor's own address; else the one Caddy saw.
-      const key = (req.headers["cf-connecting-ip"] as string | undefined) ?? req.ip;
+      // The address Caddy saw. Never a header the client sends: Cloudflare
+      // isn't in front (DNS only), so cf-connecting-ip was whatever the caller
+      // chose, a fresh one each request got round the limit (review, 27 Dec
+      // 2026). Caddy also strips it.
+      const key = req.ip;
       if (!limiter.allow(key)) {
         return reply
           .code(429)
@@ -199,20 +202,31 @@ export function buildApp(
   // version; they're counted (hashed, by day) and nothing else about the
   // request is kept. Plans and failures are counted by kind, never by content.
   if (usage) {
+    // Counting must never fail a crew's request: a fault in the usage
+    // database is logged (without the request) and the request goes on.
+    const count = (what: () => void) => {
+      try {
+        what();
+      } catch (err) {
+        app.log.warn(`usage counting failed: ${(err as Error).message}`);
+      }
+    };
     app.addHook("onRequest", async (req) => {
       const id = req.headers["x-install-id"];
       const version = req.headers["x-app-version"];
-      usage.seen(typeof id === "string" ? id : undefined, typeof version === "string" ? version : undefined);
+      count(() => usage.seen(typeof id === "string" ? id : undefined, typeof version === "string" ? version : undefined));
     });
     app.addHook("onResponse", async (req, reply) => {
-      const path = req.routeOptions.url;
-      if (reply.statusCode >= 500 && !notSetUp.has(req)) usage.add("server_errors");
-      if (path !== "/v1/routes" && path !== "/v1/follow") return;
-      if (reply.statusCode === 422) usage.add("route_failures");
-      // The app asks for the standard route alone first, then the full plan: count the plan once.
-      // A plan asked for before the tap is counted by the app only if it's used ("plan" event).
-      const body = req.body as { standardOnly?: boolean; prefetch?: boolean } | undefined;
-      if (reply.statusCode === 200 && body?.standardOnly !== true && body?.prefetch !== true) usage.add("routes_planned");
+      count(() => {
+        const path = req.routeOptions.url;
+        if (reply.statusCode >= 500 && !notSetUp.has(req)) usage.add("server_errors");
+        if (path !== "/v1/routes" && path !== "/v1/follow") return;
+        if (reply.statusCode === 422) usage.add("route_failures");
+        // The app asks for the standard route alone first, then the full plan: count the plan once.
+        // A plan asked for before the tap is counted by the app only if it's used ("plan" event).
+        const body = req.body as { standardOnly?: boolean; prefetch?: boolean } | undefined;
+        if (reply.statusCode === 200 && body?.standardOnly !== true && body?.prefetch !== true) usage.add("routes_planned");
+      });
     });
   }
 
