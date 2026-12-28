@@ -17,6 +17,12 @@ export interface PursuitFeed {
   pending?: PursuitInfo | null;
   /** How many answers in a row have given the pending road. */
   pendingSeen?: number;
+  /** When the shown junction was last in an answer (ms). A junction that vanished is held only briefly. */
+  junctionAt?: number;
+  /** Since when answers have disagreed with the shown road without settling on another (ms). */
+  disputedSince?: number | null;
+  /** The last answer said the phone is outside the area with road data. */
+  outside?: boolean;
 }
 
 export const EMPTY_FEED: PursuitFeed = { info: null, okAt: 0, trouble: null };
@@ -29,10 +35,21 @@ export const EMPTY_FEED: PursuitFeed = { info: null, okAt: 0, trouble: null };
 export const HOLD_MS = 4_000;
 
 export function nextFeed(feed: PursuitFeed, lookup: PursuitLookup, now: number): PursuitFeed {
-  if (lookup.status === "ok") return { ...steadied(feed, lookup.info, now), asked: true };
+  if (lookup.status === "ok") return { ...steadied(feed, lookup.info, now), asked: true, outside: false };
+  // Outside the area: nothing to hold on to.
+  if (lookup.status === "outside") return { ...EMPTY_FEED, asked: true, outside: true };
   const trouble = lookup.status === "no-signal" || lookup.status === "no-answer" ? lookup.status : null;
-  return { ...feed, trouble, asked: true };
+  return { ...feed, trouble, asked: true, outside: false };
 }
+
+/** Road, limit and junction as "—": answers can't agree which road the car is on. */
+const unknownRoad = (info: PursuitInfo): PursuitInfo => ({
+  ...info,
+  road: null,
+  speedLimitMph: null,
+  nextJunction: null,
+  roadShape: null,
+});
 
 /**
  * GPS a few metres off the road snaps to a side road, or to none, for one
@@ -43,26 +60,56 @@ export function nextFeed(feed: PursuitFeed, lookup: PursuitLookup, now: number):
 function steadied(feed: PursuitFeed, info: PursuitInfo, now: number): PursuitFeed {
   const cur = feed.info;
   const recent = cur != null && now - feed.okAt <= HOLD_MS;
-  if (!cur?.road || !recent) return { info, okAt: now, trouble: null, pending: null };
+  const fresh = (i: PursuitInfo): PursuitFeed => ({
+    info: i,
+    okAt: now,
+    trouble: null,
+    pending: null,
+    pendingSeen: 0,
+    junctionAt: i.nextJunction ? now : undefined,
+    disputedSince: null,
+  });
+  // Showing "—" because answers disagreed: a road comes back once two in a row agree.
+  if (recent && cur && !cur.road && feed.disputedSince != null && info.road != null) {
+    const seen = feed.pending?.road === info.road ? (feed.pendingSeen ?? 1) + 1 : 1;
+    if (seen >= 2) return fresh(info);
+    return { ...fresh(unknownRoad(info)), pending: info, pendingSeen: seen, disputedSince: feed.disputedSince };
+  }
+  if (!cur?.road || !recent) return fresh(info);
   if (info.road == null) {
     // Lost the road for one answer: keep it, with the newer house number if there is one.
     return { ...feed, info: { ...cur, near: info.near ?? cur.near }, trouble: null };
   }
   if (info.road === cur.road) {
-    // Same road: a junction that vanished for one answer stays, unless it was just reached.
-    const junction =
-      info.nextJunction ?? (cur.nextJunction && cur.nextJunction.distanceM > 25 ? cur.nextJunction : null);
-    return { info: { ...info, nextJunction: junction }, okAt: now, trouble: null, pending: null };
+    if (info.nextJunction) return fresh(info);
+    // Same road: a junction that vanished for an answer or two stays for a few
+    // seconds, unless it was just reached. Never for good: it stayed at 120 m
+    // after 60 answers without one (review, 27 Dec 2026).
+    const keep =
+      cur.nextJunction != null && cur.nextJunction.distanceM > 25 && now - (feed.junctionAt ?? 0) <= HOLD_MS;
+    return { ...fresh({ ...info, nextJunction: keep ? cur.nextJunction : null }), junctionAt: keep ? feed.junctionAt : undefined };
   }
   // Another road: shown once the next answer agrees. The side road at the
   // junction being passed needs one more: GPS sits on it for a couple of
   // answers as the car goes by (9 Nov drive: "Bedford Road" and "Aristotle
   // Road" flashed up while driving along Clapham Road).
   const seen = feed.pending?.road === info.road ? (feed.pendingSeen ?? 1) + 1 : 1;
-  if (seen >= (sideRoadAtJunction(cur, info.road) ? 3 : 2)) {
-    return { info, okAt: now, trouble: null, pending: null, pendingSeen: 0 };
+  if (seen >= (sideRoadAtJunction(cur, info.road) ? 3 : 2)) return fresh(info);
+  // Answers flipping between other roads never settle: the old road and limit
+  // were held for good (review, 27 Dec 2026). After a few seconds of that, "—".
+  const disputedSince = feed.disputedSince ?? now;
+  if (now - disputedSince > HOLD_MS) {
+    return { ...fresh(unknownRoad(info)), pending: info, pendingSeen: seen, disputedSince };
   }
-  return { ...feed, info: { ...cur, near: info.near ?? cur.near }, okAt: now, trouble: null, pending: info, pendingSeen: seen };
+  return {
+    ...feed,
+    info: { ...cur, near: info.near ?? cur.near },
+    okAt: now,
+    trouble: null,
+    pending: info,
+    pendingSeen: seen,
+    disputedSince,
+  };
 }
 
 /** Close enough to a junction that GPS may sit on the side road for a moment. */
@@ -96,6 +143,9 @@ export function feedNote(feed: PursuitFeed, now: number): FeedNote | null {
     : "road, limit and junction show “—” until it’s back.";
   if (feed.trouble === "no-signal") return { title: "NO SIGNAL", text: `No connection: ${then}` };
   if (feed.trouble === "no-answer") return { title: "NO ANSWER", text: `The server isn’t answering: ${then}` };
+  if (feed.outside) {
+    return { title: null, text: "Outside the area BlueRoute has road data for: road, limit and junction show “—”." };
+  }
   // Just opened: the first answer is on its way.
   if (!shown && !feed.asked) return { title: null, text: "Finding the road…" };
   if (!shown) {

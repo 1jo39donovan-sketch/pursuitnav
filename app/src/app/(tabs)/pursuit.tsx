@@ -17,6 +17,7 @@ import { usePrecise } from "../../location/precision";
 import { recentFixes, useLocation, type Fix } from "../../location/LocationProvider";
 import { notePursuit, pursuitOpened } from "../../navigation/timings";
 import { EMPTY_FEED, feedNote, nextFeed, shownInfo } from "../../navigation/serverFeed";
+import { fixState, usableForMatching } from "../../location/fixAge";
 import { COVERED_NAME } from "../../search/boroughs";
 import { useSearch } from "../../search/SearchProvider";
 import { useSession } from "../../session/SessionProvider";
@@ -82,12 +83,16 @@ export default function PursuitScreen() {
     if (on && !simulated) pursuitRecorder.start(callsign);
     else pursuitRecorder.end();
   };
-  usePrecise("pursuit", focused && !simulated);
   const { mapView } = useSession();
   const recording = useSyncExternalStore(
     (fn) => pursuitRecorder.subscribe(fn),
     () => pursuitRecorder.recording?.id ?? null,
   );
+  // On screen, or recording a pursuit from another tab (or from Navigation):
+  // the road and limit keep coming either way, so the record never pairs new
+  // positions with the road from when the tab was left (review, 27 Dec 2026).
+  const live = focused || recording != null;
+  usePrecise("pursuit", live && !simulated);
   const { mapPoints: teamMap } = useTeam();
   const { data, places, blockLabels } = useSearch();
   const { width, height } = useWindowDimensions();
@@ -126,7 +131,7 @@ export default function PursuitScreen() {
     traceRef.current = trace;
   }, [trace]);
   useEffect(() => {
-    if (!focused) return;
+    if (!live) return;
     let busy = false;
     // A tick that came while an answer was still on its way.
     let missed = false;
@@ -136,7 +141,10 @@ export default function PursuitScreen() {
     const tick = async () => {
       lastTick = Date.now();
       setNow(Date.now());
-      const { fixes, course } = traceRef.current;
+      // Only fixes that are recent by the real clock and close enough: an old
+      // trace kept being sent after GPS stopped, and each answer looked fresh.
+      const fixes = usableForMatching(traceRef.current.fixes, Date.now(), TRACE_MAX_AGE_MS);
+      const { course } = traceRef.current;
       if (!fixes.length) return;
       if (busy) {
         missed = true;
@@ -181,7 +189,7 @@ export default function PursuitScreen() {
       controller.abort();
     };
     // Again as soon as the first fix arrives.
-  }, [focused, hasFix]);
+  }, [live, hasFix]);
 
   const areas = useMemo(
     () => (data.status === "ready" && places.status === "ready" ? data.index.namedAreas() : []),
@@ -194,10 +202,15 @@ export default function PursuitScreen() {
   );
 
 
+  // An old or very rough fix shows "—" for everything that depends on where the
+  // car is now, with a warning: never the last known road, limit or speed.
+  const gps = fixState(fix, now);
+  const trusted = gps === "ok";
   // A fix now and then comes without a speed: show the last one for a moment rather than "—".
-  const withSpeed = fix ? [...trace.fixes].reverse().find((f) => f.speed != null && fix.timestamp - f.timestamp <= 3000) : undefined;
+  const withSpeed =
+    fix && trusted ? [...trace.fixes].reverse().find((f) => f.speed != null && fix.timestamp - f.timestamp <= 3000) : undefined;
   const speed = withSpeed?.speed != null ? Math.round(mph(withSpeed.speed)) : null;
-  const pursuit = shownInfo(feed, now);
+  const pursuit = trusted ? shownInfo(feed, now) : null;
   // The nearest door changes every second on the move: shown only when slow,
   // and at most every 5 s (or at once on a new road), so it can be read.
   const [door, setDoor] = useState<{ near: string | null; road: string | null; at: number }>({ near: null, road: null, at: 0 });
@@ -210,10 +223,11 @@ export default function PursuitScreen() {
   const snapTo = fix ? snapToLine(fix, pursuit?.roadShape) : null;
   const limit = pursuit?.speedLimitMph ?? null;
   const over = speed != null && limit != null && speed > limit;
-  const borough = fix ? boroughAt(fix.lat, fix.lng) : null;
-  const heading = trace.course;
-  const towards = fix && heading != null ? generallyTowards(fix.lat, fix.lng, heading, areas) : null;
-  const closest = fix ? closestLandmark(landmarks, fix, heading) : null;
+  const here = trusted ? fix : null;
+  const borough = here ? boroughAt(here.lat, here.lng) : null;
+  const heading = trusted ? trace.course : null;
+  const towards = here && heading != null ? generallyTowards(here.lat, here.lng, heading, areas) : null;
+  const closest = here ? closestLandmark(landmarks, here, heading) : null;
 
   // While recording: this moment as the screen shows it (a point every 2 s, pursuit/record.ts).
   useEffect(() => {
@@ -325,7 +339,14 @@ export default function PursuitScreen() {
       )}
     </View>
   );
-  const note = fix ? feedNote(feed, now) : null;
+  const note =
+    gps === "lost"
+      ? { title: "GPS LOST", text: "No up-to-date position: speed, road, limit and junction show “—” until GPS is back." }
+      : gps === "rough"
+        ? { title: "GPS POOR", text: "Position too rough to tell the road: speed, road, limit and junction show “—”." }
+        : fix
+          ? feedNote(feed, now)
+          : null;
   const serverNote =
     note &&
     (note.title ? (
