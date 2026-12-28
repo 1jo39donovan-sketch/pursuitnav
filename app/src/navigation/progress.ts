@@ -15,6 +15,19 @@ export const OFF_ROUTE_CAP_M = 70;
 export const OFF_ROUTE_FIXES = 4;
 /** Within this of the end, the officer has arrived. */
 export const ARRIVED_M = 30;
+/**
+ * …and no further than this from the route. Without it, 200 m past the
+ * destination counted as arrived (remaining 0 m along the line), and "Arrived"
+ * was said and shown away from it (review, 27 Dec 2026).
+ */
+export const ARRIVED_OFF_M = OFF_ROUTE_M;
+/**
+ * How far ahead of the last known position a fix is matched to the route. A
+ * later leg passing close by (a route that loops back) no longer pulls
+ * progress forward; only if nothing in this stretch is near the car is the
+ * rest of the route searched (after a GPS gap, say).
+ */
+export const SNAP_AHEAD_M = 300;
 
 export interface PreparedRoute {
   route: Route;
@@ -78,7 +91,8 @@ export function snap(
   const [px, py] = project([position.lng, position.lat], cosLat);
   let best = { segment: 0, along: 0, distance: Infinity };
   const from = Math.max(0, lastSegment - 3);
-  for (let i = from; i < shape.length - 1; i++) {
+  const windowEnd = (prepared.cumulative[Math.min(lastSegment, shape.length - 1)] ?? 0) + SNAP_AHEAD_M;
+  const consider = (i: number) => {
     const [ax, ay] = project(shape[i] as LngLat, cosLat);
     const [bx, by] = project(shape[i + 1] as LngLat, cosLat);
     const dx = bx - ax;
@@ -90,7 +104,11 @@ export function snap(
     if (d < best.distance - 1) {
       best = { segment: i, along: prepared.cumulative[i]! + t * Math.sqrt(len2), distance: d };
     }
-  }
+  };
+  let i = from;
+  for (; i < shape.length - 1 && (prepared.cumulative[i] ?? 0) <= windowEnd; i++) consider(i);
+  // Nothing near in the stretch ahead: look along the rest.
+  if (best.distance > OFF_ROUTE_M) for (; i < shape.length - 1; i++) consider(i);
   return best;
 }
 
@@ -136,7 +154,7 @@ export function progressAt(
     nearTurnM: Math.min(Math.max(0, nextAt - along), Math.max(0, along - curStart)),
     remainingM,
     remainingS,
-    arrived: remainingM < ARRIVED_M,
+    arrived: remainingM < ARRIVED_M && distance <= ARRIVED_OFF_M,
   };
 }
 

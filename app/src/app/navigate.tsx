@@ -29,7 +29,7 @@ import {
   type RerouteFailure,
 } from "../navigation/reroute";
 import { actionClips } from "../navigation/directionClips";
-import { hush, onSpeech, say, setVoiceOnline } from "../navigation/speaker";
+import { clearRoutine, hush, onSpeech, say, setVoiceOnline } from "../navigation/speaker";
 import { speakable } from "../navigation/spokenText";
 import { arrivalSide, instructionWithPlace, nextCallout } from "../navigation/voice";
 import { noteTurnCard } from "../navigation/timings";
@@ -468,6 +468,20 @@ export default function NavigateScreen() {
   };
   // Calls come earlier when faster. Changes with each fix, as progress does.
   const speedMs = lastFix?.speed ?? null;
+  // Every GO starts clean: anything still queued or being said from before (a
+  // route popup, the last route) is dropped first. Declared before the
+  // callouts' effect so it runs first: run after, it cancelled the opening
+  // prompt and first turn it had just started (review, 27 Dec 2026). An EMER
+  // that's sounding is left to finish. The recorder hears what the phone
+  // actually did with each prompt.
+  useEffect(() => {
+    clearRoutine();
+    onSpeech((state, text, by) => recorder.event({ type: "speech-state", state, text, path: by.path, voice: by.voice }));
+    return () => {
+      onSpeech(null);
+      clearRoutine();
+    };
+  }, []);
   const said = useRef<{ route: unknown; keys: Set<string>; routes: number }>({
     route: null,
     keys: new Set(),
@@ -498,17 +512,6 @@ export default function NavigateScreen() {
       recorder.event({ type: "speech", text: callout.text });
     }
   }, [progress, prepared, offRoute, voiceOn, active?.destination.title, speedMs]);
-  // Every GO starts silent and clean: anything still queued or being said
-  // from before (a route popup, the last route) is dropped first. And the
-  // recorder hears what the phone actually did with each prompt.
-  useEffect(() => {
-    hush();
-    onSpeech((state, text, by) => recorder.event({ type: "speech-state", state, text, path: by.path, voice: by.voice }));
-    return () => {
-      onSpeech(null);
-      hush();
-    };
-  }, []);
 
   // The next turn repeated under the map for the first seconds after GO (and
   // close to each turn), in case a notification covers the card at the top.
@@ -531,7 +534,7 @@ export default function NavigateScreen() {
   // so it takes two real taps; any later press within the 5 s ends the route.
   const armedAt = useRef<number | null>(null);
   const ending = useRef(false);
-  const pressedInAt = useRef<number | null>(null);
+  const touching = useRef(false);
   /** One END tap: the first arms it, a second (not the same tap arriving twice) ends the route. */
   const endTap = () => {
     const later = () => {
@@ -786,12 +789,18 @@ export default function NavigateScreen() {
           // screen redrew or re-routed before the finger lifted, so END's second
           // tap often did nothing (store-screenshot runs, 26 Nov).
           onPressIn={() => {
-            pressedInAt.current = Date.now();
+            touching.current = true;
             endTap();
           }}
-          // A screen reader activates with onPress alone (no touch-down): the same.
+          onPressOut={() => {
+            // After this touch's own onPress, which comes straight after.
+            setTimeout(() => (touching.current = false), 0);
+          }}
+          // A screen reader activates with onPress alone (no touch-down): the
+          // same. A touch's own release never counts: held over a second, it
+          // used to be taken as the confirming tap (review, 27 Dec 2026).
           onPress={() => {
-            if (Date.now() - (pressedInAt.current ?? 0) > 1000) endTap();
+            if (!touching.current) endTap();
           }}
           style={[styles.endButton, confirmEnd && styles.endConfirm]}
         >

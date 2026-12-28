@@ -352,6 +352,16 @@ export function say(
   queue = [{ text, at: Date.now(), clips }];
 }
 
+/**
+ * Drops routine prompts (queued or being said) but leaves an EMER that's
+ * sounding: for navigation opening or closing, which mustn't cut off an alert
+ * (review, 27 Dec 2026).
+ */
+export function clearRoutine() {
+  queue = [];
+  if (!emerPlaying) stopAll();
+}
+
 /** Silence now (muted, or navigation ended): the voice, any clip, and an EMER sounding (it ends quietly). */
 export function hush() {
   queue = [];
