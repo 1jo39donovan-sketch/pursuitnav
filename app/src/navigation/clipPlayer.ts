@@ -128,6 +128,8 @@ export function stopClips() {
 
 /** Each player's current use: a fade-out finishing late must not pause the player's next use. */
 const uses = new WeakMap<AudioPlayer, number>();
+/** Players whose volume a fade-out lowered and hasn't put back yet. */
+const lowered = new WeakSet<AudioPlayer>();
 
 /**
  * Stops a player with a short fade (about 5 ms), never a hard cut, which
@@ -145,6 +147,7 @@ function fadeOutPlayer(p: AudioPlayer) {
       // No volume control (iPhone browsers): the pause still stops it.
     }
   };
+  lowered.add(p);
   set(0.4);
   setTimeout(() => {
     if (uses.get(p) !== use) return;
@@ -157,6 +160,7 @@ function fadeOutPlayer(p: AudioPlayer) {
         // Already stopped.
       }
       set(1);
+      lowered.delete(p);
     }, step);
   }, step);
 }
@@ -236,6 +240,17 @@ function playClip(
     () => {
       if (over) return;
       try {
+        // Back to full volume if an earlier stop was still fading it: a clip
+        // restarted then stayed at 0.4 or silent (review, 27 Dec 2026).
+        // Otherwise untouched: normal playback never changes the gain.
+        if (lowered.has(p)) {
+          try {
+            p.volume = 1;
+          } catch {
+            // No volume control (iPhone browsers).
+          }
+          lowered.delete(p);
+        }
         p.play();
         onPlay?.();
         // Ends at its exact length: the trailing padding is never heard, and
@@ -418,8 +433,11 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
   if (!key) return false;
   if (web && !audioFaked) return runPrompt([key], voice, done, failed);
   try {
-    // Routine prompts follow the phone's silent switch; only EMER plays on silent.
-    void audioModule().setAudioModeAsync({ playsInSilentMode: false });
+    // iPhone: routine prompts follow the silent switch; only EMER plays on silent.
+    // Android: always, as the phone's own voice does. With it off, Android
+    // refused the clip on vibrate or silent, and each direction came 3 s late
+    // from the fallback voice (review, 27 Dec 2026).
+    void audioModule().setAudioModeAsync({ playsInSilentMode: platformOs === "android" });
   } catch {
     return false;
   }

@@ -184,6 +184,18 @@ describe("Emma on the web app (5 Dec 2026)", () => {
     setPlatformForTests(null);
   });
 
+  it("plays routine clips on Android whatever the ringer mode, but follows the iPhone's silent switch", () => {
+    const audio = fakeAudio(() => "finishes");
+    setAudioForTests(audio.module as never, WEB_SOURCES);
+    setPlatformForTests("android");
+    playPromptClip("Turn left now.", () => {}, () => {});
+    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: true });
+    stopClips();
+    setPlatformForTests("ios");
+    playPromptClip("Turn left now.", () => {}, () => {});
+    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: false });
+  });
+
   it("uses the voice until a tap has woken Web Audio, then plays Emma's clip", async () => {
     const audio = fakeAudio(() => "finishes");
     setAudioForTests(audio.module as never, WEB_SOURCES);
