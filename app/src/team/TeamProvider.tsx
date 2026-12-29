@@ -2,9 +2,9 @@
 // drove there, with the rest of the team, while BlueRoute is open.
 //
 // Shares are sealed on this phone with the team code's key (team/crypto.ts),
-// so the server can't read them. The team code, member ID and token are kept
-// in settings so a team survives the app being closed; the track is only ever
-// in memory.
+// so the server can't read them. The team code and token are kept in the
+// phone's secure storage, and the member ID in settings, so a team survives the
+// app being closed; the track is only ever in memory.
 import { getRandomBytes } from "expo-crypto";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -48,6 +48,7 @@ import { CAUTION_NEAR_CLIPS } from "../navigation/teamClips";
 import { BOROUGHS } from "../search/boroughs";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
+import { getSecret, setSecret } from "../storage/secrets";
 import { store } from "../storage/store";
 import { codeIn, formatCode, newTeamCode, normaliseCode, open, randomHex, seal, teamKeys } from "./crypto";
 import {
@@ -365,7 +366,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     destination: active?.destination ?? lastDestination,
     fix,
   });
-  const [code, setCode] = useState(() => normaliseCode(store.getSetting("teamCode") ?? ""));
+  const [code, setCode] = useState(() => normaliseCode(getSecret("teamCode")));
   const [status, setStatus] = useState<TeamStatus>(code ? "connecting" : "off");
   const [members, setMembers] = useState<TeamMember[]>([]);
   // When the team ends: 12 hours after it was started. Kept on the phone, and
@@ -414,20 +415,20 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // This phone's place in the team; made on joining, kept until leaving.
   const me = useRef({
     memberId: store.getSetting("teamMember") ?? "",
-    token: store.getSetting("teamToken") ?? "",
+    token: getSecret("teamToken"),
   });
   // Whether this phone started the team. Its shares (re)make the team, so
   // the team comes back if the server restarts; nobody else's can.
   const starter = useRef(store.getSetting("teamStarter") === "1");
   // Codes the team had before this one, and their keys: messages sent before a change open with them.
-  const [firstEarlier] = useState(() => (code ? [...loadIds(EARLIER_CODES_KEY)] : []));
+  const [firstEarlier] = useState(() => (code ? parseIds(getSecret("teamEarlierCodes")) : []));
   const earlierCodes = useRef<string[]>(firstEarlier);
   const earlierKeys = useRef<Uint8Array[]>(firstEarlier.map((c) => teamKeys(c).key));
   const setEarlier = useCallback((codes: string[]) => {
     if (codes.join() === earlierCodes.current.join()) return;
     earlierCodes.current = codes;
     earlierKeys.current = codes.map((c) => teamKeys(c).key);
-    saveIds(EARLIER_CODES_KEY, new Set(codes));
+    setSecret("teamEarlierCodes", codes.length ? JSON.stringify(codes.slice(-100)) : "");
   }, []);
   const [lead, setLead] = useState(false);
   const [phones, setPhones] = useState<TeamPhone[]>([]);
@@ -437,7 +438,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // Times in a row the server said this phone isn't in the team.
   const refused = useRef(0);
   // Whether this team has been seen, so a 404 after that means it ended.
-  const seen = useRef(store.getSetting("teamCode") ? store.getSetting("teamSeen") === "1" : false);
+  const seen = useRef(getSecret("teamCode") ? store.getSetting("teamSeen") === "1" : false);
   // Remaking the team after the server forgot it, and how often that's been tried.
   const remake = useRef(false);
   const remakeTries = useRef(0);
@@ -474,9 +475,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       memberId: randomHex(random, 16),
       token: randomHex(random, 24),
     };
-    store.setSetting("teamCode", normalised);
+    setSecret("teamCode", normalised);
     store.setSetting("teamMember", me.current.memberId);
-    store.setSetting("teamToken", me.current.token);
+    setSecret("teamToken", me.current.token);
     track.current = [];
     setMembers([]);
     setMessages([]);
@@ -509,9 +510,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // member, messages, end time), and shares again at once with the new code.
   const follow = useCallback(
     (next: string, from: string) => {
-      if (store.getSetting("teamCode") !== from) return;
+      if (getSecret("teamCode") !== from) return;
       setEarlier([from, ...earlierCodes.current]);
-      store.setSetting("teamCode", next);
+      setSecret("teamCode", next);
       remake.current = false;
       remakeTries.current = 0;
       setCode(next);
@@ -560,10 +561,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     // Only on a fresh start with this team.
   }, [code]);
   const wipe = useCallback(() => {
-    store.setSetting("teamCode", "");
+    setSecret("teamCode", "");
     store.setSetting("teamSeen", "");
     store.setSetting("teamMember", "");
-    store.setSetting("teamToken", "");
+    setSecret("teamToken", "");
     store.setSetting("teamStarter", "");
     track.current = [];
     answered.current = new Set();
@@ -1409,18 +1410,20 @@ export function accuracyText(m: number): string {
 
 /** A set of ids kept in a setting (at most the last 100). */
 function loadIds(key: string): ReadonlySet<string> {
+  return new Set(parseIds(store.getSetting(key)));
+}
+function parseIds(text: string | null): string[] {
   try {
-    const raw = JSON.parse(store.getSetting(key) ?? "[]") as unknown;
-    return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : []);
+    const raw = JSON.parse(text || "[]") as unknown;
+    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
   } catch {
-    return new Set();
+    return [];
   }
 }
 function saveIds(key: string, ids: ReadonlySet<string>) {
   store.setSetting(key, JSON.stringify([...ids].slice(-100)));
 }
 
-const EARLIER_CODES_KEY = "teamEarlierCodes";
 const DISMISSED_KEY = "teamDismissed";
 /** Message ids put away; more than a day's worth would be old (messages last 12 hours). */
 const DISMISSED_MAX = 300;
@@ -1447,7 +1450,7 @@ const ANNOUNCED_KEY = "teamAnnounced";
 const ANNOUNCED_MAX = 300;
 
 function loadAnnounced(): string[] {
-  if (!store.getSetting("teamCode")) return [];
+  if (!getSecret("teamCode")) return [];
   try {
     const raw: unknown = JSON.parse(store.getSetting(ANNOUNCED_KEY) ?? "[]");
     return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];

@@ -81,7 +81,14 @@
         }
       ],
       "./plugins/withoutIosBackgroundFetch",
-      "./plugins/withoutAndroidBackup"
+      "./plugins/withoutAndroidBackup",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false,
+          "configureAndroidBackup": false
+        }
+      ]
     ]
   }
 }

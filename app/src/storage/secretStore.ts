@@ -1,0 +1,79 @@
+// Where team codes are kept: the phone's secure storage (iPhone Keychain,
+// Android Keystore), not the app's database. The rules, apart from the phone,
+// so they can be tested; secrets.ts connects them to it.
+//
+// The database only notes that a value is in secure storage. That note goes
+// when the app is deleted, but an iPhone keeps Keychain items, so an item with
+// no note is from an earlier install: it's emptied, never used.
+
+/** The team's code, the codes it had before, and this phone's token in it. */
+export type SecretKey = "teamCode" | "teamToken" | "teamEarlierCodes";
+
+interface Settings {
+  getSetting(key: string): string | null;
+  setSetting(key: string, value: string): void;
+}
+
+/** Secure storage. Either call can throw. */
+interface Secure {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export interface Secrets {
+  /** "" if there's none. */
+  getSecret(key: SecretKey): string;
+  /** "" clears it. */
+  setSecret(key: SecretKey, value: string): void;
+}
+
+const noteKey = (key: SecretKey) => `${key}Secure`;
+
+export function createSecrets(settings: Settings, secure: Secure): Secrets {
+  /** True once secure storage gives the value back. */
+  const keep = (key: SecretKey, value: string): boolean => {
+    try {
+      secure.setItem(key, value);
+      return (secure.getItem(key) ?? "") === value;
+    } catch {
+      return false;
+    }
+  };
+
+  // Read from the phone once a launch: the team screen asks on every draw.
+  const known = new Map<SecretKey, string>();
+
+  const setSecret = (key: SecretKey, value: string) => {
+    const kept = keep(key, value);
+    settings.setSetting(noteKey(key), kept && value ? "1" : "");
+    // Secure storage unavailable: kept in the database, as before, so the
+    // crew doesn't lose the team. The next read tries to move it again.
+    settings.setSetting(key, kept ? "" : value);
+    known.set(key, value);
+  };
+
+  return {
+    setSecret,
+    getSecret(key) {
+      const had = known.get(key);
+      if (had !== undefined) return had;
+      // A value in the database is from a version before secure storage, or a
+      // write that failed: always the newest. Moved now.
+      const inDatabase = settings.getSetting(key);
+      if (inDatabase) {
+        setSecret(key, inDatabase);
+        return inDatabase;
+      }
+      try {
+        const value = secure.getItem(key) ?? "";
+        const mine = settings.getSetting(noteKey(key)) === "1";
+        if (value && !mine) secure.setItem(key, "");
+        known.set(key, mine ? value : "");
+        return known.get(key)!;
+      } catch {
+        // Can't be read now; the note stays, so the next launch tries again.
+      }
+      return "";
+    },
+  };
+}
