@@ -57,5 +57,6 @@
     "test": "vitest run",
     "clips": "node scripts/clips-recorded.mjs"
   },
-  "private": true
+  "private": true,
+  "license": "UNLICENSED"
 }
