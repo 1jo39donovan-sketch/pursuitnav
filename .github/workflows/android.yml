@@ -157,8 +157,9 @@ jobs:
       - name: Build the APK
         working-directory: app/android
         # 64-bit ARM covers practically every phone in use; one architecture
-        # halves the build time and the download.
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+        # halves the build time and the download. A test build adds the
+        # emulator's (the job below).
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=${{ env.PUBLISH == 'true' && 'arm64-v8a' || 'arm64-v8a,x86_64' }} --no-daemon
 
       # The certificate is public: it's in every APK. Compare the fingerprint
       # with the one noted when the key was made.
@@ -196,3 +197,47 @@ jobs:
             echo ""
             echo "Install it from https://github.com/${GITHUB_REPOSITORY}/releases/tag/android-latest"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # A test build, opened on an emulated Android phone.
+  emulator:
+    needs: apk
+    if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      IMAGE: system-images;android-35;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: blue-route-apk
+          path: apk
+
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          bin="$sdk/cmdline-tools/latest/bin"
+          for i in 1 2 3; do
+            yes | "$bin/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null && break
+            echo "Download failed (try $i)"; sleep 15
+          done
+          echo no | "$bin/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          nohup "$sdk/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 420 bash -c "until [ \"\$($sdk/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done" ||
+            { echo "::error::The emulator didn't start."; tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+
+      - name: Open the app and check it
+        run: bash app/scripts/check-android.sh apk/app-release.apk android-check
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-check
+          path: android-check
+          if-no-files-found: ignore
