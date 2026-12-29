@@ -54,9 +54,17 @@ Hetzner is a German hosting company. Use only its own websites: **hetzner.com** 
 
 Using your own domain instead: set `SERVER_DOMAIN` to it, skip `DUCKDNS_TOKEN`, and when the deploy workflow prints the server IP, add an A record pointing at it.
 
-## 4. App signing password
+## 4. App signing key
 
-Add secret `ANDROID_KEYSTORE_PASSWORD`: a long random password (a password manager can make one). It protects the key that signs the app, so only your builds can update it on officers' phones. Keep it somewhere safe; if it's lost, phones have to uninstall and reinstall the app, which deletes their log.
+The Android app is signed with BlueRoute's own key, so only your builds can update it on officers' phones. The key is kept in two repository secrets and an offline copy; nothing in the repository or its releases holds it.
+
+1. On a Mac or Linux computer, run `bash tools/new-android-key.sh`. It makes a key and its password in a new folder in your home folder, and shows the key's fingerprint (not secret).
+2. Add secret `ANDROID_SIGNING_KEY`: the contents of `ANDROID_SIGNING_KEY.txt`.
+3. Add secret `ANDROID_SIGNING_KEY_PASSWORD`: the contents of `ANDROID_SIGNING_KEY_PASSWORD.txt`.
+4. Put the folder's files in your password manager with the fingerprint, check they open there, then delete the folder. GitHub never shows a secret again, so this is the only copy you can read.
+5. Run **Actions → Android app** on any branch. Its step "Which key signed the APK" must show the same fingerprint.
+
+Without the two secrets, a build of `main` stops and publishes nothing. If the key is lost or changed, phones have to uninstall and reinstall the app, which deletes their log.
 
 ## 5. App updates (recommended, free)
 

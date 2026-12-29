@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - app/plugins/**
+      - app/modules/**
       - app/scripts/check-ios-plist.js
       - app/package.json
       - app/package-lock.json
@@ -23,6 +24,7 @@ on:
   pull_request:
     paths:
       - app/plugins/**
+      - app/modules/**
       - app/scripts/check-ios-plist.js
       - app/package.json
       - app/package-lock.json
@@ -124,6 +126,16 @@ jobs:
             xcrun simctl spawn "$device" log show --last 2m --predicate 'process == "BlueRoute"' --style compact | tail -60 || true
             exit 1
           fi
+
+      # Everything the app keeps (database, offline map, search files) is in
+      # Documents, and must be marked to stay out of the phone's backups.
+      - name: Check the app's files stay out of backups
+        working-directory: app
+        run: |
+          data=$(xcrun simctl get_app_container booted com.blueroute.patrol data)
+          ls -la "$data/Documents" "$data/Documents/SQLite"
+          [ -f "$data/Documents/SQLite/blueroute.db" ] || { echo "::error::No database where it's expected: update this check."; exit 1; }
+          swift scripts/check-ios-backup.swift "$data"
 
       - name: Print a small copy of the screenshot
         if: always()

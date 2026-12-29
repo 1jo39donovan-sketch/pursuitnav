@@ -32,6 +32,7 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "allowBackup": false,
       "predictiveBackGestureEnabled": false,
       "versionCode": 1,
       "permissions": [
@@ -79,7 +80,8 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "./plugins/withoutIosBackgroundFetch"
+      "./plugins/withoutIosBackgroundFetch",
+      "./plugins/withoutAndroidBackup"
     ]
   }
 }

@@ -1,7 +1,7 @@
 # Builds the installable Android app (APK) on GitHub's machines: no Expo
 # account or Android Studio needed. On main it's published to the
 # "Android app" release, a page you open on the phone to install it.
-# Setup (one secret, one variable) is in DEPLOY.md.
+# Setup (secrets and one variable) is in DEPLOY.md.
 name: Android app
 
 on:
@@ -28,7 +28,6 @@ jobs:
         working-directory: app
     env:
       SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN }}
-      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       GH_TOKEN: ${{ github.token }}
       PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
@@ -102,36 +101,39 @@ jobs:
           GRADLE
 
       # Updates only install over the previous version if they're signed with
-      # the same key. The key lives encrypted (with ANDROID_KEYSTORE_PASSWORD)
-      # on the "android-signing-key" release; the first main build creates it.
-      # The project signs with android/app/debug.keystore (alias
-      # androiddebugkey, password android), so ours replaces that file.
+      # the same key. It's kept in two repository secrets (DEPLOY.md, section 4)
+      # and is never made here: without it, main's build stops and the release
+      # page keeps the APK it has. The project signs with
+      # android/app/debug.keystore (alias androiddebugkey, password android),
+      # so ours replaces that file, on this machine only.
       - name: Signing key
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "::warning::No ANDROID_KEYSTORE_PASSWORD secret: signed with Expo's public development key. Fine for a test, not for officers' phones."
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
+            if [ "$PUBLISH" = "true" ]; then
+              echo "::error::Add the ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD secrets (DEPLOY.md, section 4). Nothing was published."
+              exit 1
+            fi
+            echo "::notice::No signing key secrets: this test build uses the development key."
             exit 0
           fi
-          if gh release download android-signing-key --pattern blue-route.keystore.enc --dir "$RUNNER_TEMP" 2>/dev/null; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEYSTORE_PASSWORD \
-              -in "$RUNNER_TEMP/blue-route.keystore.enc" -out android/app/debug.keystore ||
-              { echo "::error::Couldn't decrypt the signing key: ANDROID_KEYSTORE_PASSWORD has changed."; exit 1; }
-            echo "Using the BlueRoute signing key."
-          elif [ "$PUBLISH" = "true" ]; then
-            # Replace the template's development key rather than adding to it.
-            rm -f android/app/debug.keystore
-            keytool -genkeypair -v -keystore android/app/debug.keystore -alias androiddebugkey \
-              -storepass android -keypass android -keyalg RSA -keysize 4096 -validity 10000 \
-              -dname "CN=BlueRoute, O=BlueRoute"
-            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:KEYSTORE_PASSWORD \
-              -in android/app/debug.keystore -out "$RUNNER_TEMP/blue-route.keystore.enc"
-            gh release create android-signing-key "$RUNNER_TEMP/blue-route.keystore.enc" --prerelease \
-              --title "Signing key (encrypted)" \
-              --notes "Encrypted with the ANDROID_KEYSTORE_PASSWORD secret. Don't delete: app updates need it."
-            echo "Created the BlueRoute signing key."
-          else
-            echo "No signing key yet (the first build on main creates it); this test build uses the development key."
+          umask 077
+          key="$RUNNER_TEMP/signing-key.p12"
+          printf '%s' "$SIGNING_KEY" | base64 -di > "$key"
+          rm -f android/app/debug.keystore
+          if ! keytool -importkeystore -noprompt -srckeystore "$key" -srcstoretype PKCS12 \
+            -srcstorepass:env SIGNING_KEY_PASSWORD -srcalias blueroute \
+            -destkeystore android/app/debug.keystore -deststoretype PKCS12 \
+            -deststorepass android -destalias androiddebugkey >/dev/null 2>&1; then
+            rm -f "$key"
+            echo "::error::Couldn't open the signing key: check that ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD were made together."
+            exit 1
           fi
+          rm -f "$key"
+          echo "SIGNED=true" >> "$GITHUB_ENV"
+          echo "Using the BlueRoute signing key."
 
       # Gradle installs the NDK itself, in one try; a corrupted download
       # stopped a build in November. Installed here first, with retries.
@@ -157,6 +159,18 @@ jobs:
         # 64-bit ARM covers practically every phone in use; one architecture
         # halves the build time and the download.
         run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      # The certificate is public: it's in every APK. Compare the fingerprint
+      # with the one noted when the key was made.
+      - name: Which key signed the APK
+        run: |
+          signer=$(ls "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"/build-tools/*/apksigner | sort -V | tail -1)
+          certs=$("$signer" verify --print-certs android/app/build/outputs/apk/release/app-release.apk)
+          echo "$certs" | grep -E "certificate (DN|SHA-256)"
+          if [ "${SIGNED:-}" = "true" ] && ! grep -q "certificate DN:.*CN=BlueRoute" <<<"$certs"; then
+            echo "::error::The APK isn't signed with the BlueRoute key."
+            exit 1
+          fi
 
       - name: Keep the APK with this run
         uses: actions/upload-artifact@v7
