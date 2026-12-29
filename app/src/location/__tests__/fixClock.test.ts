@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { everyWithFixes, pauseWithFixes, type Clock } from "../fixClock";
+import { everyWithFixes, later, pauseWithFixes, positionArrived, type Clock } from "../fixClock";
 
 /** A clock whose timers never fire unless told: like Android with the screen locked. */
 function lockedPhone() {
@@ -89,5 +89,18 @@ describe("waits that carry on with the screen locked", () => {
     p.fireTimers();
     p.fix();
     expect(runs).toBe(1);
+  });
+});
+
+describe("single waits", () => {
+  it("one that fails doesn't hold up the others that are due", () => {
+    const ran: string[] = [];
+    later(() => {
+      ran.push("first");
+      throw new Error("bad");
+    }, 0);
+    later(() => ran.push("second"), 0);
+    expect(() => positionArrived()).toThrow("bad");
+    expect(ran).toEqual(["first", "second"]);
   });
 });

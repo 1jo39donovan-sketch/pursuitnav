@@ -45,6 +45,8 @@ export interface PendingAction {
   until: number;
   /** Its own send is still running: that says how it went, not the time limit. */
   sending?: boolean;
+  /** It has shown up in the team, and the crew has been told. */
+  confirmed?: boolean;
 }
 /**
  * After each team check: actions that have shown up are confirmed, ones past
@@ -62,6 +64,7 @@ export function settlePending(
   for (const [rid, p] of pending) {
     if (seen.has(rid)) {
       pending.delete(rid);
+      p.confirmed = true;
       notice(`ok:${rid}`, p.ok);
     } else if (now <= p.until) void p.post().catch(() => {});
     else if (!p.sending) {
@@ -95,6 +98,8 @@ export async function deliverOnce(
   try {
     outcome = await sendOnce(post, arrived);
   } catch (err) {
+    // Posted again meanwhile and already there: it went, whatever this answer says.
+    if (entry.confirmed) return;
     pending.delete(rid);
     throw err;
   }

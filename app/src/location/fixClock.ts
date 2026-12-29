@@ -87,7 +87,19 @@ export function later(fn: () => void, ms: number): () => void {
 
 /** A position came from the screen-off service: ends every wait that's due. */
 export function positionArrived() {
-  for (const fn of [...waiting]) if (waiting.has(fn)) fn();
+  let failure: unknown;
+  let failed = false;
+  for (const fn of [...waiting]) {
+    if (!waiting.has(fn)) continue;
+    try {
+      fn();
+    } catch (err) {
+      // One failing mustn't leave the rest waiting for the next position.
+      failure = err;
+      failed = true;
+    }
+  }
+  if (failed) throw failure;
 }
 
 /** Set by drivingService.ts (Android): the app is in the background, so timers have stopped. */

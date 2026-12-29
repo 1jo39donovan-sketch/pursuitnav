@@ -91,6 +91,18 @@ describe("the retry list", () => {
     expect(notices).toEqual([words.failed]);
   });
 
+  it("already confirmed by a retry: a late refusal of the first request isn't shown", async () => {
+    const pending = new Map<string, PendingAction>();
+    const notices: string[] = [];
+    let refuse: (e: Error) => void = () => {};
+    const post = () => new Promise<void>((_ok, fail) => (refuse = fail));
+    const sent = deliverOnce(pending, "r1", words, post, async () => false, true);
+    settlePending(pending, new Set(["r1"]), (_id, text) => notices.push(text));
+    refuse(new TeamError("Not sent (400)."));
+    await expect(sent).resolves.toBeUndefined();
+    expect(notices).toEqual([words.ok]);
+  });
+
   it("posts an unconfirmed action again until it shows up, then says it went", () => {
     const post = vi.fn(() => Promise.resolve());
     const pending = new Map<string, PendingAction>([["r1", { ...words, post, until: 100 }]]);
