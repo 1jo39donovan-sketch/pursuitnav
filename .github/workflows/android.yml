@@ -208,6 +208,8 @@ jobs:
       contents: read
     env:
       IMAGE: system-images;android-35;google_apis;x86_64
+      # avdmanager and the emulator otherwise look in different places here.
+      ANDROID_AVD_HOME: /home/runner/avd
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
@@ -225,12 +227,18 @@ jobs:
             yes | "$bin/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null && break
             echo "Download failed (try $i)"; sleep 15
           done
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$bin/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7
           echo "$sdk/platform-tools" >> "$GITHUB_PATH"
           nohup "$sdk/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 420 bash -c "until [ \"\$($sdk/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done" ||
-            { echo "::error::The emulator didn't start."; tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          emulator=$!
+          for _ in $(seq 1 140); do
+            [ "$("$sdk/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && { echo "Started."; exit 0; }
+            kill -0 "$emulator" 2>/dev/null || break
+            sleep 3
+          done
+          echo "::error::The emulator didn't start."; tail -40 "$RUNNER_TEMP/emulator.log"; exit 1
 
       - name: Open the app and check it
         run: bash app/scripts/check-android.sh apk/app-release.apk android-check

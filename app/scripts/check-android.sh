@@ -22,7 +22,9 @@ open_app() {
   adb shell am start -W -n "$app/.MainActivity" >/dev/null
   sleep "${1:-25}"
   adb shell pidof "$app" >/dev/null || fail "BlueRoute isn't running after it was opened (crashed on start?)"
-  if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "BlueRoute crashed"; fi
+  # Read whole first: "grep -q" ends early, which would look like nothing found.
+  local log; log=$(adb logcat -d -s AndroidRuntime:E)
+  if grep -q "Process: $app" <<<"$log"; then fail "BlueRoute crashed"; fi
 }
 
 adb root >/dev/null; sleep 3; adb wait-for-device
@@ -36,7 +38,8 @@ adb shell "[ -f $db ]" || fail "No database at $db: update this check"
 echo "Running, database made."
 
 echo "== Backups"
-if adb shell dumpsys package "$app" | grep -E "^ *(pkgFlags|flags)=" | grep -q ALLOW_BACKUP; then fail "The installed app allows backups"; fi
+flags=$(adb shell dumpsys package "$app" | grep -E "^ *(pkgFlags|flags)=") || fail "Couldn't read the app's flags: update this check"
+if grep -q ALLOW_BACKUP <<<"$flags"; then fail "The installed app allows backups"; fi
 adb shell bmgr enable true >/dev/null
 adb shell bmgr transport com.android.localtransport/.LocalTransport >/dev/null
 out=$(adb shell bmgr backupnow "$app" | tr -d '\r'); echo "$out"
