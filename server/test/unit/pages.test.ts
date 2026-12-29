@@ -43,6 +43,21 @@ describe("privacy and support pages", () => {
     expect(res.body).not.toContain("no tracking");
   });
 
+  it("says emails are stored in the United States, beside the address and in the policy", async () => {
+    const privacy = (await app("help@example.org").inject({ method: "GET", url: "/privacy" })).body;
+    expect(privacy).toContain('id="emails"');
+    expect(privacy).toContain("isn’t covered by the UK-US data bridge");
+    expect(privacy).toContain("don’t have a UK-approved transfer agreement");
+    for (const url of ["/privacy", "/support"]) {
+      const { body } = await app("help@example.org").inject({ method: "GET", url });
+      expect(body).toContain("Emails to us are stored in the United States");
+      expect(body).toContain('href="/privacy#emails"');
+      // Without an address there's nothing to email.
+      const none = await app().inject({ method: "GET", url });
+      expect(none.body).not.toContain("Emails to us are stored");
+    }
+  });
+
   it("puts the responsibility for driving and for blue-light routes on the user", async () => {
     const res = await app().inject({ method: "GET", url: "/terms" });
     expect(res.body).toContain("solely responsible for how the vehicle is driven");

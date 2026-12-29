@@ -96,6 +96,7 @@ To **one callsign or everyone**. The "To" list includes members not sharing thei
 - **Who can withdraw:** only the sender.
 - **How long it's kept:** in server memory only, at most **12 hours**, which the server enforces whatever the phone asks. It's deleted sooner if withdrawn or when the team ends. Phones don't save messages; they show them until they run out.
 - **Who can read it:** everyone with the team code can read every message. "To" only decides whose screen it pops up on. This is said plainly on the send sheet and in the terms.
+- **No personal details in cautions:** the send sheet says "Don’t type names or personal details" above the box when a caution is being written. It's a reminder only: nothing is checked or blocked.
 - **Not a radio:**
   - the send sheet says so;
   - the terms (section 6) put responsibility for content on the sender and tell them to follow force policy;
