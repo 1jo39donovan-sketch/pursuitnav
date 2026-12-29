@@ -1,6 +1,7 @@
-// Report and Block on a message from a colleague. Report opens an email to
-// support in the crew's own mail app with the message filled in (nothing is
-// sent by BlueRoute). Block asks once, then hides that sender's messages on
+// Report and Block on a message from a colleague. Report first says what the
+// email will hold and that emails are stored in the United States, then opens
+// it in the crew's own mail app with the message filled in (nothing is sent by
+// BlueRoute). Block asks once, then hides that sender's messages on
 // this phone until it leaves or changes team.
 import Constants from "expo-constants";
 import { useState } from "react";
@@ -17,10 +18,12 @@ export function MessageReport({ m, onDone }: { m: TeamMessage; onDone?: () => vo
   const styles = useTextStyles(baseStyles);
   const { block } = useTeam();
   const [asking, setAsking] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [noMail, setNoMail] = useState(false);
   if (m.mine) return null;
   const report = () => {
     const url = reportUrl(m, SUPPORT_EMAIL, Constants.expoConfig?.version ?? "unknown", Platform.OS);
+    setReporting(false);
     Linking.openURL(url).catch(() => setNoMail(true));
   };
   return (
@@ -39,9 +42,18 @@ export function MessageReport({ m, onDone }: { m: TeamMessage; onDone?: () => vo
           />
           <Small label="Cancel" onPress={() => setAsking(false)} />
         </View>
+      ) : reporting ? (
+        <View style={styles.row}>
+          <Text style={styles.ask}>
+            This email includes the message{m.place ? ", its place" : ""} and the sender’s callsign. Emails are stored in
+            the United States. Remove anything sensitive before you send it.
+          </Text>
+          <Small label="Open email" onPress={report} />
+          <Small label="Cancel" onPress={() => setReporting(false)} />
+        </View>
       ) : (
         <View style={styles.row}>
-          <Small label="Report" onPress={report} />
+          <Small label="Report" onPress={() => setReporting(true)} />
           <Small label="Block sender" onPress={() => setAsking(true)} />
         </View>
       )}
