@@ -82,9 +82,10 @@ jobs:
           scheme=$(basename "$ws" .xcworkspace)
           echo "Workspace $ws, scheme $scheme"
           # "-" signs for this machine only: no account, but the Keychain needs it.
+          # arm64 only: these Macs and their simulated iPhones use nothing else.
           if ! xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build > build.log 2>&1; then
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= ARCHS=arm64 build > build.log 2>&1; then
             # The lines that say what went wrong, not the end of a long log.
             grep -n -E "error:|ERROR|fatal|failed" build.log | grep -v "Disabling previews" | head -40
             grep -n -B3 -A25 "Build ExpoModulesJSI" build.log | grep -v "^[0-9]*-note:" | head -80
