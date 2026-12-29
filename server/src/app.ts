@@ -24,14 +24,18 @@ import { FollowWrongWayError, planFollow } from "./follow.js";
 import { NoSafeRouteError, planRoutes } from "./plan.js";
 import { pursuitInfo } from "./pursuit.js";
 import {
+  MAX_AWAY,
   MAX_BLOB_CHARS,
   MAX_MESSAGE_CHARS,
+  MAX_SEALED_CODE_CHARS,
   MESSAGE_MAX_MS,
   NoSuchTeamError,
+  TeamExistsError,
   TeamFullError,
   TeamStore,
   TeamTokenError,
   WAIT_MAX_MS,
+  type Reader,
 } from "./teams.js";
 import { APP_EVENTS, type UsageStore } from "./usage.js";
 import { ValhallaError, type Matcher, type Router } from "./valhalla.js";
@@ -108,6 +112,15 @@ const teamParams = {
 } as const;
 const token = { type: "string", minLength: 32, maxLength: 64 } as const;
 
+/**
+ * The member asking, from "Authorization: Bearer <memberId>.<token>"; undefined
+ * without the header (an older app). A header that isn't that is nobody.
+ */
+export function teamReader(header: string | undefined): Reader | undefined {
+  if (header === undefined) return undefined;
+  const m = /^Bearer ([0-9a-f]{32})\.([^\s]{32,64})$/i.exec(header);
+  return { memberId: m?.[1] ?? "", token: m?.[2] ?? "" };
+}
 
 /** How long a pursuit answer waits for the house number once the road is known, ms. */
 const DOOR_WAIT_MS = 500;
@@ -598,8 +611,9 @@ export function buildApp(
     { schema: { params: { type: "object", required: ["teamId"], properties: { teamId } } } },
     async (req, reply) => {
       try {
-        return teams.get(req.params.teamId);
+        return teams.load(req.params.teamId, teamReader(req.headers.authorization));
       } catch (err) {
+        if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-in-team", message: err.message });
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         throw err;
       }
@@ -639,6 +653,7 @@ export function buildApp(
           req.body.blob,
           req.body.create === true,
           req.body.endsAt,
+          req.headers.authorization !== undefined,
         );
       } catch (err) {
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
@@ -668,6 +683,46 @@ export function buildApp(
     },
   );
 
+  // Changes the team's code, or removes someone: the team moves to a new ID
+  // with the members listed. Only for the phone that started it. Both codes
+  // are sealed on that phone; the server passes them on and can't read them.
+  app.post<{
+    Params: { teamId: string };
+    Body: { memberId: string; token: string; to: string; keep: string[]; sealedCode: string; before: string };
+  }>(
+    "/v1/teams/:teamId/move",
+    {
+      bodyLimit: 32_000,
+      schema: {
+        params: { type: "object", required: ["teamId"], properties: { teamId } },
+        body: {
+          type: "object",
+          required: ["memberId", "token", "to", "keep", "sealedCode", "before"],
+          additionalProperties: false,
+          properties: {
+            memberId: teamId,
+            token,
+            to: teamId,
+            keep: { type: "array", maxItems: MAX_AWAY + 50, items: teamId },
+            sealedCode: { type: "string", minLength: 1, maxLength: MAX_SEALED_CODE_CHARS },
+            before: { type: "string", minLength: 1, maxLength: MAX_SEALED_CODE_CHARS },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      try {
+        const b = req.body;
+        return teams.move(req.params.teamId, b, b.to, b.keep, b.sealedCode, b.before);
+      } catch (err) {
+        if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
+        if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-yours", message: err.message });
+        if (err instanceof TeamExistsError) return reply.code(409).send({ error: "code-taken", message: err.message });
+        throw err;
+      }
+    },
+  );
+
   // Waits until a message is posted or withdrawn in the team (an EMER, a
   // note), then answers with the team's version, or after 25 s with nothing
   // new. Each phone keeps one of these open, so an EMER reaches the team in
@@ -689,12 +744,19 @@ export function buildApp(
       try {
         let stop: (() => void) | undefined;
         req.raw.on("close", () => stop?.());
-        const version = await teams.waitForChange(req.params.teamId, req.query.since ?? -1, WAIT_MAX_MS, (s) => {
-          stop = s;
-        });
+        const version = await teams.waitForChange(
+          req.params.teamId,
+          req.query.since ?? -1,
+          WAIT_MAX_MS,
+          (s) => {
+            stop = s;
+          },
+          { reader: teamReader(req.headers.authorization) },
+        );
         if (version < 0) return reply.code(404).send({ error: "no-team", message: "This team has ended." });
         return { version };
       } catch (err) {
+        if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-in-team", message: err.message });
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         throw err;
       }

@@ -22,6 +22,13 @@ export interface SealedMessageView {
   expiresAt: number;
 }
 
+/** This phone's place in the team: sent with each request about it. */
+export interface TeamMe {
+  memberId: string;
+  token: string;
+}
+const asMember = (me: TeamMe) => ({ authorization: `Bearer ${me.memberId}.${me.token}` });
+
 type Answer = { ok: boolean; status: number; body: unknown };
 
 /**
@@ -51,7 +58,7 @@ async function call(path: string, init?: RequestInit, timeoutMs?: number, routin
   try {
     return await serverJson(
       `${API_URL}${path}`,
-      { ...init, headers: init?.body ? { "content-type": "application/json" } : undefined },
+      { ...init, headers: { ...(init?.headers as Record<string, string>), ...(init?.body ? { "content-type": "application/json" } : {}) } },
       { timeoutMs },
     );
   } catch (err) {
@@ -71,19 +78,33 @@ export async function putMember(
 ): Promise<void> {
   const res = await call(`/v1/teams/${teamId}/members/${memberId}`, {
     method: "PUT",
+    headers: asMember({ memberId, token }),
     body: JSON.stringify({ token, blob, create, ...(create && endsAt ? { endsAt: Math.round(endsAt) } : {}) }),
   });
   if (res.status === 404) throw new NoTeamError("No team with this code.");
   if (!res.ok) throw new TeamError(`Couldn't share with the team (${res.status}).`);
 }
 
-export async function getMembers(
-  teamId: string,
-): Promise<{ expiresAt: number; members: SealedMember[]; messages: SealedMessageView[] }> {
-  const res = await call(`/v1/teams/${teamId}`);
+/** The server doesn't have this phone in the team (yet): its next share puts it in. */
+export class NotInTeamError extends TeamError {}
+
+export interface SealedTeam {
+  expiresAt: number;
+  members: SealedMember[];
+  messages: SealedMessageView[];
+  /** The member whose phone started the team; not from an older server. */
+  lead?: string;
+  /** Sealed: the codes the team had before, and (once it has moved) its new one (team/codeChange.ts). */
+  before?: string;
+  moved?: string;
+}
+
+export async function getMembers(teamId: string, me: TeamMe): Promise<SealedTeam> {
+  const res = await call(`/v1/teams/${teamId}`, { headers: asMember(me) });
   if (res.status === 404) throw new NoTeamError("This team has ended.");
+  if (res.status === 403) throw new NotInTeamError("This phone isn't in the team yet.");
   if (!res.ok) throw new TeamError(`Couldn't load the team (${res.status}).`);
-  const body = res.body as { expiresAt: number; members: SealedMember[]; messages?: SealedMessageView[] };
+  const body = res.body as Omit<SealedTeam, "messages"> & { messages?: SealedMessageView[] };
   // Older servers don't have messages.
   return { ...body, messages: body.messages ?? [] };
 }
@@ -123,6 +144,22 @@ export async function deleteMessage(teamId: string, messageId: string, memberId:
     body: JSON.stringify({ memberId, token }),
   });
   if (!res.ok && res.status !== 404) throw new TeamError(`Couldn't withdraw it (${res.status}).`);
+}
+
+/** Moves the team to a new code with the members in `keep` (team/codeChange.ts). Safe to send twice. */
+export async function moveTeam(
+  teamId: string,
+  me: TeamMe,
+  move: { to: string; keep: string[]; sealedCode: string; before: string },
+): Promise<void> {
+  const res = await call(`/v1/teams/${teamId}/move`, {
+    method: "POST",
+    body: JSON.stringify({ memberId: me.memberId, token: me.token, ...move }),
+  });
+  if (res.ok) return;
+  if (res.status === 403) throw new TeamError("Only the phone that started the team can do this.");
+  if (res.status === 429 || res.status >= 500) throw new TeamError(`Not done yet (${res.status}).`, true);
+  throw new TeamError(`Couldn't change the code (${res.status}). Try again.`);
 }
 
 export async function deleteMember(teamId: string, memberId: string, token: string): Promise<void> {
@@ -167,11 +204,11 @@ export const TEAM_WAIT_MS = 30_000;
  * no answer: the 15-second check carries on regardless. NoTeamError: the
  * team has ended.
  */
-export async function waitForTeam(teamId: string, since: number, signal?: AbortSignal): Promise<number | null> {
+export async function waitForTeam(teamId: string, me: TeamMe, since: number, signal?: AbortSignal): Promise<number | null> {
   if (!API_URL) return null;
   const res = await serverJson<{ version?: number; error?: string }>(
     `${API_URL}/v1/teams/${teamId}/wait?since=${since}`,
-    { signal },
+    { signal, headers: asMember(me) },
     { timeoutMs: TEAM_WAIT_MS, uncounted: true },
   ).catch(() => null);
   if (!res) return null;

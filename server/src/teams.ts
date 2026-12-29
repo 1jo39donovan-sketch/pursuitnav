@@ -17,6 +17,15 @@
 // way. Only a member of the team can post one, only its sender can withdraw
 // it, and each is deleted after its time is up: 12 hours at most, whatever
 // the phone asks for.
+//
+// The team is loaded with a member's token. App versions from before that
+// (up to 29 Dec 2026) don't send one, so while a phone running one is in the
+// team, the team can be loaded as it was before (checkReader).
+//
+// Changing the code, or removing someone, moves the team to a new ID (`move`):
+// the phone that started it picks who comes along, and each of them is handed
+// the new code, sealed with the old one, against their own token. The old ID
+// is finished with at once.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -90,6 +99,36 @@ interface Member {
   tokenHash: Buffer;
   blob: string;
   updatedAt: number;
+  /** Its app sends its token when it loads the team (an older app doesn't). */
+  sendsToken?: boolean;
+}
+
+/** Who's asking: a member and their token. */
+export interface Reader {
+  memberId: string;
+  token: string;
+}
+
+/** What a member is told when it loads the team. */
+export interface TeamView {
+  expiresAt: number;
+  members: MemberView[];
+  messages: MessageView[];
+  /** The member whose phone started the team: it can change the code or remove someone. */
+  lead?: string;
+  /** Codes the team had before, sealed with this one: they open messages sent before the change. */
+  before?: string;
+  /** The team has moved to a new code: this is it, sealed with the old one. */
+  moved?: string;
+}
+
+/** A team that has moved: who may be told where to, until the team ends. */
+interface Moved {
+  expiresAt: number;
+  to: string;
+  lead: { memberId: string; tokenHash: Buffer };
+  members: Map<string, Buffer>;
+  sealedCode: string;
 }
 
 /** A message as kept: with the sender's request ID, so a retried send isn't stored twice. Never sent out. */
@@ -103,7 +142,21 @@ interface Team {
   messages: StoredMessage[];
   /** Goes up by one for each message posted or withdrawn: phones waiting on it are told at once. */
   version: number;
+  /** Whose phone started it; none for a team saved by an older server. */
+  lead?: { memberId: string; tokenHash: Buffer };
+  /**
+   * Members that dropped off the list (MEMBER_STALE_MS) and may come back:
+   * their random ID and hashed token only. So an ID stays its own phone's,
+   * and a phone locked for a while still moves with the team.
+   */
+  away: Map<string, Buffer>;
+  before?: string;
 }
+
+/** Members away remembered per team; over that, the longest away goes first. */
+export const MAX_AWAY = 200;
+/** Largest sealed code, or list of earlier codes. */
+export const MAX_SEALED_CODE_CHARS = 4_000;
 
 /** The longest a phone's "tell me when something's posted" request is held open. */
 export const WAIT_MAX_MS = 25_000;
@@ -123,17 +176,35 @@ interface SavedTeams {
     id: string;
     expiresAt: number;
     version: number;
-    members: { memberId: string; tokenHash: string; blob: string; updatedAt: number }[];
+    members: { memberId: string; tokenHash: string; blob: string; updatedAt: number; sendsToken?: boolean }[];
     messages: StoredMessage[];
+    lead?: { memberId: string; tokenHash: string };
+    away?: [string, string][];
+    before?: string;
   }[];
   ended: [string, number][];
+  moved?: {
+    id: string;
+    expiresAt: number;
+    to: string;
+    lead: { memberId: string; tokenHash: string };
+    members: [string, string][];
+    sealedCode: string;
+  }[];
 }
 
 export class TeamFullError extends Error {}
 export class TeamTokenError extends Error {}
 export class NoSuchTeamError extends Error {}
+/** The new code's team is already there (never by chance: codes are 120 random bits). */
+export class TeamExistsError extends Error {}
 
 const hash = (s: string) => createHash("sha256").update(s).digest();
+const matches = (tokenHash: Buffer | undefined, token: string) =>
+  tokenHash !== undefined && timingSafeEqual(tokenHash, hash(token));
+const toHex = (m: Map<string, Buffer>): [string, string][] => [...m].map(([id, h]) => [id, h.toString("hex")]);
+const fromHex = (list: [string, string][] | undefined) =>
+  new Map((list ?? []).map(([id, h]) => [id, Buffer.from(h, "hex")] as const));
 
 export class TeamStore {
   private teams = new Map<string, Team>();
@@ -142,6 +213,8 @@ export class TeamStore {
   private waiting = 0;
   /** Teams that have ended (their hashed IDs only), and when: the code can't start them again. */
   private ended = new Map<string, number>();
+  /** Teams that have moved to a new code, by their old ID, until they end. */
+  private moved = new Map<string, Moved>();
   private sweptAt = 0;
 
   /** A save is due (waiting SAVE_DELAY_MS so a burst of shares is one write). */
@@ -180,10 +253,22 @@ export class TeamStore {
           tokenHash: m.tokenHash.toString("hex"),
           blob: m.blob,
           updatedAt: m.updatedAt,
+          ...(m.sendsToken ? { sendsToken: true } : {}),
         })),
         messages: t.messages,
+        ...(t.lead ? { lead: { memberId: t.lead.memberId, tokenHash: t.lead.tokenHash.toString("hex") } } : {}),
+        away: toHex(t.away),
+        ...(t.before ? { before: t.before } : {}),
       })),
       ended: [...this.ended],
+      moved: [...this.moved].map(([id, m]) => ({
+        id,
+        expiresAt: m.expiresAt,
+        to: m.to,
+        lead: { memberId: m.lead.memberId, tokenHash: m.lead.tokenHash.toString("hex") },
+        members: toHex(m.members),
+        sealedCode: m.sealedCode,
+      })),
     };
     try {
       mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
@@ -225,9 +310,30 @@ export class TeamStore {
         expiresAt: t.expiresAt,
         version: t.version ?? 0,
         members: new Map(
-          t.members.map((m) => [m.memberId, { tokenHash: Buffer.from(m.tokenHash, "hex"), blob: m.blob, updatedAt: m.updatedAt }]),
+          t.members.map((m) => [
+            m.memberId,
+            {
+              tokenHash: Buffer.from(m.tokenHash, "hex"),
+              blob: m.blob,
+              updatedAt: m.updatedAt,
+              ...(m.sendsToken ? { sendsToken: true } : {}),
+            },
+          ]),
         ),
         messages: t.messages.filter((m) => m.expiresAt > now),
+        ...(t.lead ? { lead: { memberId: t.lead.memberId, tokenHash: Buffer.from(t.lead.tokenHash, "hex") } } : {}),
+        away: fromHex(t.away),
+        ...(t.before ? { before: t.before } : {}),
+      });
+    }
+    for (const m of saved.moved ?? []) {
+      if (m.expiresAt < now) continue;
+      this.moved.set(m.id, {
+        expiresAt: m.expiresAt,
+        to: m.to,
+        lead: { memberId: m.lead.memberId, tokenHash: Buffer.from(m.lead.tokenHash, "hex") },
+        members: fromHex(m.members),
+        sealedCode: m.sealedCode,
       });
     }
     // Rewrite at once, so ended teams' data is gone from the file too.
@@ -254,6 +360,8 @@ export class TeamStore {
     blob: string,
     create = false,
     endsAt?: number,
+    /** This app sends its token when it loads the team (checkReader). */
+    sendsToken = false,
   ): { expiresAt: number } {
     this.sweep();
     let team = this.teams.get(teamId);
@@ -266,21 +374,126 @@ export class TeamStore {
       if (this.teams.size >= MAX_TEAMS) throw new TeamFullError("Too many teams right now.");
       const latest = this.now() + TEAM_HOURS * 3600_000;
       const expiresAt = endsAt && endsAt > this.now() ? Math.min(endsAt, latest) : latest;
-      team = { expiresAt, members: new Map(), messages: [], version: 0 };
+      team = {
+        expiresAt,
+        members: new Map(),
+        messages: [],
+        version: 0,
+        lead: { memberId, tokenHash: hash(token) },
+        away: new Map(),
+      };
       this.teams.set(teamId, team);
     }
     const existing = team.members.get(memberId);
-    const tokenHash = hash(token);
+    const known =
+      existing?.tokenHash ??
+      team.away.get(memberId) ??
+      (team.lead?.memberId === memberId ? team.lead.tokenHash : undefined);
+    if (known && !matches(known, token)) throw new TeamTokenError("Not your entry.");
     if (existing) {
-      if (!timingSafeEqual(existing.tokenHash, tokenHash)) throw new TeamTokenError("Not your entry.");
+      // Its own entry: replaced below.
     } else if (team.members.size >= MAX_MEMBERS) {
       throw new TeamFullError("This team is full.");
     }
-    team.members.set(memberId, { tokenHash, blob, updatedAt: this.now() });
+    team.members.set(memberId, {
+      tokenHash: hash(token),
+      blob,
+      updatedAt: this.now(),
+      ...(sendsToken ? { sendsToken } : {}),
+    });
+    team.away.delete(memberId);
     this.changedSoSave();
     return { expiresAt: team.expiresAt };
   }
 
+  /**
+   * The team, for a phone asking over the API. `reader`: the member and token
+   * it sent, if any. A member of a team that has moved is told the new code
+   * (sealed); anyone else, that there's no such team.
+   */
+  load(teamId: string, reader?: Reader): TeamView {
+    this.sweep();
+    const moved = this.movedFor(teamId, reader);
+    if (moved) return { expiresAt: moved.expiresAt, members: [], messages: [], moved: moved.sealedCode };
+    const team = this.live(teamId);
+    this.checkReader(team, reader);
+    return {
+      ...this.get(teamId),
+      ...(reader && team.lead ? { lead: team.lead.memberId } : {}),
+      ...(reader && team.before ? { before: team.before } : {}),
+    };
+  }
+
+  /**
+   * Only a member loads the team, by their token. An app from before tokens
+   * were sent has none to show: allowed while a phone running one is in the
+   * team, so it carries on working until it's updated.
+   */
+  private checkReader(team: Team, reader?: Reader) {
+    if (reader) return this.checkToken(team, reader.memberId, reader.token);
+    const now = this.now();
+    for (const m of team.members.values()) if (!m.sendsToken && now - m.updatedAt <= MEMBER_STALE_MS) return;
+    throw new TeamTokenError("Not in this team.");
+  }
+
+  /** The move this member may be told about, if the team has moved. */
+  private movedFor(teamId: string, reader?: Reader): Moved | undefined {
+    const moved = this.moved.get(teamId);
+    if (!moved || !reader || moved.expiresAt < this.now()) return undefined;
+    return matches(moved.members.get(reader.memberId), reader.token) ? moved : undefined;
+  }
+
+  /**
+   * Moves the team to a new ID (a new code), with the members in `keep`; anyone
+   * else is left behind. Only the phone that started the team can. Messages
+   * from those kept come along (a live EMER stays live), as does the end time.
+   * Positions don't: each phone shares again, sealed with the new code. Asked
+   * twice (a retry after no answer), it's done once.
+   */
+  move(
+    teamId: string,
+    lead: Reader,
+    to: string,
+    keep: readonly string[],
+    sealedCode: string,
+    before: string,
+  ): { expiresAt: number } {
+    this.sweep();
+    const done = this.moved.get(teamId);
+    if (done && done.to === to && done.lead.memberId === lead.memberId && matches(done.lead.tokenHash, lead.token)) {
+      return { expiresAt: done.expiresAt };
+    }
+    const team = this.live(teamId);
+    if (team.lead?.memberId !== lead.memberId || !matches(team.lead.tokenHash, lead.token)) {
+      throw new TeamTokenError("Only the phone that started the team can do this.");
+    }
+    if (this.teams.has(to) || this.ended.has(to) || this.moved.has(to)) throw new TeamExistsError("Choose another code.");
+    const now = this.now();
+    const members = new Map([[lead.memberId, team.lead.tokenHash]]);
+    for (const id of keep) {
+      const tokenHash = team.members.get(id)?.tokenHash ?? team.away.get(id);
+      if (tokenHash) members.set(id, tokenHash);
+    }
+    this.teams.set(to, {
+      expiresAt: team.expiresAt,
+      members: new Map(),
+      messages: team.messages.filter((m) => m.expiresAt > now && members.has(m.from)),
+      version: team.version + 1,
+      lead: team.lead,
+      // Expected: each comes back with its next share.
+      away: new Map(members),
+      before,
+    });
+    this.moved.set(teamId, { expiresAt: team.expiresAt, to, lead: team.lead, members, sealedCode });
+    this.teams.delete(teamId);
+    this.ended.set(teamId, now);
+    this.changedSoSave();
+    // Phones waiting on the old ID load it now, and are told where to go.
+    this.wake(teamId, team.version + 1);
+    return { expiresAt: team.expiresAt };
+  }
+
+  /** The team as held, whoever asks (load() checks who). */
   get(teamId: string): { expiresAt: number; members: MemberView[]; messages: MessageView[] } {
     this.sweep();
     const team = this.live(teamId);
@@ -314,8 +527,9 @@ export class TeamStore {
     requestId?: string,
   ): MessageView {
     this.sweep();
+    teamId = this.nowAt(teamId, { memberId, token });
     const team = this.live(teamId);
-    this.checkToken(team, memberId, token);
+    this.checkKnown(team, memberId, token);
     const now = this.now();
     if (requestId) {
       const already = team.messages.find((m) => m.from === memberId && m.requestId === requestId && m.expiresAt > now);
@@ -337,8 +551,9 @@ export class TeamStore {
 
   /** Withdraws a message: only its sender can. */
   deleteMessage(teamId: string, messageId: string, memberId: string, token: string) {
+    teamId = this.nowAt(teamId, { memberId, token });
     const team = this.live(teamId);
-    this.checkToken(team, memberId, token);
+    this.checkKnown(team, memberId, token);
     const m = team.messages.find((x) => x.id === messageId);
     if (!m) return;
     if (m.from !== memberId) throw new TeamTokenError("Not your message.");
@@ -353,9 +568,17 @@ export class TeamStore {
    * is ahead of it (the server restarted). `cancelled` ends the wait early
    * (the phone went away). Throws NoSuchTeamError for a team that's gone.
    */
-  waitForChange(teamId: string, since: number, maxMs = WAIT_MAX_MS, cancelled?: (stop: () => void) => void): Promise<number> {
+  waitForChange(
+    teamId: string,
+    since: number,
+    maxMs = WAIT_MAX_MS,
+    cancelled?: (stop: () => void) => void,
+    /** Over the API: who's asking, checked as load() does. Left out (tests): not checked. */
+    asked?: { reader: Reader | undefined },
+  ): Promise<number> {
     this.sweep();
     const team = this.live(teamId);
+    if (asked) this.checkReader(team, asked.reader);
     if (team.version !== since) return Promise.resolve(team.version);
     let set = this.waiters.get(teamId);
     if ((set?.size ?? 0) >= MAX_WAITERS_PER_TEAM || this.waiting >= MAX_WAITERS) return Promise.resolve(team.version);
@@ -388,8 +611,13 @@ export class TeamStore {
   private changed(teamId: string, team: Team) {
     team.version++;
     this.changedSoSave();
+    this.wake(teamId, team.version);
+  }
+
+  /** Answers the phones waiting on a team. */
+  private wake(teamId: string, version: number) {
     const set = this.waiters.get(teamId);
-    if (set) for (const w of [...set]) w(team.version);
+    if (set) for (const w of [...set]) w(version);
   }
 
   private live(teamId: string): Team {
@@ -398,18 +626,39 @@ export class TeamStore {
     return team;
   }
 
-  /** Only someone in the team (holding their member token) may post or withdraw. */
+  /**
+   * Where the team is now, for a member who moved with it: something sent just
+   * as the code changed (an EMER, say) still reaches the team.
+   */
+  private nowAt(teamId: string, reader: Reader): string {
+    for (let moved; (moved = this.movedFor(teamId, reader)); ) teamId = moved.to;
+    return teamId;
+  }
+
+  /** As checkToken, and a member that's away is let in: its phone may be on its way back. */
+  private checkKnown(team: Team, memberId: string, token: string) {
+    if (!matches(team.away.get(memberId), token)) this.checkToken(team, memberId, token);
+  }
+
+  /** Only someone in the team, holding their member token. */
   private checkToken(team: Team, memberId: string, token: string) {
-    const m = team.members.get(memberId);
-    if (!m || !timingSafeEqual(m.tokenHash, hash(token))) throw new TeamTokenError("Not in this team.");
+    if (!matches(team.members.get(memberId)?.tokenHash, token)) throw new TeamTokenError("Not in this team.");
   }
 
   /** Leaves the team: the member's entry is deleted. */
-  remove(teamId: string, memberId: string, token: string) {
-    const m = this.teams.get(teamId)?.members.get(memberId);
-    if (!m) return;
-    if (!timingSafeEqual(m.tokenHash, hash(token))) throw new TeamTokenError("Not your entry.");
-    this.teams.get(teamId)!.members.delete(memberId);
+  remove(teamId: string, memberId: string, token: string): void {
+    const moved = this.moved.get(teamId);
+    if (moved && matches(moved.members.get(memberId), token)) {
+      moved.members.delete(memberId);
+      this.changedSoSave();
+      return this.remove(moved.to, memberId, token);
+    }
+    const team = this.teams.get(teamId);
+    const tokenHash = team?.members.get(memberId)?.tokenHash ?? team?.away.get(memberId);
+    if (!team || !tokenHash) return;
+    if (!matches(tokenHash, token)) throw new TeamTokenError("Not your entry.");
+    team.members.delete(memberId);
+    team.away.delete(memberId);
     this.changedSoSave();
   }
 
@@ -417,8 +666,7 @@ export class TeamStore {
   private end(teamId: string) {
     this.teams.delete(teamId);
     this.changedSoSave();
-    const set = this.waiters.get(teamId);
-    if (set) for (const w of [...set]) w(-1);
+    this.wake(teamId, -1);
     this.ended.set(teamId, this.now());
   }
 
@@ -433,12 +681,22 @@ export class TeamStore {
     if (now - this.sweptAt < 60_000) return;
     this.sweptAt = now;
     for (const [id, at] of this.ended) if (now - at > ENDED_KEPT_MS) this.ended.delete(id);
+    for (const [id, m] of this.moved) if (m.expiresAt < now) this.moved.delete(id);
     for (const [id, team] of this.teams) {
       if (team.expiresAt < now) {
         this.end(id);
         continue;
       }
-      for (const [mid, m] of team.members) if (now - m.updatedAt > MEMBER_STALE_MS) team.members.delete(mid);
+      for (const [mid, m] of team.members) {
+        if (now - m.updatedAt <= MEMBER_STALE_MS) continue;
+        team.members.delete(mid);
+        team.away.delete(mid);
+        team.away.set(mid, m.tokenHash);
+        for (const oldest of team.away.keys()) {
+          if (team.away.size <= MAX_AWAY) break;
+          team.away.delete(oldest);
+        }
+      }
       team.messages = team.messages.filter((m) => m.expiresAt > now);
     }
     // What was dropped goes from the saved file too.

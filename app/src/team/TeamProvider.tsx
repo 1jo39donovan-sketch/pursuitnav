@@ -12,12 +12,23 @@ import {
   deleteMember,
   deleteMessage,
   getMembers,
+  moveTeam,
   NoTeamError,
+  NotInTeamError,
   postMessage,
   putMember,
   TeamError,
   waitForTeam,
 } from "../api/teams";
+import {
+  newCodeFor,
+  openEarlierCodes,
+  openMessage,
+  openNewCode,
+  phonesIn,
+  whoComes,
+  type TeamPhone,
+} from "./codeChange";
 import { keepLinked } from "./instantLink";
 import { onDrivingFix, useDutyService } from "../location/drivingService";
 import { everyWithFixes, pauseWithFixes } from "../location/fixClock";
@@ -199,6 +210,14 @@ interface TeamValue {
   /** Searches put away without joining. */
   declined: ReadonlySet<string>;
   decline: (searchId: string) => void;
+  /** This phone started the team, so it can change the code and remove someone. */
+  lead: boolean;
+  /** Every phone in the team, this one included, sharing its position or not. */
+  phones: TeamPhone[];
+  /** Phones in the team whose details can't be read. */
+  unknownPhones: number;
+  /** Gives the team a new code and moves everyone to it, without `remove` if given. Throws if it isn't done. */
+  changeCode: (remove?: TeamPhone) => Promise<void>;
   create: () => void;
   /** Joins with a code as typed. False if it isn't a team code. */
   join: (typed: string) => boolean;
@@ -400,6 +419,23 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // Whether this phone started the team. Its shares (re)make the team, so
   // the team comes back if the server restarts; nobody else's can.
   const starter = useRef(store.getSetting("teamStarter") === "1");
+  // Codes the team had before this one, and their keys: messages sent before a change open with them.
+  const [firstEarlier] = useState(() => (code ? [...loadIds(EARLIER_CODES_KEY)] : []));
+  const earlierCodes = useRef<string[]>(firstEarlier);
+  const earlierKeys = useRef<Uint8Array[]>(firstEarlier.map((c) => teamKeys(c).key));
+  const setEarlier = useCallback((codes: string[]) => {
+    if (codes.join() === earlierCodes.current.join()) return;
+    earlierCodes.current = codes;
+    earlierKeys.current = codes.map((c) => teamKeys(c).key);
+    saveIds(EARLIER_CODES_KEY, new Set(codes));
+  }, []);
+  const [lead, setLead] = useState(false);
+  const [phones, setPhones] = useState<TeamPhone[]>([]);
+  const [unknownPhones, setUnknownPhones] = useState(0);
+  // Phones seen in this team since the app was opened: one that has dropped off still moves with it.
+  const seenPhones = useRef(new Map<string, TeamPhone>());
+  // Times in a row the server said this phone isn't in the team.
+  const refused = useRef(0);
   // Whether this team has been seen, so a 404 after that means it ended.
   const seen = useRef(store.getSetting("teamCode") ? store.getSetting("teamSeen") === "1" : false);
   // Remaking the team after the server forgot it, and how often that's been tried.
@@ -458,11 +494,30 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     pending.current.clear();
     seenRids.current.clear();
     chased.current.clear();
+    setEarlier([]);
+    setLead(false);
+    setPhones([]);
+    setUnknownPhones(0);
+    seenPhones.current.clear();
+    refused.current = 0;
     setExpiresAt(null);
     setTeamEnded(false);
     setStatus("connecting");
     setCode(normalised);
-  }, []);
+  }, [setEarlier]);
+  // The team has a new code: this phone carries on in it as it was (same
+  // member, messages, end time), and shares again at once with the new code.
+  const follow = useCallback(
+    (next: string, from: string) => {
+      if (store.getSetting("teamCode") !== from) return;
+      setEarlier([from, ...earlierCodes.current]);
+      store.setSetting("teamCode", next);
+      remake.current = false;
+      remakeTries.current = 0;
+      setCode(next);
+    },
+    [setEarlier],
+  );
 
   const create = useCallback(() => enter(normaliseCode(newTeamCode(random))!, true), [enter]);
   const join = useCallback(
@@ -495,7 +550,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     if (!code) return;
     const { key } = teamKeys(code);
     const kept = keptMessages()
-      .map((m) => toMessage(m, open(key, m.blob), me.current.memberId, Date.now()))
+      .map((m) => toMessage(m, openMessage(key, earlierKeys.current, m.blob), me.current.memberId, Date.now()))
       .filter((m): m is TeamMessage => m !== null)
       .sort((a, b) => b.at - a.at);
     if (!kept.length) return;
@@ -530,10 +585,16 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setDismissed(new Set());
     setAcknowledged(new Set());
     setDeclined(new Set());
+    setEarlier([]);
+    setLead(false);
+    setPhones([]);
+    setUnknownPhones(0);
+    seenPhones.current.clear();
+    refused.current = 0;
     setExpiresAt(null);
     setStatus("off");
     setCode(null);
-  }, []);
+  }, [setEarlier]);
   const leave = useCallback(() => {
     if (code) void deleteMember(teamKeys(code).teamId, me.current.memberId, me.current.token);
     setTeamEnded(false);
@@ -623,15 +684,33 @@ export function TeamProvider({ children }: { children: ReactNode }) {
               last = { at: now, lat: f.lat, lng: f.lng, hidden: false };
             }
           }
-        } catch (err) {
+        } catch {
           // Not shared this time (finding 13). The team is still loaded below,
           // so EMERs and messages still come in; the share goes again next
-          // check. No such team: the load says so too, and is handled there.
+          // check. No such team: the load says so too (or that it has a new
+          // code), and is handled there.
           if (stopped) return;
-          if (err instanceof NoTeamError) throw err;
         }
-        const team = await getMembers(teamId);
+        const team = await getMembers(teamId, me.current);
         if (stopped) return;
+        refused.current = 0;
+        if (team.moved) {
+          const next = openNewCode(key, team.moved);
+          if (!next) throw new NoTeamError("This team has ended.");
+          follow(next, code);
+          setNotices((n) => [
+            { id: `code:${next.slice(0, 8)}`, text: "Your team has a new code. You've moved to it.", at: Date.now(), kind: "info" },
+            ...n,
+          ]);
+          return;
+        }
+        if (team.before) setEarlier(openEarlierCodes(key, team.before));
+        const openMsg = (blob: string) => openMessage(key, earlierKeys.current, blob);
+        const inTeam = phonesIn(key, team.members, me.current.memberId);
+        for (const p of inTeam.phones) seenPhones.current.set(p.memberId, p);
+        setPhones(inTeam.phones);
+        setUnknownPhones(inTeam.unknown);
+        setLead(team.lead !== undefined && team.lead === me.current.memberId);
         setExpiresAt((prev) => (prev ? Math.min(prev, team.expiresAt) : team.expiresAt));
         const all = team.members
           .map((m) => toMember(m.memberId, open(key, m.blob), m.memberId === me.current.memberId))
@@ -661,7 +740,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         ]);
         const msgs = withoutBlocked(
           team.messages
-            .map((m) => toMessage(m, open(key, m.blob), me.current.memberId, Date.now()))
+            .map((m) => toMessage(m, openMsg(m.blob), me.current.memberId, Date.now()))
             .filter((m): m is TeamMessage => m !== null),
           blocked.current,
         ).sort((a, b) => b.at - a.at);
@@ -672,14 +751,14 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         msgs.forEach((m) => announced.current.add(m.id));
         setMessages(msgs);
         setReceipts(
-          team.messages.map((m) => toAck(m, open(key, m.blob), Date.now())).filter((a): a is Ack => a !== null),
+          team.messages.map((m) => toAck(m, openMsg(m.blob), Date.now())).filter((a): a is Ack => a !== null),
         );
         // Kept on the phone (still sealed) for their lifetime, so a restart with
         // no signal still shows cautions and places sent to this crew.
         keepMessages(team.messages.filter((m) => msgs.some((x) => x.id === m.id)));
         for (const m of msgs) if (m.mine && m.rid) seenRids.current.add(m.rid);
         const sigs = team.messages
-          .map((m) => toSignal(m, open(key, m.blob), me.current.memberId, Date.now()))
+          .map((m) => toSignal(m, openMsg(m.blob), me.current.memberId, Date.now()))
           .filter((s): s is Signal => s !== null);
         // A new EMER from a colleague is heard at once, voice on or off.
         const freshEmers = liveEmers(sigs, Date.now()).filter(
@@ -712,7 +791,15 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         setStatus("live");
       } catch (err) {
         if (stopped) return;
-        if (!(err instanceof NoTeamError)) setStatus("offline");
+        if (err instanceof NotInTeamError) {
+          // Its share puts it in the team: shared again now, not in up to a minute.
+          setStatus("connecting");
+          forceShare.current = true;
+          if (++refused.current <= REJOIN_TRIES)
+            setTimeout(() => {
+              if (!stopped) void check();
+            }, 2_000);
+        } else if (!(err instanceof NoTeamError)) setStatus("offline");
         else {
           // The server forgot a team this phone was in (a restart): remade
           // with its original end time on the next share (team/rejoin.ts).
@@ -761,7 +848,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     };
     // One check at a time (finding 13).
     const check = oneAtATime(tick);
-    void check();
+    const first = check();
     refreshNow.current = check;
     // Every 15 s, carrying on with the screen locked while on duty (Android):
     // the service's positions stand in for the timer, which stops in the background.
@@ -771,19 +858,22 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     const link = new AbortController();
     // The beeps loaded now, so an EMER sounds the moment it arrives.
     readyEmerSound();
-    void keepLinked({
-      wait: (since) => waitForTeam(teamId, since, link.signal),
-      changed: () => void check(),
-      stopped: () => stopped,
-      pause: (ms) => pauseWithFixes(ms, onDrivingFix),
-      now: () => Date.now(),
-    });
+    // After the first check, which puts this phone in the team.
+    void first.then(() =>
+      keepLinked({
+        wait: (since) => waitForTeam(teamId, me.current, since, link.signal),
+        changed: () => void check(),
+        stopped: () => stopped,
+        pause: (ms) => pauseWithFixes(ms, onDrivingFix),
+        now: () => Date.now(),
+      }),
+    );
     return () => {
       stopped = true;
       stopEvery();
       link.abort();
     };
-  }, [code]);
+  }, [code, follow, setEarlier]);
 
   // A Go here or Caution to one callsign that hasn't been confirmed in time:
   // the sender is told once, so they can check by radio.
@@ -911,6 +1001,31 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const receivedByMe = useCallback(
     (m: TeamMessage) => receipts.some((a) => a.ref === m.id && a.from === me.current.memberId),
     [receipts],
+  );
+  const changeCode = useCallback(
+    async (remove?: TeamPhone) => {
+      if (!code) throw new Error("Not in a team.");
+      const { teamId, key } = teamKeys(code);
+      // Who's in the team as of now, not up to 15 seconds ago.
+      const team = await getMembers(teamId, me.current);
+      const { phones: here } = phonesIn(key, team.members, me.current.memberId);
+      const keep = whoComes(here, [...seenPhones.current.values()], remove ?? null, Date.now());
+      const { code: next, ...move } = newCodeFor(code, earlierCodes.current, random);
+      const post = () => moveTeam(teamId, me.current, { ...move, keep });
+      try {
+        await post();
+      } catch (err) {
+        if (!(err instanceof TeamError && err.unsure)) throw err;
+        // It may have been done: asking again is safe. If there's still no
+        // answer, the next check finds the new code if it was.
+        await post().catch(() => {
+          throw new TeamError("Couldn't confirm the new code. If it hasn't changed in a minute, try again.", true);
+        });
+      }
+      if (remove) seenPhones.current.delete(remove.memberId);
+      follow(next, code);
+    },
+    [code, follow],
   );
   const withdraw = useCallback(
     async (id: string) => {
@@ -1156,6 +1271,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       withdraw,
       dismiss,
       block,
+      lead,
+      phones,
+      unknownPhones,
+      changeCode,
       create,
       join,
       leave,
@@ -1176,6 +1295,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       status,
       members,
       expiresAt,
+      lead,
+      phones,
+      unknownPhones,
+      changeCode,
       create,
       join,
       leave,
@@ -1297,6 +1420,7 @@ function saveIds(key: string, ids: ReadonlySet<string>) {
   store.setSetting(key, JSON.stringify([...ids].slice(-100)));
 }
 
+const EARLIER_CODES_KEY = "teamEarlierCodes";
 const DISMISSED_KEY = "teamDismissed";
 /** Message ids put away; more than a day's worth would be old (messages last 12 hours). */
 const DISMISSED_MAX = 300;
