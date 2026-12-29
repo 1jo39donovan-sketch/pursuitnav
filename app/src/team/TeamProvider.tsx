@@ -1033,7 +1033,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           ? "At a police station"
           : (addressOf(
               // The address only if it comes quickly: the answer isn't held up for it (B17).
-              await Promise.race([fetchWhere(f.lat, f.lng), new Promise<null>((r) => setTimeout(() => r(null), 2000))]),
+              await Promise.race([fetchWhere(f.lat, f.lng), pauseWithFixes(2000, onDrivingFix).then(() => null)]),
             ) ??
             [boroughAt(f.lat, f.lng), `${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}`].filter(Boolean).join(" · "));
         await sendSignal({

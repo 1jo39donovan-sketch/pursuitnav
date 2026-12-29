@@ -10,6 +10,7 @@
 import { Platform } from "react-native";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 
+import { later, timersStopped } from "../location/fixClock";
 import { store } from "../storage/store";
 import { AAC_PRIMING_SAMPLES, joinStartsMs, STOP_RAMP_S } from "./clipJoin";
 import { CLIP_SAMPLE_RATE, CLIP_SAMPLES } from "./clipLengths";
@@ -84,6 +85,19 @@ function clipFiles(): Record<RecordedVoice, Record<string, number>> {
   return files;
 }
 
+/**
+ * How clips play: on silent or not. On Android, also with the screen locked:
+ * without it a clip playing as the phone locked was paused, then finished
+ * when it was unlocked, long out of date (review, 27 Dec 2026). The "directions
+ * on" or "on duty" notice (location/drivingService.ts) keeps the app going, so
+ * no media service or lock screen player is needed.
+ */
+function audioMode(silent: boolean) {
+  return platformOs === "android"
+    ? { playsInSilentMode: silent, shouldPlayInBackground: true }
+    : { playsInSilentMode: silent };
+}
+
 const players = new Map<string, AudioPlayer>();
 /** Clips playing now, so they can be stopped (mute, navigation ending, an urgent prompt, an EMER). */
 const playing = new Set<{ stop: (cancelled: boolean) => void }>();
@@ -135,7 +149,9 @@ const lowered = new WeakSet<AudioPlayer>();
  * Stops a player with a short fade (about 5 ms), never a hard cut, which
  * clicks; its volume is put back once it's paused. Only for stopping (mute,
  * hush, a prompt cut off). Timers are coarse on a phone, so the fade is in
- * two steps rather than a smooth ramp.
+ * two steps rather than a smooth ramp. With the screen locked, timers have
+ * stopped, so it's paused at once instead of playing on, quieter, under
+ * whatever cut it off.
  */
 function fadeOutPlayer(p: AudioPlayer) {
   const use = uses.get(p);
@@ -147,18 +163,22 @@ function fadeOutPlayer(p: AudioPlayer) {
       // No volume control (iPhone browsers): the pause still stops it.
     }
   };
+  const pause = () => {
+    try {
+      p.pause();
+    } catch {
+      // Already stopped.
+    }
+  };
+  if (timersStopped()) return pause();
   lowered.add(p);
   set(0.4);
-  setTimeout(() => {
+  later(() => {
     if (uses.get(p) !== use) return;
     set(0);
-    setTimeout(() => {
+    later(() => {
       if (uses.get(p) !== use) return;
-      try {
-        p.pause();
-      } catch {
-        // Already stopped.
-      }
+      pause();
       set(1);
       lowered.delete(p);
     }, step);
@@ -193,7 +213,7 @@ function playClip(
   uses.set(p, (uses.get(p) ?? 0) + 1);
   let over = false;
   let sub: { remove: () => void } | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelLimit = () => {};
   let startTimer: ReturnType<typeof setTimeout> | undefined;
   let started = false;
   let exactEnd: ReturnType<typeof setTimeout> | undefined;
@@ -201,7 +221,7 @@ function playClip(
     stop: (cancelled: boolean) => {
       if (over) return;
       over = true;
-      clearTimeout(timer);
+      cancelLimit();
       clearTimeout(startTimer);
       clearTimeout(exactEnd);
       sub?.remove();
@@ -223,11 +243,12 @@ function playClip(
   };
   playing.add(entry);
   // Until it's wound back and playing, a stuck seek still can't hold things up.
-  timer = setTimeout(() => end(false), maxMs);
+  cancelLimit = later(() => end(false), maxMs);
   try {
     sub = p.addListener("playbackStatusUpdate", (s: AudioStatus) => {
       if (s.playing || s.didJustFinish) started = true;
       if (s.didJustFinish) end(true);
+      else if (s.error) end(false);
     });
   } catch {
     entry.stop(false);
@@ -261,8 +282,8 @@ function playClip(
             if (started || isPlaying(p)) end(true);
           }, (word.samples / CLIP_SAMPLE_RATE) * 1000);
         // The time limit runs from when it actually starts playing.
-        clearTimeout(timer);
-        timer = setTimeout(() => end(false), maxMs);
+        cancelLimit();
+        cancelLimit = later(() => end(false), maxMs);
         if (start)
           startTimer = setTimeout(() => {
             if (started || over) return;
@@ -277,6 +298,9 @@ function playClip(
   );
   return entry;
 }
+
+/** A word this late after the one before finished has lost its timer (the phone has just locked). */
+const LATE_WORD_MS = 250;
 
 type JoinResult = "played" | "failed" | "cancelled";
 
@@ -317,6 +341,9 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
  *   before ends by its exact length (clipLengths.ts), rather than after it
  *   reports finishing. Close, but not sample-accurate: a phone's timers and
  *   players can be a few milliseconds late (docs/VOICE.md).
+ * - Android with the screen locked: those timers have stopped, so each word
+ *   starts when the one before reports finishing. A slightly longer join, but
+ *   the whole prompt is said.
  */
 function playJoined(
   keys: readonly string[],
@@ -342,7 +369,7 @@ function playJoined(
     });
   }
   try {
-    void audioModule().setAudioModeAsync({ playsInSilentMode: silent });
+    void audioModule().setAudioModeAsync(audioMode(silent));
   } catch {
     return null;
   }
@@ -365,7 +392,7 @@ function playJoined(
   });
   const release = () => {
     // After any 5 ms fade has finished with them.
-    setTimeout(() => {
+    later(() => {
       for (const p of extra.values())
         try {
           p.remove();
@@ -389,8 +416,11 @@ function playJoined(
       resolve(r);
     };
     let ended = 0;
+    let begun = 0;
     const startWord = (i: number) => {
-      if (over) return;
+      // Once each: by its timer, or by the word before it finishing.
+      if (over || i < begun) return;
+      begun = i + 1;
       const entry = playClip(
         keys[i]!,
         voice,
@@ -398,8 +428,20 @@ function playJoined(
         (ok) => {
           if (!ok) return finish("failed");
           ended++;
-          if (!starts && i + 1 < keys.length) startWord(i + 1);
-          if (ended === keys.length) finish("played");
+          if (ended === keys.length) return finish("played");
+          if (i + 1 >= keys.length) return;
+          // Not started by its timer: start it now. The other timers are out
+          // of step, and would all go off together on unlocking, so they're
+          // dropped.
+          const follow = () => {
+            if (over || begun !== i + 1) return;
+            timers.forEach(clearTimeout);
+            startWord(i + 1);
+          };
+          if (!starts || timersStopped()) follow();
+          // Timers running: the next word's own is due about now. If the
+          // phone locked in that instant, the next position starts it.
+          else later(follow, LATE_WORD_MS);
         },
         () => finish("cancelled"),
         undefined,
@@ -437,7 +479,7 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
     // Android: always, as the phone's own voice does. With it off, Android
     // refused the clip on vibrate or silent, and each direction came 3 s late
     // from the fallback voice (review, 27 Dec 2026).
-    void audioModule().setAudioModeAsync({ playsInSilentMode: platformOs === "android" });
+    void audioModule().setAudioModeAsync(audioMode(platformOs === "android"));
   } catch {
     return false;
   }

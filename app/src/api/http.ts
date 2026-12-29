@@ -5,6 +5,7 @@
 //   - no answer: it was sent, but nothing came back in time. Usually a slow
 //     server (a first request after a restart, a long blue-light check),
 //     sometimes a connection that has quietly died. Not called "No signal".
+import { later } from "../location/fixClock";
 
 /** Most calls: 8 seconds. */
 export const SERVER_TIMEOUT_MS = 8000;
@@ -87,7 +88,7 @@ export function serverRequest<T>(
     const finish = (settle: () => void) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cancelTimeout();
       outer?.removeEventListener("abort", onAbort);
       settle();
     };
@@ -96,7 +97,9 @@ export function serverRequest<T>(
       finish(() => reject(abortError()));
     };
     // Settled by the timer even if fetch ignores the abort (some do mid-body).
-    const timer = setTimeout(() => {
+    // With the screen locked (Android) positions stand in for the timer, so a
+    // dead request still ends and the next can go.
+    const cancelTimeout = later(() => {
       controller.abort();
       finish(() => {
         reject(new NoAnswerError());

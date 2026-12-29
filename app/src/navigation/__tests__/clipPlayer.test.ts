@@ -189,7 +189,7 @@ describe("Emma on the web app (5 Dec 2026)", () => {
     setAudioForTests(audio.module as never, WEB_SOURCES);
     setPlatformForTests("android");
     playPromptClip("Turn left now.", () => {}, () => {});
-    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: true });
+    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: true, shouldPlayInBackground: true });
     stopClips();
     setPlatformForTests("ios");
     playPromptClip("Turn left now.", () => {}, () => {});

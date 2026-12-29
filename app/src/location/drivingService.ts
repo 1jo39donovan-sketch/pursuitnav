@@ -9,10 +9,11 @@
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { useEffect } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { colors } from "../theme";
 import { drivingHolds, DUTY } from "./drivingHold";
+import { positionArrived, setTimersStopped } from "./fixClock";
 import { askNotifications } from "./notifyPermission";
 import type { Fix } from "./LocationProvider";
 import { toFix } from "./locationSource";
@@ -24,7 +25,12 @@ if (Platform.OS === "android") {
   TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(TASK, async ({ data, error }) => {
     if (error || !data?.locations) return;
     for (const loc of data.locations) for (const fn of listeners) fn(toFix(loc));
+    // Waits that are due (a clip's time limit, a request's timeout) end now.
+    positionArrived();
   });
+  // Android's timers stop whenever the app isn't on screen.
+  setTimersStopped(AppState.currentState === "background");
+  AppState.addEventListener("change", (next) => setTimersStopped(next === "background"));
 }
 
 /** What the screen-off notice says, and how often GPS is read, for each mode. */

@@ -4,6 +4,7 @@
 import type { AudioPlayer } from "expo-audio";
 import { Platform } from "react-native";
 
+import { later, timersStopped } from "../location/fixClock";
 import { addStopHook } from "./speaker";
 
 const BEEPS = require("../../assets/sounds/emer-beeps.wav");
@@ -50,7 +51,8 @@ let beepRun = 0;
 export function stopEmerBeeps() {
   const p = player;
   if (!p) return;
-  if (Platform.OS === "web") {
+  // With the screen locked (Android) a fade's timers have stopped: paused at once.
+  if (Platform.OS === "web" || timersStopped()) {
     try {
       p.pause();
     } catch {
@@ -67,10 +69,10 @@ export function stopEmerBeeps() {
     }
   };
   set(0.4);
-  setTimeout(() => {
+  later(() => {
     if (run !== beepRun) return;
     set(0);
-    setTimeout(() => {
+    later(() => {
       if (run !== beepRun) return;
       try {
         p.pause();
@@ -85,21 +87,37 @@ addStopHook(stopEmerBeeps);
 
 /**
  * Starts the three beeps, then resolves BEEPS_MS (1.05 s) after they start:
- * the beeps last 0.96 s, so the callsign follows a short pause. Doesn't wait
- * for the file's end event. Resolves at once if the phone can't play them.
+ * the beeps last 0.96 s, so the callsign follows a short pause. With the
+ * screen locked (Android) that timer has stopped, so the beeps finishing
+ * starts the callsign. Resolves at once if the phone can't play them.
  */
 export async function playEmerBeeps(): Promise<void> {
+  let cancelWait = () => {};
+  let finished: { remove: () => void } | undefined;
+  let over = () => {};
+  const beepsOver = new Promise<void>((done) => (over = done));
   try {
     const { createAudioPlayer, setAudioModeAsync } = audio();
-    await setAudioModeAsync({ playsInSilentMode: true });
+    await setAudioModeAsync(
+      // Android: with the screen locked too (clipPlayer.ts audioMode).
+      Platform.OS === "android" ? { playsInSilentMode: true, shouldPlayInBackground: true } : { playsInSilentMode: true },
+    );
     player ??= createAudioPlayer(BEEPS);
     beepRun++;
     player.volume = 1;
     await player.seekTo(0);
+    if (Platform.OS === "android")
+      finished = player.addListener("playbackStatusUpdate", (s) => {
+        if ((s.didJustFinish && timersStopped()) || s.error) over();
+      });
     player.play();
+    cancelWait = later(over, BEEPS_MS);
   } catch {
     // No sound (a browser that hasn't been tapped yet, say): the voice still speaks.
+    finished?.remove();
     return;
   }
-  await new Promise((done) => setTimeout(done, BEEPS_MS));
+  await beepsOver;
+  cancelWait();
+  finished?.remove();
 }

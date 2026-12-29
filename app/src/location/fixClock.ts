@@ -58,3 +58,43 @@ export function everyWithFixes(ms: number, fn: () => void, onFix: Subscribe, clo
     off();
   };
 }
+
+// The same for a single wait anywhere in the app (a clip's time limit, a
+// request's timeout). The screen-off service reports here (drivingService.ts),
+// so this file, and what uses it, needs nothing from the phone and can be
+// tested. With no service (iPhone, the web) these are plain timers.
+const waiting = new Set<() => void>();
+let stopped = false;
+
+/** Runs `fn` once after `ms`: on its timer, or at the first position after that. Returns a cancel function. */
+export function later(fn: () => void, ms: number): () => void {
+  const until = Date.now() + ms;
+  const cancel = () => {
+    clearTimeout(timer);
+    waiting.delete(onFix);
+  };
+  const run = () => {
+    cancel();
+    fn();
+  };
+  const onFix = () => {
+    if (Date.now() >= until) run();
+  };
+  const timer = setTimeout(run, ms);
+  waiting.add(onFix);
+  return cancel;
+}
+
+/** A position came from the screen-off service: ends every wait that's due. */
+export function positionArrived() {
+  for (const fn of [...waiting]) if (waiting.has(fn)) fn();
+}
+
+/** Set by drivingService.ts (Android): the app is in the background, so timers have stopped. */
+export function setTimersStopped(on: boolean) {
+  stopped = on;
+}
+/** Whether timers have stopped, so short waits (a fade, a pause) should be skipped, not waited for. */
+export function timersStopped(): boolean {
+  return stopped;
+}
