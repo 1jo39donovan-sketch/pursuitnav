@@ -19,6 +19,8 @@ export type SignalKind =
   | "responding"
   /** This crew has seen an EMER but can't attend (ref: the EMER). */
   | "emer-seen"
+  /** The address of an EMER or search already sent (ref: its request ID): neither waits for it. */
+  | "address"
   /** An area search: a centre and a radius, for the team to join. */
   | "search"
   | "search-join"
@@ -32,6 +34,7 @@ const KINDS: readonly SignalKind[] = [
   "emer-end",
   "responding",
   "emer-seen",
+  "address",
   "search",
   "search-join",
   "search-leave",
@@ -46,6 +49,7 @@ export const SIGNAL_KEEP_MS: Record<SignalKind, number> = {
   "emer-end": 60 * 60_000,
   responding: 60 * 60_000,
   "emer-seen": 60 * 60_000,
+  address: 4 * 3600_000,
   search: 4 * 3600_000,
   "search-join": 4 * 3600_000,
   "search-leave": 4 * 3600_000,
@@ -102,8 +106,8 @@ export function toSignal(m: SealedMessage, raw: unknown, me: string, now: number
   const place =
     p && finite(p.lat) && finite(p.lng) ? { lat: p.lat, lng: p.lng, label: String(p.label ?? "").slice(0, 120) } : undefined;
   const sig = b.sig as SignalKind;
-  if ((sig === "emer" || sig === "search") && !place) return null;
-  if ((sig === "emer-end" || sig === "responding" || sig === "emer-seen" || sig.startsWith("search-")) && typeof b.ref !== "string")
+  if ((sig === "emer" || sig === "search" || sig === "address") && !place) return null;
+  if ((sig === "emer-end" || sig === "responding" || sig === "emer-seen" || sig === "address" || sig.startsWith("search-")) && typeof b.ref !== "string")
     return null;
   return {
     v: 1,
@@ -124,6 +128,21 @@ export function toSignal(m: SealedMessage, raw: unknown, me: string, now: number
     expiresAt: m.expiresAt,
     mine,
   };
+}
+
+/**
+ * EMERs and searches with the address that followed them. Only the words
+ * change, never the position, and only from whoever sent the EMER or search.
+ */
+export function withAddresses(signals: readonly Signal[]): Signal[] {
+  const labels = new Map<string, string>();
+  for (const s of signals) if (s.sig === "address" && s.place?.label) labels.set(`${s.from}|${s.ref}`, s.place.label);
+  return signals
+    .filter((s) => s.sig !== "address")
+    .map((s) => {
+      const label = (s.sig === "emer" || s.sig === "search") && s.rid ? labels.get(`${s.from}|${s.rid}`) : undefined;
+      return label && s.place ? { ...s, place: { ...s.place, label } } : s;
+    });
 }
 
 // ---- Locate ----

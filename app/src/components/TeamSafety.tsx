@@ -21,13 +21,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { fetchWhere } from "../api/where";
 import { boroughAt } from "../area/area";
 import { formatDistance } from "../format";
 import { distanceM } from "../geo";
-import { orNullAfter } from "../location/fixClock";
 import { useLocation } from "../location/LocationProvider";
-import { addressOf } from "../location/whereDetails";
 import type { MessagePlace } from "../team/messages";
 import { emerHeadline, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
 import { ALREADY_ASKING, locateRow } from "../team/locateRow";
@@ -48,14 +45,14 @@ import { Button } from "./Button";
 import { useNoTextSelect } from "./noSelect";
 import { ago, useNow } from "./TeamSection";
 
-/** A place for a position: the address the server gives, else the borough and the coordinates. */
-export async function placeAt(lat: number, lng: number): Promise<MessagePlace> {
-  // An EMER waits for this: 3 s at most, also if the phone locks meanwhile.
-  const answer = await orNullAfter(3000, fetchWhere(lat, lng));
-  // Never raw coordinates (UX26): the address, else "near <area>".
+/**
+ * A place for a position, from what the phone knows by itself: "near <area>",
+ * never raw coordinates (UX26). Nothing to wait for: an EMER or a search goes
+ * at once, and its address follows (team/sendOnce.ts, sendThenAddress).
+ */
+export function placeNow(lat: number, lng: number): MessagePlace {
   const area = boroughAt(lat, lng);
-  const label = addressOf(answer) ?? (area ? `near ${area}` : "near here");
-  return { lat, lng, label };
+  return { lat, lng, label: area ? `near ${area}` : "near here" };
 }
 
 /** Opens Search with a route to a place (both routes, blue light too when it's on). */
@@ -157,7 +154,7 @@ export function EmerButton() {
     if (!team.code) return setQuick("Join or start a team first: EMER goes to your team.");
     if (!fix) return setQuick("No position yet: open EMER and pick a callsign or a place.");
     try {
-      await team.raiseEmer({ place: await placeAt(fix.lat, fix.lng), onCs: undefined, fixAt: fix.timestamp });
+      await team.raiseEmer({ place: placeNow(fix.lat, fix.lng), lookUp: true, onCs: undefined, fixAt: fix.timestamp });
       setQuick("EMER sent on your position.");
     } catch (e) {
       setQuick((e as Error).message);
@@ -227,10 +224,11 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
     setState({ status: "sending" });
     try {
       if (on === "me" && fix) {
-        await team.raiseEmer({ place: await placeAt(fix.lat, fix.lng), fixAt: fix.timestamp, text });
+        await team.raiseEmer({ place: placeNow(fix.lat, fix.lng), lookUp: true, fixAt: fix.timestamp, text });
       } else if (on === "callsign" && picked) {
         await team.raiseEmer({
-          place: await placeAt(picked.lat, picked.lng),
+          place: placeNow(picked.lat, picked.lng),
+          lookUp: true,
           onCs: picked.callsign,
           fixAt: picked.at,
           text,
@@ -520,8 +518,8 @@ export function TeamSafetySection() {
                   setStarting(false);
                   setName("");
                 };
-                void placeAt(fix.lat, fix.lng)
-                  .then((place) => team.startSearch({ place, r: radius, text: name }))
+                void team
+                  .startSearch({ place: placeNow(fix.lat, fix.lng), lookUp: true, r: radius, text: name })
                   .then(() => {
                     done();
                     setError(null);

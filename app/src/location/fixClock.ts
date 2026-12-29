@@ -85,14 +85,6 @@ export function later(fn: () => void, ms: number): () => void {
   return cancel;
 }
 
-/** The answer, or null if it isn't in after `ms`: for a wait that mustn't hold up an EMER, screen locked or not. */
-export function orNullAfter<T>(ms: number, answer: Promise<T>): Promise<T | null> {
-  return new Promise((done, fail) => {
-    const cancel = later(() => done(null), ms);
-    answer.then(done, fail).finally(cancel);
-  });
-}
-
 /** A position came from the screen-off service: ends every wait that's due. */
 export function positionArrived() {
   for (const fn of [...waiting]) if (waiting.has(fn)) fn();

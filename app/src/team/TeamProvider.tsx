@@ -21,7 +21,7 @@ import {
 import { keepLinked } from "./instantLink";
 import { onDrivingFix, useDutyService } from "../location/drivingService";
 import { everyWithFixes, pauseWithFixes } from "../location/fixClock";
-import { newRequestId, sendOnce, UNCONFIRMED } from "./sendOnce";
+import { deliverOnce, newRequestId, sendThenAddress, type PendingAction } from "./sendOnce";
 import { ageText, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { onDuty as onDutyNow, signedOffValue, startsSignedOff } from "./duty";
@@ -79,6 +79,7 @@ import {
   type SignalBody,
   type SignalKind,
   type Freshness,
+  withAddresses,
 } from "./signals";
 import { addFix, decodeTrack, encodeTimes, encodeTrack, withTimes, type TrackPoint } from "./track";
 import { fetchWhere } from "../api/where";
@@ -182,7 +183,8 @@ interface TeamValue {
   notify: (text: string) => void;
   /** Live EMERs, newest first. */
   emers: EmerState[];
-  raiseEmer: (e: { place: MessagePlace; onCs?: string; fixAt?: number; text?: string }) => Promise<void>;
+  /** Sent at once. `lookUp`: the place is a bare position, so its address follows as an update. */
+  raiseEmer: (e: { place: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) => Promise<void>;
   standDown: (emerId: string) => Promise<void>;
   respond: (emerId: string) => Promise<void>;
   /** EMERs this phone has seen and acknowledged (the alert is put away). */
@@ -192,7 +194,7 @@ interface TeamValue {
   searches: (SearchState & { coverage: Record<Freshness, number>; coverageLine: string })[];
   /** "Seen, can't attend" for an EMER: shown to the team (B7). */
   markSeen: (emerId: string) => void;
-  startSearch: (s: { place: MessagePlace; r: number; text?: string }) => Promise<void>;
+  startSearch: (s: { place: MessagePlace; lookUp?: boolean; r: number; text?: string }) => Promise<void>;
   joinSearch: (searchId: string) => Promise<void>;
   leaveSearch: (searchId: string) => Promise<void>;
   endSearch: (searchId: string) => Promise<void>;
@@ -215,6 +217,7 @@ const SIGNAL_WORDS: Record<SignalKind, { ok: string; failed: string }> = {
   "emer-end": { ok: "EMER stood down", failed: "Stand-down not confirmed: try again" },
   responding: { ok: "Marked as responding", failed: "Responding not confirmed" },
   "emer-seen": { ok: "Marked as seen", failed: "Seen not confirmed" },
+  address: { ok: "Address sent", failed: "Address not sent" },
   search: { ok: "Search started", failed: "Search not confirmed: check the Team list" },
   "search-join": { ok: "You've joined the search", failed: "Join not confirmed" },
   "search-leave": { ok: "You left the search", failed: "Leave not confirmed: try again" },
@@ -383,9 +386,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // Request IDs of this phone's own messages and signals, as seen in the
   // team, and actions sent but not yet confirmed (H1, stress test 4 Dec).
   const seenRids = useRef(new Set<string>());
-  const pending = useRef(
-    new Map<string, { ok: string; failed: string; post: () => Promise<void>; until: number }>(),
-  );
+  const pending = useRef(new Map<string, PendingAction>());
   // Go here and Caution messages whose sender has been told they're unconfirmed.
   const chased = useRef(new Set<string>());
   // Share at the next check even if one went recently: remaking a team the
@@ -678,9 +679,11 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         // no signal still shows cautions and places sent to this crew.
         keepMessages(team.messages.filter((m) => msgs.some((x) => x.id === m.id)));
         for (const m of msgs) if (m.mine && m.rid) seenRids.current.add(m.rid);
-        const sigs = team.messages
-          .map((m) => toSignal(m, open(key, m.blob), me.current.memberId, Date.now()))
-          .filter((s): s is Signal => s !== null);
+        const sigs = withAddresses(
+          team.messages
+            .map((m) => toSignal(m, open(key, m.blob), me.current.memberId, Date.now()))
+            .filter((s): s is Signal => s !== null),
+        );
         // A new EMER from a colleague is heard at once, voice on or off.
         const freshEmers = liveEmers(sigs, Date.now()).filter(
           (e) => !e.emer.mine && !announced.current.has(e.emer.id),
@@ -826,20 +829,17 @@ export function TeamProvider({ children }: { children: ReactNode }) {
    * Posts an action once (see sendOnce): after no answer it checks the team
    * for the action's request ID before saying anything. Unconfirmed: it's
    * kept and checked (and safely re-posted) every refresh, and the crew are
-   * told "Couldn't confirm: checking again", then the real outcome.
+   * told "Couldn't confirm: checking again", then the real outcome. `urgent`
+   * ones are kept from the start (deliverOnce).
    */
   const deliver = useCallback(
-    async (rid: string, words: { ok: string; failed: string }, post: () => Promise<void>) => {
-      const outcome = await sendOnce(post, async () => {
+    async (rid: string, words: { ok: string; failed: string }, post: () => Promise<void>, urgent = false) => {
+      const arrived = async () => {
         await refreshNow.current();
         return seenRids.current.has(rid);
-      });
-      if (outcome === "sent") {
-        void refreshNow.current();
-        return;
-      }
-      pending.current.set(rid, { ...words, post, until: Date.now() + 120_000 });
-      throw new TeamError(UNCONFIRMED, true);
+      };
+      await deliverOnce(pending.current, rid, words, post, arrived, urgent);
+      void refreshNow.current();
     },
     [],
   );
@@ -928,20 +928,36 @@ export function TeamProvider({ children }: { children: ReactNode }) {
 
   // ---- Locate, EMER and area searches ----
   const sendSignal = useCallback(
-    async (body: Omit<SignalBody, "v" | "cs" | "to"> & { to?: string | null }) => {
+    async (body: Omit<SignalBody, "v" | "cs" | "to"> & { to?: string | null }, rid = newRequestId()) => {
       if (!code) throw new Error("Not in a team.");
       const cs = latest.current.callsign.trim();
       if (!cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
       const { teamId, key } = teamKeys(code);
       // One request ID per action: a retry of this one is stored once.
-      const rid = newRequestId();
       const sealed: SignalBody = { v: 1, cs, to: null, ...body, rid };
       const blob = seal(key, sealed, random);
-      await deliver(rid, SIGNAL_WORDS[body.sig], () =>
-        postMessage(teamId, me.current.memberId, me.current.token, blob, SIGNAL_KEEP_MS[body.sig], rid),
-      );
+      const post = () =>
+        postMessage(teamId, me.current.memberId, me.current.token, blob, SIGNAL_KEEP_MS[body.sig], rid);
+      // An address is extra: nobody is told whether it went.
+      if (body.sig === "address") return post();
+      await deliver(rid, SIGNAL_WORDS[body.sig], post, body.sig === "emer" || body.sig === "search");
     },
     [code, deliver],
+  );
+  /** An EMER or search at a bare position: sent at once, its address after it (sendThenAddress). */
+  const sendAtPosition = useCallback(
+    (body: Omit<SignalBody, "v" | "cs" | "to"> & { place: MessagePlace }, lookUp: boolean) => {
+      if (!lookUp) return sendSignal(body);
+      const rid = newRequestId();
+      const { lat, lng } = body.place;
+      const addressRid = newRequestId();
+      return sendThenAddress(
+        () => sendSignal(body, rid),
+        async () => addressOf(await fetchWhere(lat, lng)),
+        (label) => sendSignal({ sig: "address", ref: rid, place: { lat, lng, label } }, addressRid),
+      );
+    },
+    [sendSignal],
   );
   // After asking, check every 3 s for 45 s rather than every 15 s, so the
   // answer shows as soon as it's there (B17).
@@ -953,15 +969,15 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     [sendSignal],
   );
   const raiseEmer = useCallback(
-    (e: { place: MessagePlace; onCs?: string; fixAt?: number; text?: string }) =>
-      sendSignal({
+    (e: { place: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) =>
+      sendAtPosition({
         sig: "emer",
         place: e.place,
         ...(e.onCs ? { onCs: e.onCs } : {}),
         ...(e.fixAt ? { fixAt: e.fixAt } : {}),
         ...(e.text?.trim() ? { text: e.text.trim().slice(0, 140) } : {}),
-      }),
-    [sendSignal],
+      }, !!e.lookUp),
+    [sendAtPosition],
   );
   const standDown = useCallback((ref: string) => sendSignal({ sig: "emer-end", ref }), [sendSignal]);
   const respond = useCallback((ref: string) => sendSignal({ sig: "responding", ref }), [sendSignal]);
@@ -979,14 +995,14 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setNotices((n) => [{ id: `ok:${Date.now()}`, text, at: Date.now(), kind: "info" }, ...n]);
   }, []);
   const startSearch = useCallback(
-    (s: { place: MessagePlace; r: number; text?: string }) =>
-      sendSignal({
+    (s: { place: MessagePlace; lookUp?: boolean; r: number; text?: string }) =>
+      sendAtPosition({
         sig: "search",
         place: s.place,
         r: s.r,
         ...(s.text?.trim() ? { text: s.text.trim().slice(0, 140) } : {}),
-      }).then(() => confirmed("Search started")),
-    [sendSignal, confirmed],
+      }, !!s.lookUp).then(() => confirmed("Search started")),
+    [sendAtPosition, confirmed],
   );
   const joinSearch = useCallback(
     (ref: string) => sendSignal({ sig: "search-join", ref }).then(() => confirmed("You've joined the search")),

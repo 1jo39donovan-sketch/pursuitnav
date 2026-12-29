@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { serverJson, NoAnswerError } from "../../api/http";
-import { orNullAfter, positionArrived, setTimersStopped } from "../../location/fixClock";
+import { positionArrived, setTimersStopped } from "../../location/fixClock";
 import { BEEPS_MS, playEmerBeeps } from "../alertSound";
 import { CLIP_MAX_MS, playEmerClips, playPromptClips, setAudioForTests, setPlatformForTests, stopClips } from "../clipPlayer";
 import { hush, say } from "../speaker";
@@ -262,16 +262,6 @@ describe("an EMER with the screen locked", () => {
 });
 
 describe("requests with the screen locked", () => {
-  it("an EMER waits 3 s at most for its address if the phone locks meanwhile", async () => {
-    const got = vi.fn();
-    void orNullAfter(3000, new Promise<string>(() => {})).then(got);
-    pass(3000);
-    positionArrived();
-    await settle();
-    expect(got).toHaveBeenCalledWith(null);
-    expect(await orNullAfter(3000, Promise.resolve("54 Caledonian Road"))).toBe("54 Caledonian Road");
-  });
-
   it("a request with no answer ends at the first position after its timeout", async () => {
     const hangs = (() => new Promise<Response>(() => {})) as unknown as typeof fetch;
     const caught = vi.fn();

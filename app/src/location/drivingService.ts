@@ -24,9 +24,13 @@ const listeners = new Set<(fix: Fix) => void>();
 if (Platform.OS === "android") {
   TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(TASK, async ({ data, error }) => {
     if (error || !data?.locations) return;
-    for (const loc of data.locations) for (const fn of listeners) fn(toFix(loc));
-    // Waits that are due (a clip's time limit, a request's timeout) end now.
-    positionArrived();
+    try {
+      for (const loc of data.locations) for (const fn of listeners) fn(toFix(loc));
+    } finally {
+      // Waits that are due (a clip's time limit, a request's timeout) end now,
+      // whatever happened to the position itself.
+      positionArrived();
+    }
   });
   // Android's timers stop whenever the app isn't on screen.
   setTimersStopped(AppState.currentState === "background");

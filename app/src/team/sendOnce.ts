@@ -37,6 +37,75 @@ export async function sendOnce(post: () => Promise<void>, arrived: () => Promise
   return "unconfirmed";
 }
 
+/** An action not yet confirmed: posted again after each team check until it shows up or `until` passes. */
+export interface PendingAction {
+  ok: string;
+  failed: string;
+  post: () => Promise<void>;
+  until: number;
+}
+/** How long an unconfirmed action is kept and posted again. */
+export const PENDING_MS = 120_000;
+
+/**
+ * Sends an action, keeping it for posting again while it's unconfirmed.
+ * `urgent` (an EMER, an area search): kept from the moment it's first posted,
+ * so a first request that hangs, as one can on a locked phone, doesn't stop
+ * the team checks posting it again meanwhile (stored once, whatever).
+ */
+export async function deliverOnce(
+  pending: Map<string, PendingAction>,
+  rid: string,
+  words: { ok: string; failed: string },
+  post: () => Promise<void>,
+  arrived: () => Promise<boolean>,
+  urgent = false,
+  now: () => number = Date.now,
+): Promise<void> {
+  const keep = () => pending.set(rid, { ...words, post, until: now() + PENDING_MS });
+  if (urgent) keep();
+  let outcome: SendOutcome;
+  try {
+    outcome = await sendOnce(post, arrived);
+  } catch (err) {
+    pending.delete(rid);
+    throw err;
+  }
+  if (outcome === "sent") {
+    pending.delete(rid);
+    return;
+  }
+  // Urgent ones are there already, or have run out and been reported.
+  if (!urgent) keep();
+  throw new TeamError(UNCONFIRMED, true);
+}
+
+/**
+ * Sends an EMER or area search at once, with the position and what the phone
+ * knows by itself, and its address after it as an update. It never waits for
+ * the address: on a locked phone with no positions coming, nothing would end
+ * that wait, and the EMER stayed unsent (review of #221, 29 Dec 2026). Any
+ * failure of the address is ignored: the position has gone.
+ */
+export function sendThenAddress(
+  send: () => Promise<void>,
+  lookUp: () => Promise<string | null>,
+  sendAddress: (address: string) => Promise<void>,
+): Promise<void> {
+  const sent = send();
+  void (async () => {
+    const address = await lookUp();
+    if (!address) return;
+    // After the EMER itself, unless that was refused (nothing to update).
+    await sent.catch((err: unknown) => {
+      if (!(err instanceof TeamError && err.unsure)) throw err;
+    });
+    // Once more if the first try fails (stored once, whatever).
+    await sendAddress(address).catch(() => sendAddress(address));
+  })().catch(() => {});
+  return sent;
+}
+
 /**
  * What the crew is told when an action from an alert (which closes as it's
  * tapped) didn't go (finding 14): unconfirmed ones are still being tried, and
