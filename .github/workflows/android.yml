@@ -25,6 +25,8 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    # Only for main's Expo token; a test build has no environment and no secrets.
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'release' || '' }}
     outputs:
       runtime: ${{ steps.updates.outputs.runtime }}
       server: ${{ steps.project.outputs.server }}
@@ -143,7 +145,7 @@ jobs:
           retention-days: 14
 
   # Signs main's build with BlueRoute's key and puts it on the release page.
-  # The key is in the "android-release" environment, which only main can use
+  # The key is in the "release" environment, which only main can use
   # (DEPLOY.md, section 4), and no app or library code runs in this job. Without
   # the key it stops, and the release page keeps the APK it has. Updates only
   # install over the previous version if they're signed with the same key.
@@ -152,7 +154,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: android-release
+    environment: release
     permissions:
       contents: write
     steps:
@@ -167,7 +169,7 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: |
           if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
-            echo "::error::Add ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD to the android-release environment (DEPLOY.md, section 4). Nothing was published."
+            echo "::error::Add ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD to the release environment (DEPLOY.md, section 4). Nothing was published."
             exit 1
           fi
           umask 077
