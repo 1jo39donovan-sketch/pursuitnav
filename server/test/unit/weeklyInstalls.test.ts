@@ -24,11 +24,11 @@ const stats: Stats = {
     day("2026-12-27", 41, { "1.0.0": 30, "0.9.2": 8, unknown: 3 }),
     day("2026-12-26", 38),
     day("2026-12-25", 22),
-    day("2026-12-24", 47),
+    day("2026-12-24", 47, { "0.9.2": 27, "1.0.0": 20 }),
     day("2026-12-23", 52),
     day("2026-12-22", 55),
-    day("2026-12-21", 50),
-    day("2026-12-20", 30),
+    day("2026-12-21", 50, { "0.9.2": 44, "0.9.1": 6 }),
+    day("2026-12-20", 30, { "0.8.0": 30 }),
   ],
   weeks: [
     { week: "2026-12-28", installs: 9 },
@@ -63,12 +63,33 @@ describe("weekly install summary", () => {
     ]);
   });
 
-  it("splits Sunday by app version, biggest first, with no version as 'not reported'", () => {
-    const { text } = weeklySummary(stats, monday7am);
-    const at = text.indexOf("By app version, on Sun 27 Dec");
+  const versionBlock = (s: Stats) => {
+    const lines = weeklySummary(s, monday7am).text.split("\r\n");
+    const at = lines.indexOf("Daily counts by app version (not unique installs)");
     expect(at).toBeGreaterThan(0);
-    const block = text.slice(at).split("\r\n").slice(1, 4).map((l) => l.trim().replace(/ +/g, " "));
-    expect(block).toEqual(["1.0.0 30", "0.9.2 8", "not reported 3"]);
+    return lines.slice(at + 1, lines.indexOf("", at)).map((l) => l.trim().replace(/ +/g, " "));
+  };
+
+  it("splits all seven days by app version, biggest first, with no version as 'not reported'", () => {
+    // 0.9.1 was only seen on Monday; 0.8.0 (the Sunday before) isn't in the week.
+    expect(versionBlock(stats)).toEqual([
+      "Mon Tue Wed Thu Fri Sat Sun Added up",
+      "1.0.0 0 55 52 20 22 38 30 217",
+      "0.9.2 44 0 0 27 0 0 8 79",
+      "0.9.1 6 0 0 0 0 0 0 6",
+      "not reported 0 0 0 0 0 0 3 3",
+    ]);
+  });
+
+  it("shows the week's versions even when Sunday had no installs", () => {
+    const quietSunday = { ...stats, days: stats.days.filter((d) => d.day !== "2026-12-27") };
+    expect(versionBlock(quietSunday)).toContain("0.9.1 6 0 0 0 0 0 0 6");
+  });
+
+  it("says the version counts added up aren't unique installs", () => {
+    const { text } = weeklySummary(stats, monday7am);
+    expect(text).toContain('"Added up" is the seven daily counts added together');
+    expect(text).toContain("so it isn't unique installs");
   });
 
   it("says installs with usage counting off aren't counted", () => {

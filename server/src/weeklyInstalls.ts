@@ -4,7 +4,7 @@
 //
 // It only reads the totals /stats already gives: no new data is kept or sent.
 // Days and weeks are the server's: UTC days, weeks Monday to Sunday.
-import type { Stats } from "./usage.js";
+import type { DayStats, Stats } from "./usage.js";
 
 const DAY_MS = 86_400_000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -31,6 +31,43 @@ export function change(now: number, before: number): string {
   return `${sign}${Math.abs(d)} (${sign}${Math.round((Math.abs(d) / before) * 100)}%)`;
 }
 
+type Day = Pick<DayStats, "day" | "installs" | "versions">;
+interface VersionRow {
+  version: string;
+  /** Installs on this version each day, Monday to Sunday. */
+  daily: number[];
+  /** The daily counts added together: not unique installs, as one used on three days counts three times. */
+  addedUp: number;
+}
+
+/** Every app version seen in the week, with its count for each day, biggest first. */
+function versionRows(days: Day[]): VersionRow[] {
+  const byVersion = new Map<string, number[]>();
+  days.forEach((d, i) => {
+    for (const [version, n] of Object.entries(d.versions)) {
+      if (n <= 0) continue;
+      const daily = byVersion.get(version) ?? days.map(() => 0);
+      daily[i] = n;
+      byVersion.set(version, daily);
+    }
+  });
+  return [...byVersion]
+    .map(([version, daily]) => ({ version, daily, addedUp: daily.reduce((a, b) => a + b, 0) }))
+    .sort((a, b) => b.addedUp - a.addedUp || a.version.localeCompare(b.version));
+}
+
+/** One line per version: a column for each day, then the daily counts added up. */
+function versionTable(rows: VersionRow[], days: Day[]): string[] {
+  const name = (v: string) => (v === "unknown" ? "not reported" : v);
+  const width = Math.max(12, ...rows.map((r) => name(r.version).length)) + 2;
+  const line = (first: string, cells: (string | number)[], last: string | number) =>
+    `  ${first.padEnd(width)}${cells.map((c) => String(c).padStart(5)).join("")}${String(last).padStart(10)}`;
+  return [
+    line("", days.map((d) => fmt(d.day, { weekday: "short" })), "Added up"),
+    ...rows.map((r) => line(name(r.version), r.daily, r.addedUp)),
+  ];
+}
+
 export interface Summary {
   subject: string;
   text: string;
@@ -48,14 +85,12 @@ export function weeklySummary(stats: Stats, now: number): Summary {
   const last = weekly(lastWeek);
   const before = weekly(weekBefore);
 
-  const days = Array.from({ length: 7 }, (_, i) => {
+  const days: Day[] = Array.from({ length: 7 }, (_, i) => {
     const day = isoDay(ms(lastWeek) + i * DAY_MS);
-    return stats.days.find((d) => d.day === day) ?? { day, installs: 0, versions: {} as Record<string, number> };
+    return stats.days.find((d) => d.day === day) ?? { day, installs: 0, versions: {} };
   });
   const sunday = days[6]!;
-  const versions = Object.entries(sunday.versions)
-    .filter(([, n]) => n > 0)
-    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
+  const versions = versionRows(days);
 
   const pad = (s: string, n: number) => s.padEnd(n);
   const lines = [
@@ -69,15 +104,15 @@ export function weeklySummary(stats: Stats, now: number): Summary {
     "Unique installs each day",
     ...days.map((d) => `  ${pad(shortDay(d.day), 14)}${d.installs}`),
     "",
-    `By app version, on ${shortDay(sunday.day)}`,
-    ...(versions.length
-      ? versions.map(([v, n]) => `  ${pad(v === "unknown" ? "not reported" : v, 14)}${n}`)
-      : ["  none"]),
+    "Daily counts by app version (not unique installs)",
+    ...(versions.length ? versionTable(versions, days) : ["  none"]),
     "",
     "Notes",
     "  - Installs with \"Count my usage\" switched off in the app are not counted.",
     "  - Days run midnight to midnight UTC; weeks run Monday to Sunday. The weekly",
     "    total counts each install once, so it is less than the days added up.",
+    "  - By app version, \"Added up\" is the seven daily counts added together: an",
+    "    install used on three days counts three times, so it isn't unique installs.",
     "  - Not split by iPhone, Android and web: the server doesn't record that.",
     "",
     "Sent every Monday by the Weekly installs workflow (DEPLOY.md, section 6).",
