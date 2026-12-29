@@ -52,7 +52,7 @@ It does **not** ask for background ("all the time") location, contacts, camera, 
 - **Logging:** request logging is turned off in the API (`disableRequestLogging`) and Caddy keeps no access log. Only failures are logged, with a status code and no request body, address or position.
 - **Rate limiting:** 600 requests a minute per IP address, counted in memory and dropped each minute.
 - **Secrets:** API keys (Ordnance Survey and National Highways) live only in the server's environment file and GitHub's encrypted secrets, never in the app.
-- **Updates:** the server runs only the `main` branch, which code reaches only after the automated tests pass. It checks for new code every 5 minutes, applies it, runs its own checks (health, a London route, an address search) and goes back to the previous code if they fail. The map data is rebuilt weekly from OpenStreetMap, with checksums checked before it goes live and a fallback to the previous data if checks fail.
+- **Updates:** the server runs only the `main` branch, and takes a change only once the automated tests have passed on it. It checks for new code every 5 minutes, applies it, runs its own checks (health, a London route, an address search) and goes back to the previous code if they fail. The map data is rebuilt weekly from OpenStreetMap, with checksums checked before it goes live and a fallback to the previous data if checks fail.
 - **Monitoring:** an external uptime check every 5 minutes, and a fuller check (health, a route, an address search) from GitHub, scheduled every 10 minutes (GitHub runs it every few hours in practice).
 - **Source code:** in a GitHub repository run by OPSVALE LTD; it can be made available for review on request.
 

@@ -1,6 +1,8 @@
 """update.sh against a fake server: a commit whose checks fail is rolled back and
-not tried again; the next good commit goes live. pytest server/scripts"""
+not tried again; the next good commit goes live; and nothing is taken before
+its CI has passed. pytest server/scripts"""
 
+import json
 import os
 import shutil
 import subprocess
@@ -48,10 +50,20 @@ def setup(tmp_path):
     return work, server, good, bin_
 
 
-def run_update(tmp_path, server, bin_):
+def ci_says(tmp_path, sha, conclusion, status="completed"):
+    """GitHub's answer about CI runs, as a file curl can read."""
+    (tmp_path / "runs.json").write_text(json.dumps(
+        {"workflow_runs": [{"head_sha": sha, "status": status, "conclusion": conclusion}] if sha else []}))
+
+
+def run_update(tmp_path, server, bin_, ci=True, **env):
+    if ci:
+        new = subprocess.run(["git", "ls-remote", "origin", "refs/heads/main"], cwd=server, capture_output=True, text=True)
+        ci_says(tmp_path, new.stdout.split()[0], "success")
     return subprocess.run(["bash", str(server / "server/scripts/update.sh")], capture_output=True, text=True,
                           env={**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}",
-                               "UPDATE_LOCK": str(tmp_path / "update.lock")})
+                               "UPDATE_LOCK": str(tmp_path / "update.lock"),
+                               "CI_RUNS_API": f"file://{tmp_path}/runs.json", **env})
 
 
 def head(server):
@@ -103,3 +115,54 @@ def test_waits_while_the_weekly_map_build_runs(tmp_path):
     (server / "server/data/valhalla-next").mkdir()
     assert run_update(tmp_path, server, bin_).returncode == 0
     assert head(server) == good and docker_calls(tmp_path) == 0
+
+
+def test_takes_a_commit_only_once_its_ci_passed(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    new = commit(work, True, "new")
+
+    def waits(what):
+        result = run_update(tmp_path, server, bin_, ci=False)
+        assert result.returncode == 0 and what in result.stdout, result.stdout + result.stderr
+        assert head(server) == good and docker_calls(tmp_path) == 0
+        # Not written off as a failed version: it's tried again in 5 minutes.
+        assert not (server / "server/data/update-failed").exists()
+
+    waits("no answer from GitHub")
+    (tmp_path / "runs.json").write_text("<html>Unicorn!</html>")
+    waits("no answer from GitHub")
+    ci_says(tmp_path, None, None)
+    waits("not started")
+    ci_says(tmp_path, good, "success")  # another commit's pass doesn't count
+    waits("not started")
+    ci_says(tmp_path, new, None, "in_progress")
+    waits("in_progress")
+    ci_says(tmp_path, new, "failure")
+    waits("failure")
+    ci_says(tmp_path, new, "success")  # run again, and passed
+    assert run_update(tmp_path, server, bin_, ci=False).returncode == 0
+    assert head(server) == new
+
+
+def test_can_be_told_not_to_wait_for_ci(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    new = commit(work, True, "urgent")
+    run_update(tmp_path, server, bin_, ci=False, SKIP_CI_CHECK="1")
+    assert head(server) == new
+
+
+def test_caddy_restarts_only_when_its_settings_change(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    log = tmp_path / "docker.log"
+    commit(work, True, "no change to Caddy")
+    run_update(tmp_path, server, bin_)
+    assert "--force-recreate" not in log.read_text()
+    (work / "server/Caddyfile").write_text("new settings")
+    commit(work, True, "Caddy settings")
+    run_update(tmp_path, server, bin_)
+    assert log.read_text().count("--force-recreate --no-deps caddy") == 1
+    # A version that fails its checks takes its Caddy settings back out with it.
+    (work / "server/Caddyfile").write_text("bad settings")
+    commit(work, False, "bad Caddy settings")
+    run_update(tmp_path, server, bin_)
+    assert log.read_text().count("--force-recreate --no-deps caddy") == 3
