@@ -168,8 +168,8 @@ jobs:
           SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
           SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
           # The key's fingerprint, from tools/new-android-key.sh. Not secret: it's
-          # in every APK. Nothing is published until it's here, or if it differs.
-          KEY_SHA256: ""
+          # in every APK. Nothing is published if it differs.
+          KEY_SHA256: 9df4693ac378f0e9e1dd43d2130e67c864de21dd240cfe50f99bd7a0c7545a19
         run: |
           if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
             echo "::error::Add ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD to the release environment (DEPLOY.md, section 4). Nothing was published."
