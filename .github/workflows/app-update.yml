@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Commit, tag or branch to send (leave empty for main; an older commit rolls back)"
+        description: "Commit to send, from main (leave empty for the latest; an older one rolls back)"
         type: string
         default: ""
 
@@ -47,6 +47,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
+
+      # An update reaches every phone, so only code merged to main is sent.
+      - name: Only code from main
+        run: |
+          sha=$(git rev-parse HEAD)
+          where=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$sha" --jq .status)
+          case "$where" in
+            identical | behind) ;;
+            *) echo "::error::$sha isn't on main ($where), so it isn't sent."; exit 1 ;;
+          esac
 
       - name: Check settings
         id: settings

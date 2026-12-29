@@ -20,6 +20,8 @@ cd "$(dirname "$0")/../.."
 REPO=$PWD
 say() { echo "$(date -Is) $*"; }
 FAILED=$REPO/server/data/update-failed
+# While an update is under way: the version it started from.
+STARTED=$REPO/server/data/update-started
 
 # One at a time; and not while the weekly map build is swapping tiles in
 # (routing is briefly down then, and the checks would wrongly fail).
@@ -29,6 +31,15 @@ flock -n 9 || exit 0
 # The schedule this code wants (quick; a server set up before a schedule
 # change takes it on its next run).
 bash server/scripts/cron.sh || say "couldn't update the schedule"
+
+# The last run was cut off partway (a reboot, a crash), so the code here and what's
+# running may differ: back to the version that worked first, then on as usual.
+if [ -s "$STARTED" ]; then
+  back=$(cat "$STARTED")
+  say "the last update was cut off: going back to ${back:0:7} first"
+  RECREATE_CADDY=1 apply "$back" || { say "couldn't go back to ${back:0:7}; trying again in 5 minutes"; exit 1; }
+  rm -f "$STARTED"
+fi
 
 BRANCH=${BRANCH:-main}
 if ! git fetch -q origin "$BRANCH" 2>/dev/null; then
@@ -48,8 +59,9 @@ fi
 
 domain=$(grep -E '^DOMAIN=' server/.env | cut -d= -f2-)
 say "updating ${old:0:7} -> ${new:0:7}"
+echo "$old" >"$STARTED"
 if apply "$new" && bash "$REPO/server/scripts/check-server.sh" "https://$domain" --local --wait 180; then
-  rm -f "$FAILED"
+  rm -f "$FAILED" "$STARTED"
   say "live on ${new:0:7}"
   after_update
   exit 0
@@ -62,25 +74,28 @@ if apply "$old" && bash "$REPO/server/scripts/check-server.sh" "https://$domain"
 else
   say "still failing on ${old:0:7} after going back: needs a look"
 fi
+rm -f "$STARTED"
 exit 1
 }
 
 # What CI said about a commit: success, failure and so on; the run's state while
 # it isn't finished; "not started"; or nothing if GitHub can't be asked. Only a
-# run for a push counts: a pull request's run tests a different, merged commit.
+# finished run for a push to the branch being followed counts: a pull request's
+# run tests a different, merged commit.
 ci_result() {
   local slug
   slug=$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
   # GH_CURL_AUTH: the server's key, once the repository is private.
-  curl -fsSL -m 20 ${GH_CURL_AUTH[@]+"${GH_CURL_AUTH[@]}"} "${CI_RUNS_API:-https://api.github.com/repos/$slug/actions/workflows/ci.yml/runs}?event=push&head_sha=$1&per_page=1" 2>/dev/null |
+  curl -fsSL -m 20 ${GH_CURL_AUTH[@]+"${GH_CURL_AUTH[@]}"} "${CI_RUNS_API:-https://api.github.com/repos/$slug/actions/workflows/ci.yml/runs}?event=push&branch=$BRANCH&head_sha=$1&per_page=1" 2>/dev/null |
     python3 -c '
 import json, sys
 try:
     runs = json.load(sys.stdin)["workflow_runs"]
 except (ValueError, KeyError):
     sys.exit()
-runs = [r for r in runs if r["head_sha"] == sys.argv[1]]
-print((runs[0]["conclusion"] or runs[0]["status"]) if runs else "not started")' "$1"
+runs = [r for r in runs if (r["head_sha"], r["event"], r["head_branch"]) == (sys.argv[1], "push", sys.argv[2])]
+run = runs[0] if runs else {"status": "not started"}
+print(run["conclusion"] if run["status"] == "completed" else run["status"])' "$1" "$BRANCH"
 }
 
 # Puts the server on that commit: the code, then the API rebuilt and restarted.
@@ -96,7 +111,7 @@ apply() {
   docker compose up -d --build --remove-orphans </dev/null || return 1
   # Caddy reads its settings only when it starts, and its container keeps the
   # old file until it's made again: compose doesn't see a change inside it.
-  if ! git -C "$REPO" diff --quiet "$before" "$1" -- server/Caddyfile; then
+  if [ "${RECREATE_CADDY:-}" = 1 ] || ! git -C "$REPO" diff --quiet "$before" "$1" -- server/Caddyfile; then
     docker compose up -d --force-recreate --no-deps caddy </dev/null || return 1
   fi
   cd "$REPO"
