@@ -13,7 +13,7 @@ const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
 // The terms' date. Change TERMS_VERSION in app/src/legal/termsState.ts with it, so crews agree again.
 const UPDATED = "4 December 2026";
 /** The privacy policy's own date: it can change without crews agreeing to the terms again. */
-const PRIVACY_UPDATED = "6 December 2026";
+const PRIVACY_UPDATED = "29 December 2026";
 
 function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -23,6 +23,14 @@ function contact(email: string | undefined): string {
   return email
     ? `email <a href="mailto:${escape(email)}">${escape(email)}</a>`
     : `open an issue at <a href="${ISSUES_URL}">${ISSUES_URL}</a> (don’t include addresses or anything identifying)`;
+}
+
+/** Said beside the address, before anyone writes (Josh, 29 Dec 2026). Nothing to say without an address. */
+function emailNotice(email: string | undefined): string {
+  return email
+    ? `\n<p>Emails to us are stored in the United States by our email provider, Purelymail. Please don’t include names,
+addresses or anything about a job. <a href="/privacy#emails">What this means</a>.</p>`
+    : "";
 }
 
 // The logo (brand/logo.svg), inline: no extra request, and it's also the tab icon.
@@ -179,7 +187,7 @@ next. Within an hour of a day ending, its totals are saved and its scrambled IDs
 week ends. Nothing more than a week's worth is ever held. No positions, addresses,
 searches, callsigns or IP addresses are kept with these counts, and no third-party analytics service is used.</p>
 
-<h2>Waitlist and emails to us</h2>
+<h2 id="emails">Waitlist and emails to us</h2>
 <p><strong>Report a problem</strong> in the app opens an email in your own mail app, with the app version and a
 summary of the route (length, time, vehicle and how many restrictions it used; no addresses, positions or road names). You can read and change it before you
 send it, and nothing is sent unless you do. If a screen fails, <strong>Email support</strong> on it does the same, with
@@ -188,6 +196,12 @@ an error code, the app version, the screen's name and the error message; no loca
 tell you when BlueRoute is in the App Store and Google Play. It isn't used for marketing or anything else, isn't
 shared, and is deleted once we've told you, or sooner if you ask. If you email us for support or about using
 BlueRoute in your service, we use your message only to reply.</p>
+<p><strong>Where emails are stored.</strong> Our email provider, Purelymail, stores every email you send us in the
+United States, on Amazon Web Services in Virginia. It isn’t covered by the UK-US data bridge, which UK law recognises
+for sending personal information to certified US companies, and we don’t have a UK-approved transfer agreement with it.
+This means your email may not have the same legal protection there as it would in the UK, and your rights could be
+harder to enforce. Please don’t email us anything sensitive, such as names, addresses or details of a job. You can use
+BlueRoute without emailing us.</p>
 
 <h2>Other services</h2>
 <ul>
@@ -236,7 +250,7 @@ notices can appear. The app never asks for location “all the time”, and does
 
 <h2>Questions</h2>
 <p>To ask about this policy, ${contact(email)}. If this policy changes, the date above changes and the new version is
-published here. Using BlueRoute is also subject to its <a href="/terms">terms of use</a>.</p>`,
+published here. Using BlueRoute is also subject to its <a href="/terms">terms of use</a>.</p>${emailNotice(email)}`,
   );
 }
 
@@ -250,7 +264,7 @@ pursuit screen. Maps and search cover parts of England for now.</p>
 
 <h2>Getting help or reporting a problem</h2>
 <p>${contact(email).replace(/^./, (c) => c.toUpperCase())}. Say what you searched for or tapped, what you expected,
-and what happened, but please don’t send real addresses from jobs.</p>
+and what happened, but please don’t send real addresses from jobs.</p>${emailNotice(email)}
 
 <h2>Common questions</h2>
 <ul>

@@ -45,6 +45,10 @@ export function ScreenError({ error, retry, children }: ErrorBoundaryProps & { c
             {report.where ? `\n${report.where}` : ""}
           </Text>
         )}
+        <Text style={styles.small}>
+          Email support opens an email to us. Emails are stored in the United States. Don’t include names, addresses or
+          anything about a job.
+        </Text>
         <View style={styles.row}>
           <Pressable accessibilityRole="button" onPress={() => setDetails((d) => !d)} style={styles.link}>
             <Text style={styles.linkText}>{details ? "Hide details" : "Show details"}</Text>

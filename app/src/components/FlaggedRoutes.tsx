@@ -30,8 +30,9 @@ export function FlaggedRoutes() {
   return (
     <View style={styles.card}>
       <Text style={styles.text}>
-        {flags.length === 1 ? "You flagged a route." : `You flagged ${flags.length} routes.`} Send a report? It opens
-        your mail app, with no addresses in it.
+        {flags.length === 1 ? "You flagged a route." : `You flagged ${flags.length} routes.`} Send a report? This
+        opens an email to us, with no addresses in it. Emails are stored in the United States. Don’t include names,
+        addresses or anything about a job.
       </Text>
       <View style={styles.buttons}>
         <Pressable
