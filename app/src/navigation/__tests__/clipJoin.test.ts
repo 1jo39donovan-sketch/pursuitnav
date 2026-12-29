@@ -14,6 +14,12 @@ describe("cutting each clip to its exact length (v4 clip-lengths.json)", () => {
     expect(trimRange(28200, 28200, 24000)).toEqual({ start: 0, length: 28200 });
   });
 
+  it("doesn't take the silence after a short clip for priming", () => {
+    // phonetic-two: 6,312 samples in a file of 0.8 s, with its priming dropped, then kept.
+    expect(trimRange(19456, 6312, 24000)).toEqual({ start: 0, length: 6312 });
+    expect(trimRange(20480, 6312, 24000)).toEqual({ start: AAC_PRIMING_SAMPLES, length: 6312 });
+  });
+
   it("scales the counts when decoded at another rate (Web Audio decodes to the device's rate)", () => {
     expect(trimRange((28200 + 1496) * 2, 28200, 48000)).toEqual({ start: 2048, length: 56400 });
     expect(overlapAt(48000)).toBe(240);

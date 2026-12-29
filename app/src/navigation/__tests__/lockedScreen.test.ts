@@ -8,6 +8,7 @@ import { serverJson, NoAnswerError } from "../../api/http";
 import { positionArrived, setTimersStopped } from "../../location/fixClock";
 import { BEEPS_MS, playEmerBeeps } from "../alertSound";
 import { CLIP_MAX_MS, playEmerClips, playPromptClips, setAudioForTests, setPlatformForTests, stopClips } from "../clipPlayer";
+import { CLIP_SAMPLES } from "../clipLengths";
 import { hush, say } from "../speaker";
 
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
@@ -34,7 +35,7 @@ const beeps = vi.hoisted(() => {
   return b;
 });
 
-type Status = { didJustFinish?: boolean; playing?: boolean; error?: string | null };
+type Status = { currentTime?: number; didJustFinish?: boolean; playing?: boolean; error?: string | null };
 
 let now = 0;
 let timers: { at: number; fn: () => void; id: number }[] = [];
@@ -65,9 +66,13 @@ function fakePlayers() {
   const paused: number[] = [];
   const volumes: number[] = [];
   const live = new Map<number, (s: Status) => void>();
+  const at = new Map<number, number>();
   const module = {
     setAudioModeAsync: vi.fn((_mode: object) => Promise.resolve()),
     createAudioPlayer: vi.fn((source: number) => ({
+      get currentTime() {
+        return at.get(source);
+      },
       set volume(v: number) {
         volumes.push(v);
       },
@@ -81,7 +86,10 @@ function fakePlayers() {
       remove: () => {},
     })),
   };
-  return { module, played, paused, volumes, tell: (source: number, s: Status) => live.get(source)?.(s) };
+  return { module, played, paused, volumes, tell: (source: number, s: Status) => {
+      if (s.currentTime != null) at.set(source, s.currentTime);
+      live.get(source)?.(s);
+    } };
 }
 
 const SOURCES = { emma: { "in-200-yards": 1, "turn-left": 2, then: 3, "turn-right": 4 }, george: {} };
@@ -144,6 +152,20 @@ describe("directions with the screen locked", () => {
     audio.tell(2, { didJustFinish: true });
     await settle();
     expect(audio.played).toEqual([1, 2, 3]);
+  });
+
+  it("a word ends at its exact length, by its player's reports, not after the silence that follows it", async () => {
+    const audio = fakePlayers();
+    setAudioForTests(audio.module as never, SOURCES);
+    playPromptClips(["then", "turn-left"], () => {}, () => {});
+    await settle();
+    const length = CLIP_SAMPLES.emma["then"]! / 24000;
+    audio.tell(3, { playing: true, currentTime: length - 0.1 });
+    await settle();
+    expect(audio.played).toEqual([3]);
+    audio.tell(3, { playing: true, currentTime: length - 0.01 });
+    await settle();
+    expect(audio.played).toEqual([3, 2]);
   });
 
   it("late timers don't start words over each other, or cut one off, when a word is slow to load", async () => {

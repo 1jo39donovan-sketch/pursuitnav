@@ -12,7 +12,7 @@ import type { AudioPlayer, AudioStatus } from "expo-audio";
 
 import { later, timersStopped } from "../location/fixClock";
 import { store } from "../storage/store";
-import { AAC_PRIMING_SAMPLES, joinStartsMs, STOP_RAMP_S } from "./clipJoin";
+import { AAC_PRIMING_SAMPLES, CLIP_MIN_SAMPLES, joinStartsMs, STOP_RAMP_S } from "./clipJoin";
 import { CLIP_SAMPLE_RATE, CLIP_SAMPLES } from "./clipLengths";
 import { clipForText, isRecorded, recordedVoiceOf, type RecordedVoice } from "./clips";
 
@@ -115,6 +115,14 @@ export function setAudioForTests(
   webClipsBlocked = false;
 }
 
+/** How often an Android player reports how far it has got: often enough to end a word on time with the screen locked. */
+const STATUS_MS = 50;
+function createPlayer(source: number): AudioPlayer {
+  return platformOs === "android"
+    ? audioModule().createAudioPlayer(source, { updateInterval: STATUS_MS })
+    : audioModule().createAudioPlayer(source);
+}
+
 function playerFor(key: string, voice: RecordedVoice): AudioPlayer | null {
   try {
     const id = `${voice}/${key}`;
@@ -122,7 +130,7 @@ function playerFor(key: string, voice: RecordedVoice): AudioPlayer | null {
     if (!p) {
       const source = clipFiles()[voice]?.[key];
       if (source == null) return null;
-      p = audioModule().createAudioPlayer(source);
+      p = createPlayer(source);
       players.set(id, p);
     }
     return p;
@@ -270,6 +278,9 @@ function playClip(
       if (s.playing || s.didJustFinish) started = true;
       if (s.didJustFinish) end(true);
       else if (s.error) end(false);
+      // Screen locked, no timer to end it at its exact length: its player's
+      // reports do (STATUS_MS), so the silence after it isn't waited for.
+      else if (timersStopped() && s.playing && (entry.leftMs() ?? Infinity) <= TAIL_MS) end(true);
     });
   } catch {
     entry.stop(false);
@@ -359,7 +370,7 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
     return 0;
   }
   if (!Number.isFinite(duration) || duration <= 0) return 0;
-  return duration * CLIP_SAMPLE_RATE - samples >= AAC_PRIMING_SAMPLES ? AAC_PRIMING_SAMPLES / CLIP_SAMPLE_RATE : 0;
+  return duration * CLIP_SAMPLE_RATE - Math.max(samples, CLIP_MIN_SAMPLES) >= AAC_PRIMING_SAMPLES ? AAC_PRIMING_SAMPLES / CLIP_SAMPLE_RATE : 0;
 }
 
 /**
@@ -418,7 +429,7 @@ function playJoined(
   keys.forEach((k, i) => {
     if (seen.has(k)) {
       try {
-        extra.set(i, audioModule().createAudioPlayer(sources[i]!));
+        extra.set(i, createPlayer(sources[i]!));
       } catch {
         // Can't make one: the word plays on the shared player after the first ends.
       }
