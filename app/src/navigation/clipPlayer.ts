@@ -417,6 +417,8 @@ function playJoined(
     };
     let ended = 0;
     let begun = 0;
+    /** The timers have been dropped: each word now follows the one before finishing. */
+    let following = !starts;
     const startWord = (i: number) => {
       // Once each: by its timer, or by the word before it finishing.
       if (over || i < begun) return;
@@ -435,10 +437,11 @@ function playJoined(
           // dropped.
           const follow = () => {
             if (over || begun !== i + 1) return;
+            following = true;
             timers.forEach(clearTimeout);
             startWord(i + 1);
           };
-          if (!starts || timersStopped()) follow();
+          if (following || timersStopped()) follow();
           // Timers running: the next word's own is due about now. If the
           // phone locked in that instant, the next position starts it.
           else later(follow, LATE_WORD_MS);

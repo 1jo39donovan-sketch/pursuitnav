@@ -25,6 +25,7 @@ import { fetchWhere } from "../api/where";
 import { boroughAt } from "../area/area";
 import { formatDistance } from "../format";
 import { distanceM } from "../geo";
+import { orNullAfter } from "../location/fixClock";
 import { useLocation } from "../location/LocationProvider";
 import { addressOf } from "../location/whereDetails";
 import type { MessagePlace } from "../team/messages";
@@ -49,7 +50,8 @@ import { ago, useNow } from "./TeamSection";
 
 /** A place for a position: the address the server gives, else the borough and the coordinates. */
 export async function placeAt(lat: number, lng: number): Promise<MessagePlace> {
-  const answer = await Promise.race([fetchWhere(lat, lng), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+  // An EMER waits for this: 3 s at most, also if the phone locks meanwhile.
+  const answer = await orNullAfter(3000, fetchWhere(lat, lng));
   // Never raw coordinates (UX26): the address, else "near <area>".
   const area = boroughAt(lat, lng);
   const label = addressOf(answer) ?? (area ? `near ${area}` : "near here");
