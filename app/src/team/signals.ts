@@ -49,12 +49,27 @@ export const SIGNAL_KEEP_MS: Record<SignalKind, number> = {
   "emer-end": 60 * 60_000,
   responding: 60 * 60_000,
   "emer-seen": 60 * 60_000,
-  address: 4 * 3600_000,
+  // The EMER's; sent with what's left of its EMER or search instead (addressKeepMs).
+  address: 60 * 60_000,
   search: 4 * 3600_000,
   "search-join": 4 * 3600_000,
   "search-leave": 4 * 3600_000,
   "search-end": 4 * 3600_000,
 };
+
+/** The shortest time the server keeps anything. */
+const KEEP_MIN_MS = 60_000;
+/**
+ * How long to keep the address that follows an EMER or search raised at
+ * `raisedAt`, so it's deleted with it and never outlasts it: what's left of
+ * its time, less a minute for a slow send. Null: too little left to send it.
+ */
+export function addressKeepMs(sig: "emer" | "search", raisedAt: number, now: number): number | null {
+  // Never more than the full time, whatever the phone's clock does meanwhile.
+  const gone = Math.max(0, now - raisedAt);
+  const left = SIGNAL_KEEP_MS[sig] - gone - KEEP_MIN_MS;
+  return left >= KEEP_MIN_MS ? left : null;
+}
 
 /** A Locate not answered in this long: probably not open on their phone. */
 export const LOCATE_WAIT_MS = 45_000;

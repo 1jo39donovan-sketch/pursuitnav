@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TeamError } from "../../api/teams";
 import { deliverOnce, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "../sendOnce";
-import { liveEmers, liveSearches, toSignal, withAddresses, type Signal, type SignalBody } from "../signals";
+import { addressKeepMs, SIGNAL_KEEP_MS, liveEmers, liveSearches, toSignal, withAddresses, type Signal, type SignalBody } from "../signals";
 
 vi.mock("../../config", () => ({ API_URL: "https://example.test" }));
 
@@ -174,6 +174,23 @@ describe("the address that follows", () => {
     expect(emers[0]!.emer.id).toBe("a");
     expect(emers[0]!.emer.place).toEqual({ ...spot, label: "Holloway Road" });
     expect(liveSearches(list, "me", NOW)[0]!.search.place!.label).toBe("Seven Sisters Road");
+  });
+
+  it("is never kept longer than its EMER or search, however late it goes", () => {
+    for (const sig of ["emer", "search"] as const) {
+      const ends = NOW + SIGNAL_KEEP_MS[sig];
+      for (let late = 0; late <= SIGNAL_KEEP_MS[sig] + 600_000; late += 30_000) {
+        const keep = addressKeepMs(sig, NOW, NOW + late);
+        if (keep == null) continue;
+        // The server keeps nothing for less than a minute.
+        expect(keep).toBeGreaterThanOrEqual(60_000);
+        expect(NOW + late + keep).toBeLessThan(ends);
+      }
+      expect(addressKeepMs(sig, NOW, ends - 60_000)).toBeNull();
+    }
+    expect(addressKeepMs("emer", NOW, NOW)).toBe(59 * 60_000);
+    // The phone's clock put back meanwhile: still no longer than the EMER.
+    expect(addressKeepMs("emer", NOW, NOW - 3600_000)).toBe(59 * 60_000);
   });
 
   it("is only taken from whoever sent the EMER", () => {

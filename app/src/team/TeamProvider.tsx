@@ -68,6 +68,7 @@ import {
   locatesToAnswer,
   myLocates,
   searchCoverage,
+  addressKeepMs,
   SIGNAL_KEEP_MS,
   signalFeatures,
   spokenEmer,
@@ -921,7 +922,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
 
   // ---- Locate, EMER and area searches ----
   const sendSignal = useCallback(
-    async (body: Omit<SignalBody, "v" | "cs" | "to"> & { to?: string | null }, rid = newRequestId()) => {
+    async (body: Omit<SignalBody, "v" | "cs" | "to"> & { to?: string | null }, rid = newRequestId(), keepMs = SIGNAL_KEEP_MS[body.sig]) => {
       if (!code) throw new Error("Not in a team.");
       const cs = latest.current.callsign.trim();
       if (!cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
@@ -930,7 +931,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       const sealed: SignalBody = { v: 1, cs, to: null, ...body, rid };
       const blob = seal(key, sealed, random);
       const post = () =>
-        postMessage(teamId, me.current.memberId, me.current.token, blob, SIGNAL_KEEP_MS[body.sig], rid);
+        postMessage(teamId, me.current.memberId, me.current.token, blob, keepMs, rid);
       // An address is extra: nobody is told whether it went.
       if (body.sig === "address") return post();
       await deliver(rid, SIGNAL_WORDS[body.sig], post, body.sig === "emer" || body.sig === "search");
@@ -939,15 +940,20 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   );
   /** An EMER or search at a bare position: sent at once, its address after it (sendThenAddress). */
   const sendAtPosition = useCallback(
-    (body: Omit<SignalBody, "v" | "cs" | "to"> & { place: MessagePlace }, lookUp: boolean) => {
+    (body: Omit<SignalBody, "v" | "cs" | "to"> & { sig: "emer" | "search"; place: MessagePlace }, lookUp: boolean) => {
       if (!lookUp) return sendSignal(body);
       const rid = newRequestId();
       const { lat, lng } = body.place;
       const addressRid = newRequestId();
+      const raisedAt = Date.now();
       return sendThenAddress(
         () => sendSignal(body, rid),
         async () => addressOf(await fetchWhere(lat, lng)),
-        (label) => sendSignal({ sig: "address", ref: rid, place: { lat, lng, label } }, addressRid),
+        async (label) => {
+          // Deleted with its EMER or search, however late it goes.
+          const keepMs = addressKeepMs(body.sig, raisedAt, Date.now());
+          if (keepMs != null) await sendSignal({ sig: "address", ref: rid, place: { lat, lng, label } }, addressRid, keepMs);
+        },
       );
     },
     [sendSignal],
