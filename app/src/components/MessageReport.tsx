@@ -1,15 +1,16 @@
 // Report and Block on a message from a colleague. Report first says what the
 // email will hold and that emails are stored in the United States, then opens
-// it in the crew's own mail app with the message filled in (nothing is sent by
-// BlueRoute). Block asks once, then hides that sender's messages on
-// this phone until it leaves or changes team.
+// it in the crew's own mail app (nothing is sent by BlueRoute). The message's
+// text, place and sender are left out unless the crew ticks to include them.
+// Block asks once, then hides that sender's messages on this phone until it
+// leaves or changes team.
 import Constants from "expo-constants";
 import { useState } from "react";
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { SUPPORT_EMAIL } from "../config";
 import type { TeamMessage } from "../team/messages";
-import { reportUrl } from "../team/moderation";
+import { reportContent, reportUrl } from "../team/moderation";
 import { useTeam } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
 import { useTextStyles } from "../textSize";
@@ -19,11 +20,17 @@ export function MessageReport({ m, onDone }: { m: TeamMessage; onDone?: () => vo
   const { block } = useTeam();
   const [asking, setAsking] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [include, setInclude] = useState(false);
   const [noMail, setNoMail] = useState(false);
   if (m.mine) return null;
+  const content = reportContent(m);
+  const startReport = (on: boolean) => {
+    setInclude(false);
+    setReporting(on);
+  };
   const report = () => {
-    const url = reportUrl(m, SUPPORT_EMAIL, Constants.expoConfig?.version ?? "unknown", Platform.OS);
-    setReporting(false);
+    const url = reportUrl(m, SUPPORT_EMAIL, Constants.expoConfig?.version ?? "unknown", Platform.OS, include);
+    startReport(false);
     Linking.openURL(url).catch(() => setNoMail(true));
   };
   return (
@@ -45,15 +52,28 @@ export function MessageReport({ m, onDone }: { m: TeamMessage; onDone?: () => vo
       ) : reporting ? (
         <View style={styles.row}>
           <Text style={styles.ask}>
-            This email includes the message{m.place ? ", its place" : ""} and the sender’s callsign. Emails are stored in
-            the United States. Remove anything sensitive before you send it.
+            {include
+              ? `This email includes the ${content}. Emails are stored in the United States. Remove anything sensitive before you send it.`
+              : "This email says what type of message it was and when it was sent, not who sent it or what it says. Emails are stored in the United States."}
           </Text>
+          <Pressable
+            accessibilityRole="checkbox"
+            aria-checked={include}
+            accessibilityLabel={`Include the ${content}`}
+            onPress={() => setInclude(!include)}
+            style={styles.check}
+          >
+            <View style={[styles.box, include && styles.boxOn]}>
+              <Text style={styles.tick}>{include ? "✓" : ""}</Text>
+            </View>
+            <Text style={[styles.text, styles.checkText]}>Include the {content}</Text>
+          </Pressable>
           <Small label="Open email" onPress={report} />
-          <Small label="Cancel" onPress={() => setReporting(false)} />
+          <Small label="Cancel" onPress={() => startReport(false)} />
         </View>
       ) : (
         <View style={styles.row}>
-          <Small label="Report" onPress={() => setReporting(true)} />
+          <Small label="Report" onPress={() => startReport(true)} />
           <Small label="Block sender" onPress={() => setAsking(true)} />
         </View>
       )}
@@ -84,6 +104,25 @@ const baseStyles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 13,
   },
+  check: {
+    flexBasis: "100%",
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  checkText: { flexShrink: 1 },
+  box: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: colors.muted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  boxOn: { borderColor: colors.blue },
+  tick: { color: colors.blue, fontFamily: fonts.displaySemiBold, fontSize: 14 },
   button: {
     minHeight: 44,
     paddingHorizontal: 12,
