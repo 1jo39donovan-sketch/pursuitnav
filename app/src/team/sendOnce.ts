@@ -43,7 +43,34 @@ export interface PendingAction {
   failed: string;
   post: () => Promise<void>;
   until: number;
+  /** Its own send is still running: that says how it went, not the time limit. */
+  sending?: boolean;
 }
+/**
+ * After each team check: actions that have shown up are confirmed, ones past
+ * their time are reported as not confirmed, and the rest are posted again.
+ * One whose own send is still running is never reported as failed: after two
+ * minutes locked with no positions, unlocking said "EMER not confirmed" and
+ * then "EMER sent" (PM's re-check of #221, 29 Dec 2026).
+ */
+export function settlePending(
+  pending: Map<string, PendingAction>,
+  seen: ReadonlySet<string>,
+  notice: (id: string, text: string) => void,
+  now: number = Date.now(),
+): void {
+  for (const [rid, p] of pending) {
+    if (seen.has(rid)) {
+      pending.delete(rid);
+      notice(`ok:${rid}`, p.ok);
+    } else if (now <= p.until) void p.post().catch(() => {});
+    else if (!p.sending) {
+      pending.delete(rid);
+      notice(`failed:${rid}`, p.failed);
+    }
+  }
+}
+
 /** How long an unconfirmed action is kept and posted again. */
 export const PENDING_MS = 120_000;
 
@@ -62,8 +89,8 @@ export async function deliverOnce(
   urgent = false,
   now: () => number = Date.now,
 ): Promise<void> {
-  const keep = () => pending.set(rid, { ...words, post, until: now() + PENDING_MS });
-  if (urgent) keep();
+  const entry: PendingAction = { ...words, post, until: now() + PENDING_MS, sending: urgent };
+  if (urgent) pending.set(rid, entry);
   let outcome: SendOutcome;
   try {
     outcome = await sendOnce(post, arrived);
@@ -75,8 +102,9 @@ export async function deliverOnce(
     pending.delete(rid);
     return;
   }
-  // Urgent ones are there already, or have run out and been reported.
-  if (!urgent) keep();
+  // Urgent ones are there already: their time limit counts from here on.
+  if (urgent) entry.sending = false;
+  else pending.set(rid, { ...entry, until: now() + PENDING_MS });
   throw new TeamError(UNCONFIRMED, true);
 }
 

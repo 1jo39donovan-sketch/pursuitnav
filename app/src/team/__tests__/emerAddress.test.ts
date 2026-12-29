@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TeamError } from "../../api/teams";
-import { deliverOnce, sendThenAddress, type PendingAction } from "../sendOnce";
+import { deliverOnce, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "../sendOnce";
 import { liveEmers, liveSearches, toSignal, withAddresses, type Signal, type SignalBody } from "../signals";
 
 vi.mock("../../config", () => ({ API_URL: "https://example.test" }));
@@ -58,6 +58,51 @@ describe("the retry list", () => {
       await expect(deliverOnce(pending, "r1", words, unsure, async () => false, urgent)).rejects.toThrow("checking again");
       expect(pending.has("r1")).toBe(true);
     }
+  });
+
+  it("never says 'not confirmed' while the EMER's own send is still running, then one outcome", async () => {
+    for (const locked of [PENDING_MS + 1_000, 3600_000]) {
+      const pending = new Map<string, PendingAction>();
+      const notices: string[] = [];
+      const seen = new Set<string>();
+      const check = (at: number) => settlePending(pending, seen, (_id, text) => notices.push(text), at);
+      let hung: (e: Error) => void = () => {};
+      let posts = 0;
+      // The first request hangs while locked, then times out on unlocking; the second gets through.
+      const post = () => (++posts === 1 ? new Promise<void>((_ok, fail) => (hung = fail)) : Promise.resolve());
+      const sent = deliverOnce(pending, "r1", words, post, async () => false, true, () => 0);
+      check(locked);
+      expect(notices).toEqual([]);
+      hung(new TeamError("No answer", true));
+      await expect(sent).resolves.toBeUndefined();
+      check(locked + 1);
+      expect(notices).toEqual([]);
+      expect(pending.size).toBe(0);
+    }
+  });
+
+  it("says 'not confirmed' once if that send fails too, and its time is up", async () => {
+    const pending = new Map<string, PendingAction>();
+    const notices: string[] = [];
+    const check = () => settlePending(pending, new Set(), (_id, text) => notices.push(text), PENDING_MS + 1);
+    await expect(deliverOnce(pending, "r1", words, unsure, async () => false, true, () => 0)).rejects.toThrow("checking again");
+    check();
+    check();
+    expect(notices).toEqual([words.failed]);
+  });
+
+  it("posts an unconfirmed action again until it shows up, then says it went", () => {
+    const post = vi.fn(() => Promise.resolve());
+    const pending = new Map<string, PendingAction>([["r1", { ...words, post, until: 100 }]]);
+    const notices: string[] = [];
+    const seen = new Set<string>();
+    const check = () => settlePending(pending, seen, (_id, text) => notices.push(text), 50);
+    check();
+    expect(post).toHaveBeenCalledTimes(1);
+    seen.add("r1");
+    check();
+    check();
+    expect(notices).toEqual([words.ok]);
   });
 
   it("doesn't bring back an EMER already reported as not confirmed", async () => {

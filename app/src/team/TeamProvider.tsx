@@ -21,7 +21,7 @@ import {
 import { keepLinked } from "./instantLink";
 import { onDrivingFix, useDutyService } from "../location/drivingService";
 import { everyWithFixes, pauseWithFixes } from "../location/fixClock";
-import { deliverOnce, newRequestId, sendThenAddress, type PendingAction } from "./sendOnce";
+import { deliverOnce, newRequestId, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
 import { ageText, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { onDuty as onDutyNow, signedOffValue, startsSignedOff } from "./duty";
@@ -740,7 +740,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         if (!stopped) {
-          settlePending();
+          settle();
           // The team clock runs whether or not the server answered, so ages
           // and EMER timers don't freeze offline (finding 13).
           setClock(Date.now());
@@ -751,17 +751,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     // posted again (stored once, whatever) until they do or 2 min pass. Run
     // after every check, answered or not, so an action that can't be
     // confirmed offline is reported on time (finding 13).
-    const settlePending = () => {
-      for (const [rid, p] of pending.current) {
-        if (seenRids.current.has(rid)) {
-          pending.current.delete(rid);
-          setNotices((n) => [{ id: `ok:${rid}`, text: p.ok, at: Date.now(), kind: "info" }, ...n]);
-        } else if (Date.now() > p.until) {
-          pending.current.delete(rid);
-          setNotices((n) => [{ id: `failed:${rid}`, text: p.failed, at: Date.now(), kind: "info" }, ...n]);
-        } else void p.post().catch(() => {});
-      }
-    };
+    const settle = () =>
+      settlePending(pending.current, seenRids.current, (id, text) =>
+        setNotices((n) => [{ id, text, at: Date.now(), kind: "info" }, ...n]),
+      );
     // One check at a time (finding 13).
     const check = oneAtATime(tick);
     void check();
