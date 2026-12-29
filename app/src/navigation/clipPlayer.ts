@@ -185,6 +185,17 @@ function fadeOutPlayer(p: AudioPlayer) {
   }, step);
 }
 
+interface PlayingClip {
+  stop: (cancelled: boolean) => void;
+  /** How much of a joined word is still to be heard, in ms. Null if the player doesn't say. */
+  leftMs: () => number | null;
+}
+
+/** A word with no more than this left when its time is up is ended: its own fade has begun. */
+const TAIL_MS = 30;
+/** A word with more than this left when the next is due was late being heard: the next waits for it. */
+const BEHIND_MS = 150;
+
 /**
  * Plays one clip from its start. `onEnd(true)` once it finishes; `onEnd(false)`
  * if it can't be wound back to its start, can't play, errors, or isn't done
@@ -207,7 +218,7 @@ function playClip(
     /** Its exact length in samples at 24 kHz (clipLengths.ts): it ends there, padding never heard. */
     samples?: number;
   },
-): { stop: (cancelled: boolean) => void } | null {
+): PlayingClip | null {
   const p = word?.player ?? playerFor(key, voice);
   if (!p) return null;
   uses.set(p, (uses.get(p) ?? 0) + 1);
@@ -217,7 +228,17 @@ function playClip(
   let startTimer: ReturnType<typeof setTimeout> | undefined;
   let started = false;
   let exactEnd: ReturnType<typeof setTimeout> | undefined;
+  let offsetS = 0;
   const entry = {
+    leftMs: () => {
+      if (!word?.samples) return null;
+      try {
+        const left = (word.samples / CLIP_SAMPLE_RATE - (p.currentTime - offsetS)) * 1000;
+        return Number.isFinite(left) ? left : null;
+      } catch {
+        return null;
+      }
+    },
     stop: (cancelled: boolean) => {
       if (over) return;
       over = true;
@@ -257,7 +278,8 @@ function playClip(
   // Wound back to the start first. A player that didn't drop the AAC
   // encoder's priming (the file's own trim data) starts after it, so the
   // word itself starts on time. A failed seek is a failed start.
-  p.seekTo(startOffsetS(p, word?.samples)).then(
+  offsetS = startOffsetS(p, word?.samples);
+  p.seekTo(offsetS).then(
     () => {
       if (over) return;
       try {
@@ -279,11 +301,18 @@ function playClip(
         // Only if it really started: a stalled player is still caught by maxMs.
         // Not with the screen locked: a timer still goes off now and then, and
         // cut off a word that was slow to load; the clip's own finish ends it.
-        if (word?.samples)
-          exactEnd = setTimeout(() => {
-            if (timersStopped()) return;
-            if (started || isPlaying(p)) end(true);
-          }, (word.samples / CLIP_SAMPLE_RATE) * 1000);
+        // A player can say it's playing well before it's heard, the first time
+        // above all: ended by the clock alone, a short word was never heard
+        // (Android emulator, 29 Dec 2026). So by how far it has got.
+        if (word?.samples) {
+          const atEnd = () => {
+            if (timersStopped() || !(started || isPlaying(p))) return;
+            const left = entry.leftMs();
+            if (left != null && left > TAIL_MS) exactEnd = setTimeout(atEnd, left);
+            else end(true);
+          };
+          exactEnd = setTimeout(atEnd, (word.samples / CLIP_SAMPLE_RATE) * 1000);
+        }
         // The time limit runs from when it actually starts playing.
         cancelLimit();
         cancelLimit = later(() => end(false), maxMs);
@@ -343,7 +372,8 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
  * - Phone: each word's player is started on a timer, 5 ms before the one
  *   before ends by its exact length (clipLengths.ts), rather than after it
  *   reports finishing. Close, but not sample-accurate: a phone's timers and
- *   players can be a few milliseconds late (docs/VOICE.md).
+ *   players can be a few milliseconds late (docs/VOICE.md). If a word is late
+ *   being heard, the rest each follow the one before finishing.
  * - Android with the screen locked: those timers have stopped, bar the odd
  *   moment when a position arrives (an EMER's callsign lost words to them on
  *   an emulator, 29 Dec 2026), so they're not used: each word starts when the
@@ -411,7 +441,7 @@ function playJoined(
   return new Promise<JoinResult>((resolve) => {
     let over = false;
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const live: { stop: (cancelled: boolean) => void }[] = [];
+    const live: PlayingClip[] = [];
     const finish = (r: JoinResult) => {
       if (over) return;
       over = true;
@@ -461,7 +491,12 @@ function playJoined(
                 timers.push(
                   setTimeout(() => {
                     // Locked since: late, and due with others. The word before finishing starts it.
-                    if (!timersStopped()) startWord(j);
+                    if (timersStopped() || begun !== j) return;
+                    // Still being said: the rest are all late too, so each now follows the last.
+                    if ((live[j - 1]?.leftMs() ?? 0) > BEHIND_MS) {
+                      following = true;
+                      timers.forEach(clearTimeout);
+                    } else startWord(j);
                   }, starts[j]),
                 );
             }
