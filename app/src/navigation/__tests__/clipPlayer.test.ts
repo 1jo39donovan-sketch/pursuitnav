@@ -568,3 +568,24 @@ describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off
     expect(audio.events.length).toBe(before);
   });
 });
+
+describe("iPhone", () => {
+  it("keeps the sound on between words, and starts each exactly at its start", async () => {
+    setPlatformForTests("ios");
+    const seekTo = vi.fn((_s: number, _before?: number, _after?: number) => Promise.resolve());
+    const createAudioPlayer = vi.fn((_source: number, _options?: object) => ({
+      addListener: () => ({ remove: () => {} }),
+      seekTo,
+      play: () => {},
+      pause: () => {},
+    }));
+    setAudioForTests({ createAudioPlayer, setAudioModeAsync: () => Promise.resolve() } as never, { emma: { "turn-left": 1 }, george: {} });
+    playPromptClips(["turn-left"], () => {}, () => {});
+    await Promise.resolve();
+    expect(createAudioPlayer).toHaveBeenCalledWith(1, { keepAudioSessionActive: true });
+    expect(seekTo).toHaveBeenCalledWith(0, 0, 0);
+    stopClips();
+    setAudioForTests(null, null);
+    setPlatformForTests(null);
+  });
+});

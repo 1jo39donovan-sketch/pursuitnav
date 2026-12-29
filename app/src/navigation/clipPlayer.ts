@@ -118,9 +118,12 @@ export function setAudioForTests(
 /** How often an Android player reports how far it has got: often enough to end a word on time with the screen locked. */
 const STATUS_MS = 50;
 function createPlayer(source: number): AudioPlayer {
-  return platformOs === "android"
-    ? audioModule().createAudioPlayer(source, { updateInterval: STATUS_MS })
-    : audioModule().createAudioPlayer(source);
+  if (platformOs === "android") return audioModule().createAudioPlayer(source, { updateInterval: STATUS_MS });
+  // iPhone: otherwise each word ending switches the phone's sound off 0.1 s
+  // later unless another is already heard, which could cut into the next word.
+  // Clips mix with other apps' sound, so leaving it on interrupts nothing.
+  if (platformOs === "ios") return audioModule().createAudioPlayer(source, { keepAudioSessionActive: true });
+  return audioModule().createAudioPlayer(source);
 }
 
 function playerFor(key: string, voice: RecordedVoice): AudioPlayer | null {
@@ -290,7 +293,8 @@ function playClip(
   // encoder's priming (the file's own trim data) starts after it, so the
   // word itself starts on time. A failed seek is a failed start.
   offsetS = startOffsetS(p, word?.samples);
-  p.seekTo(offsetS).then(
+  // Exactly there: an iPhone may otherwise start from anywhere near it.
+  p.seekTo(offsetS, 0, 0).then(
     () => {
       if (over) return;
       try {

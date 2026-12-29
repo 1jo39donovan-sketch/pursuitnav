@@ -23,6 +23,8 @@ function audio(): Audio {
   /* eslint-enable @typescript-eslint/no-require-imports */
 }
 
+/** iPhone: the sound stays on after the beeps, as the callsign follows at once (clipPlayer.ts createPlayer). */
+const BEEPS_OPTIONS = { keepAudioSessionActive: true };
 let player: AudioPlayer | null = null;
 
 /**
@@ -31,7 +33,7 @@ let player: AudioPlayer | null = null;
  */
 export function readyEmerSound() {
   try {
-    player ??= audio().createAudioPlayer(BEEPS);
+    player ??= audio().createAudioPlayer(BEEPS, BEEPS_OPTIONS);
   } catch {
     // Loaded when an EMER comes instead.
   }
@@ -104,7 +106,7 @@ export async function playEmerBeeps(): Promise<void> {
       // Android: with the screen locked too (clipPlayer.ts audioMode).
       Platform.OS === "android" ? { playsInSilentMode: true, shouldPlayInBackground: true } : { playsInSilentMode: true },
     );
-    player ??= createAudioPlayer(BEEPS);
+    player ??= createAudioPlayer(BEEPS, BEEPS_OPTIONS);
     beepRun++;
     player.volume = 1;
     await player.seekTo(0);
