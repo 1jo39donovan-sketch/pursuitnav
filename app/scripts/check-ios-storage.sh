@@ -13,6 +13,9 @@ documents="$data/Documents"
 db="$documents/SQLite/blueroute.db"
 
 fail() { echo "::error::$1"; cat "$work/server.log" 2>/dev/null || true; exit 1; }
+# Notes a failure and carries on, so one run shows everything that's wrong.
+bad=0
+wrong() { echo "::error::$1"; bad=1; }
 sql() { sqlite3 -cmd ".timeout 5000" "$db" "$1"; }
 setting() { sql "SELECT value FROM settings WHERE key='$1'"; }
 close_app() { xcrun simctl terminate booted $app || true; }
@@ -34,17 +37,17 @@ echo "== Files the app saves"
 sql "DELETE FROM settings WHERE key='placesCheckedAt'"
 xcrun simctl launch booted $app
 served "served copy 1"
-grep -q "2026-12-01" "$documents/places.txt" || fail "The places file wasn't saved"
-"$work/backup" check "$data" || fail "A new file would be in backups"
+grep -q "2026-12-01" "$documents/places.txt" || wrong "The places file wasn't saved"
+"$work/backup" check "$data" || wrong "A new file would be in backups"
 
 echo "== The same file saved again, its mark gone"
 close_app
 sql "DELETE FROM settings WHERE key='placesCheckedAt'"
 xcrun simctl launch booted $app
 served "served copy 2"
-grep -q "mark cleared" "$work/server.log" || fail "The check couldn't take the mark off first"
-grep -q "2026-12-02" "$documents/places.txt" || fail "The places file wasn't saved again"
-"$work/backup" check "$data" || fail "A file saved again would be in backups"
+grep -q "mark cleared" "$work/server.log" || wrong "The check couldn't take the mark off first"
+grep -q "2026-12-02" "$documents/places.txt" || wrong "The places file wasn't saved again"
+"$work/backup" check "$data" || wrong "A file saved again would be in backups"
 
 echo "== Files that appear while the app is open"
 support="$data/Library/Application Support"
@@ -55,7 +58,7 @@ sleep 3
 echo two > "$documents/check-folder/inside/check.txt"
 echo two > "$work/new"; mv "$work/new" "$documents/check.txt"
 sleep 3
-"$work/backup" check "$data" || fail "A file that appeared would be in backups"
+"$work/backup" check "$data" || wrong "A file that appeared would be in backups"
 rm -rf "$documents/check.txt" "$documents/check-folder" "$support/check.txt"
 
 # As on Android (check-android.sh): a team saved in the database by an older
@@ -67,8 +70,10 @@ for launch in 1 2; do
   xcrun simctl launch booted $app
   sleep 25
   close_app
-  [ -z "$(setting teamCode)$(setting teamToken)" ] || fail "Launch $launch: the team code or token is still in the database"
-  [ "$(setting teamCodeSecure)$(setting teamTokenSecure)" = 11 ] || fail "Launch $launch: the team was lost instead of moved"
+  [ -z "$(setting teamCode)$(setting teamToken)" ] || wrong "Launch $launch: the team code or token is still in the database"
+  [ "$(setting teamCodeSecure)$(setting teamTokenSecure)" = 11 ] || wrong "Launch $launch: the team was lost instead of moved"
 done
+cat "$work/server.log"
+[ "$bad" = 0 ] || exit 1
 echo "Moved, and still there on the next launch."
 echo "All checks passed."

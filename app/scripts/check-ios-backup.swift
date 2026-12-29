@@ -16,13 +16,24 @@ func marked(_ item: URL) -> Bool {
 let command = CommandLine.arguments[1]
 let target = URL(fileURLWithPath: CommandLine.arguments[2])
 
+func attributes(_ path: String) -> [String] {
+  let size = listxattr(path, nil, 0, 0)
+  guard size > 0 else { return [] }
+  var names = [CChar](repeating: 0, count: size)
+  listxattr(path, &names, size, 0)
+  return names.split(separator: 0).map { String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self) }
+}
+
 if command == "clear" {
   var file = target
   var values = URLResourceValues()
   values.isExcludedFromBackup = false
-  try file.setResourceValues(values)
-  print(marked(file) ? "still marked" : "cleared")
-  exit(marked(file) ? 1 : 0)
+  try? file.setResourceValues(values)
+  // The simulated iPhone can keep the mark under another name than the Mac's.
+  let removed = attributes(target.path).filter { $0.lowercased().contains("backup") }
+  for name in removed { removexattr(target.path, name, 0) }
+  print(marked(target) ? "still marked" : "cleared", removed, "left:", attributes(target.path))
+  exit(marked(target) ? 1 : 0)
 }
 
 var bad = false
