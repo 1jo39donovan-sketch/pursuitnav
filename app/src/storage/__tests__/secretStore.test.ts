@@ -52,14 +52,17 @@ describe("team codes in secure storage", () => {
     expect(p.db.get("teamCode")).toBe("");
   });
 
-  it("uses the newest code when saving it securely failed", () => {
+  it("never writes a new code to the database, or goes back to an older one, when secure storage fails", () => {
     const p = phone();
     p.launch().setSecret("teamCode", "OLDCODE1");
     p.state.broken = true;
-    p.launch().setSecret("teamCode", "NEWCODE2");
+    const s = p.launch();
+    s.setSecret("teamCode", "NEWCODE2");
+    expect(s.getSecret("teamCode")).toBe("NEWCODE2");
+    expect([...p.db.values()]).not.toContain("NEWCODE2");
     p.state.broken = false;
-    expect(p.launch().getSecret("teamCode")).toBe("NEWCODE2");
-    expect(p.secure.get("teamCode")).toBe("NEWCODE2");
+    expect(p.launch().getSecret("teamCode")).toBe("");
+    expect(p.secure.get("teamCode")).toBe("");
   });
 
   it("clears on leaving, even if secure storage fails then", () => {

@@ -45,10 +45,10 @@ export function createSecrets(settings: Settings, secure: Secure): Secrets {
 
   const setSecret = (key: SecretKey, value: string) => {
     const kept = keep(key, value);
+    // Secure storage unavailable: kept until the app closes, never written to
+    // the database. The crew joins again with the code next time.
     settings.setSetting(noteKey(key), kept && value ? "1" : "");
-    // Secure storage unavailable: kept in the database, as before, so the
-    // crew doesn't lose the team. The next read tries to move it again.
-    settings.setSetting(key, kept ? "" : value);
+    settings.setSetting(key, "");
     known.set(key, value);
   };
 
@@ -57,12 +57,14 @@ export function createSecrets(settings: Settings, secure: Secure): Secrets {
     getSecret(key) {
       const had = known.get(key);
       if (had !== undefined) return had;
-      // A value in the database is from a version before secure storage, or a
-      // write that failed: always the newest. Moved now.
-      const inDatabase = settings.getSetting(key);
-      if (inDatabase) {
-        setSecret(key, inDatabase);
-        return inDatabase;
+      // A value in the database is from a version before secure storage. Moved
+      // now; if that fails it stays, so an update never loses a crew's team,
+      // and the next launch tries again.
+      const before = settings.getSetting(key);
+      if (before) {
+        if (keep(key, before)) setSecret(key, before);
+        else known.set(key, before);
+        return before;
       }
       try {
         const value = secure.getItem(key) ?? "";

@@ -139,6 +139,25 @@ jobs:
           touch "$data/Documents/check.txt"; mkdir -p "$data/Documents/check-folder"; sleep 3
           swift scripts/check-ios-backup.swift "$data"
 
+      # As on Android (check-android.sh): a team saved in the database by an
+      # older version moves to the Keychain, and is still there next time.
+      # The code is made up: the server only ever answers "no such team".
+      - name: Check a team moves to secure storage
+        run: |
+          app=com.blueroute.patrol
+          db="$(xcrun simctl get_app_container booted $app data)/Documents/SQLite/blueroute.db"
+          setting() { sqlite3 "$db" "SELECT value FROM settings WHERE key='$1'"; }
+          xcrun simctl terminate booted $app || true
+          sqlite3 "$db" "INSERT OR REPLACE INTO settings VALUES ('teamCode','TESTTESTTESTTESTTESTTEST'),('teamMember','00000000000000000000000000000000'),('teamToken','test-token'),('signedOff','1');"
+          for launch in 1 2; do
+            xcrun simctl launch booted $app
+            sleep 25
+            xcrun simctl terminate booted $app
+            [ -z "$(setting teamCode)$(setting teamToken)" ] || { echo "::error::Launch $launch: the team code or token is still in the database"; exit 1; }
+            [ "$(setting teamCodeSecure)$(setting teamTokenSecure)" = 11 ] || { echo "::error::Launch $launch: the team was lost instead of moved"; exit 1; }
+          done
+          echo "Moved, and still there on the next launch."
+
       - name: Print a small copy of the screenshot
         if: always()
         working-directory: .

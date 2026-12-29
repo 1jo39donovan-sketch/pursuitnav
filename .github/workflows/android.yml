@@ -12,8 +12,10 @@ on:
     paths: ["app/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
+# Building reads the code and nothing else. Only the "publish" job, on main,
+# can sign the app or change the release page.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -23,13 +25,14 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    outputs:
+      runtime: ${{ steps.updates.outputs.runtime }}
+      server: ${{ steps.project.outputs.server }}
     defaults:
       run:
         working-directory: app
     env:
       SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN }}
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      GH_TOKEN: ${{ github.token }}
       PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
@@ -50,6 +53,9 @@ jobs:
       # over-the-air updates from main ("App update" workflow). A test build
       # of a pull request doesn't: main's updates would replace what's tested.
       - name: Over-the-air updates
+        id: updates
+        env:
+          EXPO_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.EXPO_TOKEN || '' }}
         run: |
           if [ "$PUBLISH" != "true" ]; then
             echo "Test build: no over-the-air updates."
@@ -62,9 +68,10 @@ jobs:
           bash scripts/link-updates.sh
           rv=$(npx expo-updates runtimeversion:resolve --platform android | python3 -c 'import json, sys; print(json.load(sys.stdin)["runtimeVersion"])')
           echo "Runtime version: $rv"
-          echo "RUNTIME_VERSION=$rv" >> "$GITHUB_ENV"
+          echo "runtime=$rv" >> "$GITHUB_OUTPUT"
 
       - name: Generate the Android project
+        id: project
         run: |
           if [ -n "$SERVER_DOMAIN" ]; then
             export EXPO_PUBLIC_API_URL="https://${SERVER_DOMAIN}"
@@ -73,6 +80,7 @@ jobs:
             echo "::warning::No SERVER_DOMAIN variable: the app is built without a server (search works, routing doesn't)."
           fi
           echo "EXPO_PUBLIC_API_URL=${EXPO_PUBLIC_API_URL:-}" >> "$GITHUB_ENV"
+          echo "server=${EXPO_PUBLIC_API_URL:-}" >> "$GITHUB_OUTPUT"
           echo "EXPO_PUBLIC_BUILD_ID=${GITHUB_SHA::7} $(date -u +'%d %b %Y')" >> "$GITHUB_ENV"
           CI=1 npx expo prebuild --platform android --no-install
           # The template's Gradle memory (512 MB Metaspace) runs out with
@@ -100,41 +108,6 @@ jobs:
           }
           GRADLE
 
-      # Updates only install over the previous version if they're signed with
-      # the same key. It's kept in two repository secrets (DEPLOY.md, section 4)
-      # and is never made here: without it, main's build stops and the release
-      # page keeps the APK it has. The project signs with
-      # android/app/debug.keystore (alias androiddebugkey, password android),
-      # so ours replaces that file, on this machine only.
-      - name: Signing key
-        env:
-          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
-        run: |
-          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
-            if [ "$PUBLISH" = "true" ]; then
-              echo "::error::Add the ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD secrets (DEPLOY.md, section 4). Nothing was published."
-              exit 1
-            fi
-            echo "::notice::No signing key secrets: this test build uses the development key."
-            exit 0
-          fi
-          umask 077
-          key="$RUNNER_TEMP/signing-key.p12"
-          printf '%s' "$SIGNING_KEY" | base64 -di > "$key"
-          rm -f android/app/debug.keystore
-          if ! keytool -importkeystore -noprompt -srckeystore "$key" -srcstoretype PKCS12 \
-            -srcstorepass:env SIGNING_KEY_PASSWORD -srcalias blueroute \
-            -destkeystore android/app/debug.keystore -deststoretype PKCS12 \
-            -deststorepass android -destalias androiddebugkey >/dev/null 2>&1; then
-            rm -f "$key"
-            echo "::error::Couldn't open the signing key: check that ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD were made together."
-            exit 1
-          fi
-          rm -f "$key"
-          echo "SIGNED=true" >> "$GITHUB_ENV"
-          echo "Using the BlueRoute signing key."
-
       # Gradle installs the NDK itself, in one try; a corrupted download
       # stopped a build in November. Installed here first, with retries.
       - name: The NDK, with retries
@@ -161,18 +134,7 @@ jobs:
         # emulator's (the job below).
         run: ./gradlew assembleRelease -PreactNativeArchitectures=${{ env.PUBLISH == 'true' && 'arm64-v8a' || 'arm64-v8a,x86_64' }} --no-daemon
 
-      # The certificate is public: it's in every APK. Compare the fingerprint
-      # with the one noted when the key was made.
-      - name: Which key signed the APK
-        run: |
-          signer=$(ls "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"/build-tools/*/apksigner | sort -V | tail -1)
-          certs=$("$signer" verify --print-certs android/app/build/outputs/apk/release/app-release.apk)
-          echo "$certs" | grep -E "certificate (DN|SHA-256)"
-          if [ "${SIGNED:-}" = "true" ] && ! grep -q "certificate DN:.*CN=BlueRoute" <<<"$certs"; then
-            echo "::error::The APK isn't signed with the BlueRoute key."
-            exit 1
-          fi
-
+      # Signed with the development key here; the "publish" job signs the real one.
       - name: Keep the APK with this run
         uses: actions/upload-artifact@v7
         with:
@@ -180,12 +142,59 @@ jobs:
           path: app/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
 
-      - name: Publish to the "Android app" release
-        if: env.PUBLISH == 'true'
+  # Signs main's build with BlueRoute's key and puts it on the release page.
+  # The key is in the "android-release" environment, which only main can use
+  # (DEPLOY.md, section 4), and no app or library code runs in this job. Without
+  # the key it stops, and the release page keeps the APK it has. Updates only
+  # install over the previous version if they're signed with the same key.
+  publish:
+    needs: apk
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: android-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: blue-route-apk
+          path: ${{ runner.temp }}/apk
+
+      - name: Sign with the BlueRoute key
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/blue-route.apk"
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
+            echo "::error::Add ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD to the android-release environment (DEPLOY.md, section 4). Nothing was published."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/signing-key.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 -di > "$key"
+          signer=$(ls "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"/build-tools/*/apksigner | sort -V | tail -1)
+          if ! "$signer" sign --ks "$key" --ks-type PKCS12 --ks-key-alias blueroute --ks-pass env:SIGNING_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/blue-route.apk" "$RUNNER_TEMP/apk/app-release.apk"; then
+            echo "::error::Couldn't sign the app: check that ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD were made together. Nothing was published."
+            exit 1
+          fi
+          # The certificate is public: it's in every APK. Compare the
+          # fingerprint with the one noted when the key was made.
+          certs=$("$signer" verify --print-certs "$RUNNER_TEMP/blue-route.apk")
+          grep -E "certificate (DN|SHA-256)" <<<"$certs"
+          grep -q "certificate DN:.*CN=BlueRoute" <<<"$certs" || { echo "::error::The APK isn't signed with the BlueRoute key. Nothing was published."; exit 1; }
+
+      - name: Publish to the "Android app" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SERVER: ${{ needs.apk.outputs.server }}
+          RUNTIME: ${{ needs.apk.outputs.runtime }}
+        run: |
           notes=$(printf 'Built from %s on %s UTC. Server: %s. Runtime: %s.\n\nTo install: open this page on the Android phone, tap blue-route.apk, and allow installing from your browser when asked.' \
-            "${GITHUB_SHA::7}" "$(date -u +'%d %b %Y %H:%M')" "${EXPO_PUBLIC_API_URL:-none}" "${RUNTIME_VERSION:-no over-the-air updates}")
+            "${GITHUB_SHA::7}" "$(date -u +'%d %b %Y %H:%M')" "${SERVER:-none}" "${RUNTIME:-no over-the-air updates}")
           if gh release view android-latest >/dev/null 2>&1; then
             gh release upload android-latest "$RUNNER_TEMP/blue-route.apk" --clobber
             gh release edit android-latest --notes "$notes"
