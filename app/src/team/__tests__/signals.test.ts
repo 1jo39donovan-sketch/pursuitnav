@@ -163,6 +163,20 @@ describe("stress-test fixes (4 Dec)", () => {
     expect(liveEmers([old, newer, other], NOW).map((e) => e.emer.id)).toEqual([newer.id, other.id]);
   });
 
+  it("finding 15: one phone's EMERs for two colleagues are both live", () => {
+    const forA = sig({ sig: "emer", place: here, onCs: "TEST-7" }, "t2", NOW - 120_000);
+    const forB = sig({ sig: "emer", place: here, onCs: "TEST-8" }, "t2", NOW - 10_000);
+    expect(liveEmers([forA, forB], NOW).map((e) => e.who)).toEqual(["TEST-8", "TEST-7"]);
+  });
+
+  it("finding 15: standing down the newer raise for someone doesn't bring back the older one", () => {
+    const old = sig({ sig: "emer", place: here, onCs: "TEST-7" }, "t2", NOW - 120_000);
+    const newer = sig({ sig: "emer", place: here, onCs: "test 7" }, "t2", NOW - 10_000);
+    const end = sig({ sig: "emer-end", ref: newer.id }, "t2", NOW - 5_000);
+    expect(liveEmers([old, newer], NOW).map((e) => e.emer.id)).toEqual([newer.id]);
+    expect(liveEmers([old, newer, end], NOW)).toEqual([]);
+  });
+
   it("B15: an EMER that ran out by itself is said to have ended automatically", () => {
     const m = { id: "x", from: "t6", blob: "", at: NOW - 3600_000, expiresAt: NOW - 1 };
     const e = { ...sig({ sig: "emer", place: here, onCs: "TEST-6" }, "t6"), ...m };

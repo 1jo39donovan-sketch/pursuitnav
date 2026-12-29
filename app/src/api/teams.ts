@@ -106,7 +106,13 @@ export async function postMessage(
     body: JSON.stringify({ memberId, token, blob, keepMs, ...(requestId ? { requestId } : {}) }),
   });
   if (res.status === 404) throw new NoTeamError("This team has ended.");
-  if (res.status === 403) throw new TeamError("Not sent: this phone isn't in the team yet. Try again in a moment.");
+  // Worth sending again with the same request ID (stored once whatever), so
+  // these are "unsure", and retried (finding 14): this phone not in the team
+  // (it was away over 10 minutes; its next share puts it back), too many
+  // requests, or a server error.
+  if (res.status === 403)
+    throw new TeamError("Not sent yet: this phone is rejoining the team. Trying again.", true);
+  if (res.status === 429 || res.status >= 500) throw new TeamError(`Not sent yet (${res.status}). Trying again.`, true);
   if (!res.ok) throw new TeamError(`Not sent (${res.status}). Use your radio if it's urgent.`);
 }
 

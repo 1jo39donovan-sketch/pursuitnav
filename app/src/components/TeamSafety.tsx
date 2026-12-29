@@ -30,6 +30,7 @@ import { addressOf } from "../location/whereDetails";
 import type { MessagePlace } from "../team/messages";
 import { emerHeadline, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
 import { ALREADY_ASKING, locateRow } from "../team/locateRow";
+import { failedText } from "../team/sendOnce";
 import { useSession } from "../session/SessionProvider";
 import { store } from "../storage/store";
 import { useTeam } from "../team/TeamProvider";
@@ -761,7 +762,9 @@ export function TeamAlerts() {
                     accessibilityRole="button"
                     onPress={() => {
                       close(alert.emer.id);
-                      void team.respond(alert.emer.id).catch(() => {});
+                      void team
+                        .respond(alert.emer.id)
+                        .catch((x: unknown) => team.notify(failedText("Responding", x, "Use your radio.")));
                       routeTo(alert.emer.place!, `emer-${alert.emer.id}`, `EMER ${alert.who}`);
                     }}
                     style={styles.alertPrimary}
@@ -790,7 +793,13 @@ export function TeamAlerts() {
                         const id = alert.emer.id;
                         close(id);
                         setConfirmStand(null);
-                        void team.standDown(id).catch(() => {});
+                        void team
+                          .standDown(id)
+                          .catch((x: unknown) =>
+                            team.notify(
+                              failedText("Stand-down", x, "Stand down again from the Team list, or use your radio."),
+                            ),
+                          );
                       }}
                       style={[styles.alertSecondary, styles.flex]}
                     >
@@ -884,7 +893,9 @@ export function TeamAlerts() {
                 label="Join search"
                 variant="primary"
                 onPress={() => {
-                  void team.joinSearch(invite.search.id).catch(() => {});
+                  void team
+                    .joinSearch(invite.search.id)
+                    .catch((x: unknown) => team.notify(failedText("Join search", x, "Join again from the Team list.")));
                   routeTo(invite.search.place!, `search-${invite.search.id}`);
                 }}
               />

@@ -37,5 +37,16 @@ export async function sendOnce(post: () => Promise<void>, arrived: () => Promise
   return "unconfirmed";
 }
 
+/**
+ * What the crew is told when an action from an alert (which closes as it's
+ * tapped) didn't go (finding 14): unconfirmed ones are still being tried, and
+ * their outcome follows; a refusal says why, and where to try again.
+ */
+export function failedText(what: string, err: unknown, again: string): string {
+  if (err instanceof TeamError && err.unsure) return `${what}: couldn't confirm yet, checking again.`;
+  const why = err instanceof Error && err.message ? ` ${err.message}` : "";
+  return `${what} not sent.${why} ${again}`.trim();
+}
+
 /** What the crew is told while an action is unconfirmed. */
 export const UNCONFIRMED = "Couldn't confirm: checking again.";

@@ -174,20 +174,23 @@ export interface EmerState {
   imResponding: boolean;
 }
 
-/** EMERs still live (not stood down, not run out), newest first. */
 /**
  * EMERs still live (not stood down, not run out), newest first. One per
- * sender: a new raise from the same phone replaces its older one (B16,
- * stress test 4 Dec: one phone had five live EMERs).
+ * sender and person it's about: a new raise from the same phone for the same
+ * person replaces its older one (B16, stress test 4 Dec: one phone had five
+ * live EMERs), and standing it down doesn't bring the older one back. One
+ * phone raising for two colleagues keeps both (finding 15).
  */
 export function liveEmers(signals: readonly Signal[], now: number): EmerState[] {
   const ended = new Set(signals.filter((s) => s.sig === "emer-end").map((s) => s.ref));
-  const newestFrom = new Map<string, Signal>();
+  const newest = new Map<string, Signal>();
   for (const s of signals) {
-    if (s.sig !== "emer" || ended.has(s.id) || s.expiresAt <= now) continue;
-    const had = newestFrom.get(s.from);
-    if (!had || s.at > had.at) newestFrom.set(s.from, s);
+    if (s.sig !== "emer" || s.expiresAt <= now) continue;
+    const key = `${s.from}|${emerSubject(s)}`;
+    const had = newest.get(key);
+    if (!had || s.at > had.at) newest.set(key, s);
   }
+  const newestFrom = new Map([...newest].filter(([, s]) => !ended.has(s.id)));
   return [...newestFrom.values()]
     .sort((a, b) => b.at - a.at)
     .map((emer) => {
@@ -400,4 +403,9 @@ export function signalFeatures(
       properties: { id: `emer:${e.emer.id}`, name: "EMER", emer: true },
     });
   return out;
+}
+
+/** Who an EMER is about, for telling two apart: the colleague it was raised for, else the sender. */
+function emerSubject(s: Signal): string {
+  return (s.onCs || s.cs || "").trim().replace(/[\s-]+/g, "").toUpperCase();
 }

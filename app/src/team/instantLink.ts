@@ -10,7 +10,7 @@ export const LINK_RETRY_MS = 15_000;
 const TOO_QUICK_MS = 1_000;
 
 export interface LinkDeps {
-  /** The server's wait: the team's version once it moves past `since` (or after ~25 s); null if it can't. Throws once the team has ended. */
+  /** The server's wait: the team's version once it moves past `since` (or after ~25 s); null if it can't. Throws if the server has no such team. */
   wait: (since: number) => Promise<number | null>;
   /** Something was posted or withdrawn: load the team now. */
   changed: () => void;
@@ -19,16 +19,28 @@ export interface LinkDeps {
   now: () => number;
 }
 
-/** Runs until `stopped()`, or the team has ended (the 15-second check then says so). */
+/**
+ * Runs until `stopped()` (this phone leaves the team, or it ends). The server
+ * having no such team isn't the end of it (finding 12): the first wait can
+ * come before the starter has made the team, a joiner can type the code
+ * early, and a restarted server forgets teams until a phone remakes them. So
+ * it waits and asks again; the 15-second check decides when a team has ended.
+ */
 export async function keepLinked(d: LinkDeps): Promise<void> {
   let since = -1;
+  // The server had no such team: once it has (made or remade), load it at once.
+  let lost = false;
   while (!d.stopped()) {
     const asked = d.now();
     let version: number | null;
     try {
       version = await d.wait(since);
     } catch {
-      return;
+      if (d.stopped()) return;
+      since = -1;
+      lost = true;
+      await d.pause(LINK_RETRY_MS);
+      continue;
     }
     if (d.stopped()) return;
     if (version == null) {
@@ -38,7 +50,8 @@ export async function keepLinked(d: LinkDeps): Promise<void> {
     if (version !== since) {
       // The first answer only says where the team is now; any later change
       // (a post, or a server restart starting it again from 0) is news.
-      if (since !== -1) d.changed();
+      if (since !== -1 || lost) d.changed();
+      lost = false;
       since = version;
     } else if (d.now() - asked < TOO_QUICK_MS) {
       await d.pause(LINK_RETRY_MS);

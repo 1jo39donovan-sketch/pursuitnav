@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
-import { NoSuchTeamError, randomId, TeamStore } from "../../src/teams.js";
+import { fairTrim, MAX_MESSAGES, NoSuchTeamError, randomId, TeamStore } from "../../src/teams.js";
 
 const T = "t".repeat(40);
 const OTHER = "o".repeat(40);
@@ -329,5 +329,35 @@ describe("an EMER reaches the team at once (5 Dec: over 15 s before)", () => {
     const gone = await app.inject({ method: "GET", url: `/v1/teams/${randomId()}/wait?since=0` });
     expect(gone.statusCode).toBe(404);
     await app.close();
+  });
+});
+
+describe("finding 32: a busy member can't push out another's EMER", () => {
+  it("over the cap, the oldest message of whoever holds the most goes", () => {
+    const msgs = [
+      { id: "emer", from: "quiet", at: 1 },
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `seen${i}`, from: "busy", at: 2 + i })),
+    ];
+    const kept = fairTrim(msgs, 6);
+    expect(kept.map((m) => m.id)).toEqual(["emer", "seen5", "seen6", "seen7", "seen8", "seen9"]);
+  });
+
+  it("under the cap, nothing goes", () => {
+    const msgs = [{ id: "a", from: "x", at: 1 }];
+    expect(fairTrim(msgs, MAX_MESSAGES)).toBe(msgs);
+  });
+
+  it("the store keeps a quiet member's EMER however much a busy one posts", () => {
+    const store = new TeamStore();
+    const id = randomId();
+    const quiet = randomId();
+    const busy = randomId();
+    store.put(id, quiet, T, "blob", true);
+    store.put(id, busy, OTHER, "blob");
+    const emer = store.postMessage(id, quiet, T, "emer-blob", 3600_000);
+    for (let i = 0; i < MAX_MESSAGES + 50; i++) store.postMessage(id, busy, OTHER, `seen-${i}`, 3600_000);
+    const team = store.get(id);
+    expect(team.messages).toHaveLength(MAX_MESSAGES);
+    expect(team.messages.some((m) => m.id === emer.id)).toBe(true);
   });
 });
