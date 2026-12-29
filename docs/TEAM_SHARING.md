@@ -126,3 +126,23 @@ Limits: all of it needs BlueRoute open on the phone (no background location or p
 ## Teams last 12 hours (4 December 2026)
 
 A team ends 12 hours after it is started (it was a week). The server then deletes it with everything in it: positions, drives, messages, Locates, EMERs and area searches. It keeps only the team's hashed ID for a day, so the same code can't start it again (not even the starter's phone, which otherwise remakes a team after a server restart). Every phone in the team wipes its own copy at the same moment, even with no signal: the end time is kept on the phone and never moved later, so a server restart (which remakes the team with a fresh 12 hours) doesn't extend it. The crew's callsign, profile and settings are untouched. Session then says the team ended and its data was deleted.
+
+## Changing the code, and removing someone (29 December 2026)
+
+Session → Team → Manage team, on the phone that started the team. Code: `app/src/team/codeChange.ts` (the rules, tested), `move` in `server/src/teams.ts`.
+
+- **Change team code**: the team gets a new code, and the old one stops working at once.
+- **Remove** (on a callsign): the same, without that phone. Its app then says it couldn't rejoin and to ask for the new code.
+- **Everyone else moves by themselves**, usually within a second or two. The starter's phone seals the new code with the old one, and the server hands it only to the phones that are staying. The server can't read either code.
+- **What carries on**: live EMERs, cautions, notes and searches from those staying, and the 12-hour end time. An EMER sent just as the code changes still arrives. Positions come back with each phone's next share.
+- **Who needs the new code by hand**: a phone on an app version from before this, or one that had already dropped off the list (over 10 minutes away) before the starter's phone last opened BlueRoute.
+- **Limits**: a team's code can change 20 times in its 12 hours, and one connection can make 10 changes a minute.
+- **If the starter has left the team**, nobody can change its code: start a new team.
+
+A team is loaded with the member's own token, which newer apps send. While a phone on an older version is in the team, the team still loads without one, so that phone keeps working.
+
+### Retest (three phones, A starts the team)
+
+1. A removes C: B stays in the team without touching anything, and C says it couldn't rejoin.
+2. B raises an EMER, then A changes the code: the EMER stays live on both.
+3. Lock B for 15 minutes, change the code on A, unlock B: B moves by itself.

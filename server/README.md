@@ -13,7 +13,11 @@ Each route has `durationS`, `distanceM`, `shape` (`[lng, lat]` points) and turn-
 
 `POST /v1/follow` with `{"from": {...}, "track": [[lng, lat], ...]}` returns `{"route", "joinedAtM"}`: a colleague's way in, from here (team sessions). The route lists restrictions like a blue-light route; a track that goes the wrong way down a one-way street is refused (422 `follow-refused`).
 
-`PUT /v1/teams/:teamId/members/:memberId` `{token, blob}`, `GET /v1/teams/:teamId`, `DELETE …/members/:memberId` `{token}`: team sessions. Blobs are sealed on the phones; the server keeps them in memory only, for at most a week.
+`PUT /v1/teams/:teamId/members/:memberId` `{token, blob}`, `GET /v1/teams/:teamId`, `DELETE …/members/:memberId` `{token}`: team sessions. Blobs are sealed on the phones; the server keeps them (with a saved copy on its own disk) until the team ends, 12 hours after it starts.
+
+`GET /v1/teams/:teamId` and `GET …/wait` are for the team's members: `Authorization: Bearer <memberId>.<token>`. App versions from before this send no header; while a phone running one is in a team, requests without the header are still answered for that team (`checkReader` in `src/teams.ts`). Once no such versions are in use, that allowance can go.
+
+`POST /v1/teams/:teamId/move` `{memberId, token, to, keep, sealedCode, before}`: changes the team's code, or removes someone. Only for the member that started the team. The team moves to the ID `to` with the members in `keep`; each of them gets `sealedCode` (the new code, sealed with the old one) the next time it loads the old ID. Safe to send twice.
 
 `POST /v1/teams/:teamId/messages` `{memberId, token, blob, keepMs?}` and `DELETE …/messages/:messageId` `{memberId, token}`: team messages (a place to go, a caution, a note). Sealed on the sender's device like member blobs; only a member can post, only the sender can withdraw; kept in memory for at most 12 hours (`keepMs` is capped) and returned to members in `GET /v1/teams/:teamId` as `messages`.
 
@@ -36,7 +40,7 @@ Both route responses avoid roads TfL lists as fully closed (`src/closures.ts`) a
 ### Who may call it
 
 - **Browsers:** only our own web pages (`bluerouteapp.com`, `www.bluerouteapp.com`, the GitHub Pages copy and local development) get CORS headers. Set `CORS_ORIGINS` (comma-separated) to change the list. The phone apps send no `Origin` and aren't affected.
-- **Rate limit:** 600 requests a minute per address, then `429 rate-limited` with `Retry-After: 60`. Set `RATE_LIMIT_PER_MINUTE` to change it, or `0` to turn it off. `/health` is never limited. Counts are kept in memory for the current minute only; addresses are never logged or stored. The address is the one Caddy forwards (or Cloudflare's `CF-Connecting-IP`).
+- **Rate limit:** 600 requests a minute per address, then `429 rate-limited` with `Retry-After: 60`. Set `RATE_LIMIT_PER_MINUTE` to change it, or `0` to turn it off. `/health` is never limited. Counts are kept in memory for the current minute only; addresses are never logged or stored. The address is the one Caddy sees, never a header the caller sends.
 - **Starts inside a park or estate:** if a start or destination snaps to a small island of roads with no way off, the route is tried again snapping only to roads that reach at least 500 junctions (Valhalla `minimum_reachability`).
 
 ### Places
@@ -132,7 +136,7 @@ server/scripts/smoke-london.sh https://$DOMAIN --address "10 Downing Street" --b
 
 The server keeps itself up to date (`scripts/cron.sh` writes its schedule; install and every update re-apply it):
 
-- **Code, every 5 minutes** (`scripts/update.sh`): with nothing new on `main` it stops in a second. With a new commit it takes it, rebuilds the API, restarts, and runs `scripts/check-server.sh` (health, a London route, address search). If the checks fail it goes back to the version it was running, writes the failed commit to `data/update-failed` and doesn't try that commit again; the next commit on `main` gets its own try. Log: `/var/log/blue-route-update.log`. A merge is live about 5 minutes later; `GET /health` shows the `version` (commit) running.
+- **Code, every 5 minutes** (`scripts/update.sh`): with nothing new on `main` it stops in a second. With a new commit it waits until GitHub's CI has passed on that commit, then takes it, rebuilds the API, restarts, and runs `scripts/check-server.sh` (health, a London route, address search). If the checks fail it goes back to the version it was running, writes the failed commit to `data/update-failed` and doesn't try that commit again; the next commit on `main` gets its own try. Log: `/var/log/blue-route-update.log`. A merge is live about 5 to 10 minutes later; to take one without waiting for CI, run `SKIP_CI_CHECK=1 bash server/scripts/update.sh` on the server; `GET /health` shows the `version` (commit) running.
 - **Map, places and house-number search, daily 03:15** (`scripts/rebuild-tiles.sh` → `scripts/fetch-data.sh`): GitHub builds them every Sunday (the "Map data" workflow, `.github/workflows/data.yml`) and publishes a `data-YYYYMMDD-HHMM` release; the server downloads the newest, checks the SHA-256 sums, unpacks it beside the live data, swaps it in and runs the same checks, going back to the previous map if they fail. Usually there's nothing new and it stops at once. A new server gets its data the same way in a few minutes (`install.sh`). The server builds them itself only when it can't use GitHub's (no release, a region other than London in `PBF_URL`, or learned speeds): `build-map.sh` (= `map-build.sh` + `map-switch.sh`) and `build-geocoder.sh` (= `geocoder-import.sh` + `geocoder-switch.sh`), on Sundays. `GET /health` shows the live release (`data`).
 - **Operating system security fixes, daily** (unattended-upgrades).
 

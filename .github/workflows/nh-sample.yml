@@ -16,6 +16,8 @@ permissions:
 jobs:
   sample:
     runs-on: ubuntu-24.04
+    # The keys are in the "server" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
+    environment: server
     timeout-minutes: 20
     env:
       KEY: ${{ secrets.NATIONAL_HIGHWAYS_KEY }}

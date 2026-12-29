@@ -3,7 +3,11 @@
 // locked phone in a tunnel, where neither a timer nor a position ends a wait.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { randomBytes } from "node:crypto";
+
 import { TeamError } from "../../api/teams";
+import { newCodeFor, openMessage } from "../codeChange";
+import { newTeamCode, normaliseCode, seal, teamKeys } from "../crypto";
 import { deliverOnce, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "../sendOnce";
 import { addressKeepMs, SIGNAL_KEEP_MS, liveEmers, liveSearches, toSignal, withAddresses, type Signal, type SignalBody } from "../signals";
 
@@ -191,6 +195,22 @@ describe("the address that follows", () => {
     expect(addressKeepMs("emer", NOW, NOW)).toBe(59 * 60_000);
     // The phone's clock put back meanwhile: still no longer than the EMER.
     expect(addressKeepMs("emer", NOW, NOW - 3600_000)).toBe(59 * 60_000);
+  });
+
+  it("still joins its EMER when the team's code changes before it's sent", () => {
+    const random = (n: number) => new Uint8Array(randomBytes(n));
+    const old = normaliseCode(newTeamCode(random))!;
+    const oldKey = teamKeys(old).key;
+    const { code } = newCodeFor(old, [], random);
+    const read = (id: string, blob: string, earlier: Uint8Array[]) =>
+      toSignal({ id, from: "ann", blob, at: NOW - 1000, expiresAt: NOW + 3600_000 }, openMessage(teamKeys(code).key, earlier, blob), "me", NOW);
+    // Both sealed with the code the EMER went out on: the sender hadn't moved yet.
+    const emer = seal(oldKey, { v: 1, cs: "ann", to: null, sig: "emer", place: spot, rid: "r1" }, random);
+    const address = seal(oldKey, { v: 1, cs: "ann", to: null, sig: "address", ref: "r1", place: { ...spot, label: "Holloway Road" } }, random);
+    const list = withAddresses([read("a", emer, [oldKey])!, read("b", address, [oldKey])!]);
+    expect(liveEmers(list, NOW)[0]!.emer.place!.label).toBe("Holloway Road");
+    // Without the earlier code, neither opens.
+    expect(read("b", address, [])).toBeNull();
   });
 
   it("is only taken from whoever sent the EMER", () => {

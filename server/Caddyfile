@@ -12,6 +12,19 @@
 # ALSO_SERVE (.env, optional): more names for the same server, space-separated,
 # e.g. the old address while apps move to a new one. Each gets its own certificate.
 {$DOMAIN} {$ALSO_SERVE} {
+	# HTTPS only from now on, for this name (browsers remember it for a year),
+	# and the usual limits for the few pages served here: no scripts, no
+	# framing, no guessing at file types. They don't affect the app's requests.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		-Server
+		-Via
+		defer
+	}
 	encode gzip
 	reverse_proxy api:3000 {
 		# Never passed on: the API limits requests by the address Caddy sees,

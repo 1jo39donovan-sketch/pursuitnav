@@ -35,11 +35,12 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The keys are in the "release" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
+    environment: release
     defaults:
       run:
         working-directory: app
     env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -49,6 +50,8 @@ jobs:
 
       - name: Check settings
         id: settings
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::notice::No EXPO_TOKEN secret, so no over-the-air update: phones get this change by installing the next APK (DEPLOY.md, App updates)."
@@ -80,6 +83,8 @@ jobs:
 
       - name: Link the Expo project
         if: steps.settings.outputs.skip != 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           bash scripts/link-updates.sh
           rv=$(npx expo-updates runtimeversion:resolve --platform android | python3 -c 'import json, sys; print(json.load(sys.stdin)["runtimeVersion"])')
@@ -89,6 +94,7 @@ jobs:
       - name: Publish the update
         if: steps.settings.outputs.skip != 'true'
         env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_PUBLIC_API_URL: https://${{ vars.SERVER_DOMAIN }}
         run: |
           sha=$(git rev-parse --short HEAD)
