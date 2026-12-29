@@ -12,6 +12,7 @@ import { AppState } from "react-native";
 
 import { serverJson } from "../api/http";
 import { API_URL, region } from "../config";
+import { keepFilesOutOfBackups } from "../storage/backups";
 import { store } from "../storage/store";
 import {
   isManifest,
@@ -149,6 +150,7 @@ export function OfflineMapProvider({ children }: { children: ReactNode }) {
     const dir = folder(m.version);
     try {
       dir.create({ intermediates: true, idempotent: true });
+      keepFilesOutOfBackups();
       store.setSetting("offlineMapPending", JSON.stringify(m));
       const left = stillToFetch(m, (p) => sizeOnPhone(m.version, p));
       let done = m.bytes - left.bytes;
@@ -212,6 +214,7 @@ export function OfflineMapProvider({ children }: { children: ReactNode }) {
         } else {
           await File.downloadFileAsync(url, target, { idempotent: true });
         }
+        keepFilesOutOfBackups();
         if (sizeOnPhone(m.version, f.path) !== f.bytes) {
           throw new Error("A file of the offline map came down damaged. Download again.");
         }

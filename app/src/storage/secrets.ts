@@ -8,7 +8,7 @@ import { store } from "./store";
 // to another phone or restored from a backup.
 const options = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 
-export const { getSecret, setSecret } = createSecrets(store, {
+export const { getSecret, setSecret, storageFailed } = createSecrets(store, {
   getItem: (key) => SecureStore.getItem(key, options),
   setItem: (key, value) => SecureStore.setItem(key, value, options),
 });

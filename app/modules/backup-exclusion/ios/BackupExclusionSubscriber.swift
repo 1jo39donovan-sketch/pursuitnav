@@ -6,8 +6,9 @@ import ExpoModulesCore
  library's own store (Application Support). Each item in those two folders is
  marked; marking a folder covers what's in it.
 
- Done when the app opens, as soon as anything is added to either folder, and
- when the app leaves the screen, because iOS clears the mark on some file operations.
+ Done when the app opens, as soon as anything is added to either folder, after
+ the app saves a file (BackupExclusionModule) and when it leaves the screen,
+ because iOS clears the mark on some file operations.
  */
 public class BackupExclusionSubscriber: ExpoAppDelegateSubscriber {
   private static let queue = DispatchQueue(label: "blueroute.backup-exclusion", qos: .utility)
@@ -52,7 +53,7 @@ public class BackupExclusionSubscriber: ExpoAppDelegateSubscriber {
     }
   }
 
-  private static func excludeAll() {
+  static func excludeAll() {
     folders.forEach { Self.exclude($0) }
   }
 

@@ -48,7 +48,9 @@ describe("team codes in secure storage", () => {
     expect(p.launch().getSecret("teamCode")).toBe("ABCD2345");
     expect(p.db.get("teamCode")).toBe("ABCD2345");
     p.state.broken = false;
-    expect(p.launch().getSecret("teamCode")).toBe("ABCD2345");
+    const s = p.launch();
+    expect(s.getSecret("teamCode")).toBe("ABCD2345");
+    expect(s.storageFailed()).toBe(false);
     expect(p.db.get("teamCode")).toBe("");
   });
 
@@ -73,6 +75,19 @@ describe("team codes in secure storage", () => {
     p.state.broken = false;
     expect(p.launch().getSecret("teamCode")).toBe("");
     expect(p.secure.get("teamCode")).toBe("");
+  });
+
+  it("says when secure storage fails, so the crew can be told", () => {
+    const p = phone({ teamCode: "ABCD2345" });
+    p.state.broken = true;
+    const moving = p.launch();
+    moving.getSecret("teamCode");
+    expect(moving.storageFailed()).toBe(true);
+    const joining = p.launch();
+    joining.setSecret("teamCode", "NEWCODE2");
+    expect(joining.storageFailed()).toBe(true);
+    joining.setSecret("teamCode", "");
+    expect(joining.storageFailed()).toBe(false);
   });
 
   it("doesn't rejoin a team left in the Keychain by a deleted install", () => {

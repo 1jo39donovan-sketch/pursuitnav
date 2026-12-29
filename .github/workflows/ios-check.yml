@@ -16,7 +16,7 @@ on:
     paths:
       - app/plugins/**
       - app/modules/**
-      - app/scripts/check-ios-plist.js
+      - app/scripts/check-ios-*
       - app/package.json
       - app/package-lock.json
       - app/app.json
@@ -25,7 +25,7 @@ on:
     paths:
       - app/plugins/**
       - app/modules/**
-      - app/scripts/check-ios-plist.js
+      - app/scripts/check-ios-*
       - app/package.json
       - app/package-lock.json
       - app/app.json
@@ -45,8 +45,6 @@ jobs:
     defaults:
       run:
         working-directory: app
-    env:
-      SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -58,8 +56,10 @@ jobs:
 
       - name: Generate the iOS project
         run: |
-          export EXPO_PUBLIC_API_URL="https://${SERVER_DOMAIN:-api.bluerouteapp.com}"
-          export EXPO_PUBLIC_BUILD_ID="${GITHUB_SHA::7} ios-check"
+          # A stand-in server on this machine (scripts/check-ios-server.py), so a
+          # check never reaches the live one.
+          echo "EXPO_PUBLIC_API_URL=http://127.0.0.1:8790" >> "$GITHUB_ENV"
+          echo "EXPO_PUBLIC_BUILD_ID=${GITHUB_SHA::7} ios-check" >> "$GITHUB_ENV"
           # The newest Xcode on the machine: Expo's own App Store builds use a current one.
           newest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
           [ -n "$newest" ] && sudo xcode-select -s "$newest"
@@ -81,9 +81,10 @@ jobs:
           ws=$(ls -d *.xcworkspace | head -1)
           scheme=$(basename "$ws" .xcworkspace)
           echo "Workspace $ws, scheme $scheme"
+          # "-" signs for this machine only: no account, but the Keychain needs it.
           if ! xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1; then
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build > build.log 2>&1; then
             # The lines that say what went wrong, not the end of a long log.
             grep -n -E "error:|ERROR|fatal|failed" build.log | grep -v "Disabling previews" | head -40
             grep -n -B3 -A25 "Build ExpoModulesJSI" build.log | grep -v "^[0-9]*-note:" | head -80
@@ -127,36 +128,10 @@ jobs:
             exit 1
           fi
 
-      # Everything the app keeps (database, offline map, search files) is in
-      # Documents, and must be marked to stay out of the phone's backups.
-      - name: Check the app's files stay out of backups
-        working-directory: app
-        run: |
-          data=$(xcrun simctl get_app_container booted com.blueroute.patrol data)
-          ls -la "$data/Documents" "$data/Documents/SQLite"
-          [ -f "$data/Documents/SQLite/blueroute.db" ] || { echo "::error::No database where it's expected: update this check."; exit 1; }
-          # A file and a folder that appear while the app is open, as downloads do.
-          touch "$data/Documents/check.txt"; mkdir -p "$data/Documents/check-folder"; sleep 3
-          swift scripts/check-ios-backup.swift "$data"
-
-      # As on Android (check-android.sh): a team saved in the database by an
-      # older version moves to the Keychain, and is still there next time.
-      # The code is made up: the server only ever answers "no such team".
-      - name: Check a team moves to secure storage
-        run: |
-          app=com.blueroute.patrol
-          db="$(xcrun simctl get_app_container booted $app data)/Documents/SQLite/blueroute.db"
-          setting() { sqlite3 "$db" "SELECT value FROM settings WHERE key='$1'"; }
-          xcrun simctl terminate booted $app || true
-          sqlite3 "$db" "INSERT OR REPLACE INTO settings VALUES ('teamCode','TESTTESTTESTTESTTESTTEST'),('teamMember','00000000000000000000000000000000'),('teamToken','test-token'),('signedOff','1');"
-          for launch in 1 2; do
-            xcrun simctl launch booted $app
-            sleep 25
-            xcrun simctl terminate booted $app
-            [ -z "$(setting teamCode)$(setting teamToken)" ] || { echo "::error::Launch $launch: the team code or token is still in the database"; exit 1; }
-            [ "$(setting teamCodeSecure)$(setting teamTokenSecure)" = 11 ] || { echo "::error::Launch $launch: the team was lost instead of moved"; exit 1; }
-          done
-          echo "Moved, and still there on the next launch."
+      # The app's files stay out of the phone's backups, and team codes are in
+      # its secure storage.
+      - name: Check what the app keeps on the phone
+        run: bash scripts/check-ios-storage.sh
 
       - name: Print a small copy of the screenshot
         if: always()

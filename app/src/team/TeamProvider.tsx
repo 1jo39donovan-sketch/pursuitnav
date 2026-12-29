@@ -48,7 +48,7 @@ import { CAUTION_NEAR_CLIPS } from "../navigation/teamClips";
 import { BOROUGHS } from "../search/boroughs";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
-import { getSecret, setSecret } from "../storage/secrets";
+import { getSecret, setSecret, storageFailed } from "../storage/secrets";
 import { store } from "../storage/store";
 import { codeIn, formatCode, newTeamCode, normaliseCode, open, randomHex, seal, teamKeys } from "./crypto";
 import {
@@ -380,6 +380,17 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [expiresAt]);
   // The last team ended on time and its data was wiped from this phone: said once on Session.
   const [teamEnded, setTeamEnded] = useState(false);
+  // Secure storage failed: nothing is lost yet, but it could be when the app closes.
+  useEffect(() => {
+    if (!code || !storageFailed()) return;
+    const id = "secure-storage";
+    const text = "Couldn't save your team securely on this phone. Keep the team code: you may need it if BlueRoute closes.";
+    const t = setTimeout(
+      () => setNotices((n) => [{ id, text, at: Date.now(), kind: "info" }, ...n.filter((x) => x.id !== id)]),
+      0,
+    );
+    return () => clearTimeout(t);
+  }, [code]);
   // On duty (Android): signed on in a running team keeps it all going with the
   // screen locked, under the "BlueRoute: on duty" notice.
   const onDuty = onDutyNow({ code, signedOff, status });

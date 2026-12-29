@@ -25,6 +25,8 @@ export interface Secrets {
   getSecret(key: SecretKey): string;
   /** "" clears it. */
   setSecret(key: SecretKey, value: string): void;
+  /** Secure storage refused something this launch, so the crew should be told. */
+  storageFailed(): boolean;
 }
 
 const noteKey = (key: SecretKey) => `${key}Secure`;
@@ -42,9 +44,13 @@ export function createSecrets(settings: Settings, secure: Secure): Secrets {
 
   // Read from the phone once a launch: the team screen asks on every draw.
   const known = new Map<SecretKey, string>();
+  // What it wouldn't take, until it does.
+  const unkept = new Set<SecretKey>();
 
   const setSecret = (key: SecretKey, value: string) => {
     const kept = keep(key, value);
+    if (kept || !value) unkept.delete(key);
+    else unkept.add(key);
     // Secure storage unavailable: kept until the app closes, never written to
     // the database. The crew joins again with the code next time.
     settings.setSetting(noteKey(key), kept && value ? "1" : "");
@@ -54,6 +60,7 @@ export function createSecrets(settings: Settings, secure: Secure): Secrets {
 
   return {
     setSecret,
+    storageFailed: () => unkept.size > 0,
     getSecret(key) {
       const had = known.get(key);
       if (had !== undefined) return had;
@@ -63,7 +70,10 @@ export function createSecrets(settings: Settings, secure: Secure): Secrets {
       const before = settings.getSetting(key);
       if (before) {
         if (keep(key, before)) setSecret(key, before);
-        else known.set(key, before);
+        else {
+          known.set(key, before);
+          unkept.add(key);
+        }
         return before;
       }
       try {

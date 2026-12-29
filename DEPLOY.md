@@ -63,9 +63,9 @@ The Android app is signed with BlueRoute's own key, so only builds of `main` can
 3. Under **Deployment branches and tags**, choose **Selected branches and tags**, then add one rule, for the branch `main`.
 4. In the same environment, under **Environment secrets** (not repository secrets), add `ANDROID_SIGNING_KEY` with the contents of `ANDROID_SIGNING_KEY.txt`, and `ANDROID_SIGNING_KEY_PASSWORD` with the contents of `ANDROID_SIGNING_KEY_PASSWORD.txt`.
 5. Put the folder's files in your password manager with the fingerprint, check they open there, then delete the folder. GitHub never shows a secret again, so this is the only copy you can read.
-6. After the next build of `main`, the "Sign with the BlueRoute key" step must show the same fingerprint.
+6. Set `KEY_SHA256` in `.github/workflows/android.yml` to the fingerprint. A build signed with any other key is never published.
 
-Without the two secrets, a build of `main` publishes nothing. If the key is lost or changed, phones have to uninstall and reinstall the app, which deletes their log.
+Without the two secrets or the fingerprint, a build of `main` publishes nothing. If the key is lost or changed, phones have to uninstall and reinstall the app, which deletes their log.
 
 ## 5. App updates (recommended, free)
 

@@ -28,6 +28,10 @@ open_app() {
 }
 
 adb root >/dev/null; sleep 3; adb wait-for-device
+# No network: a check mustn't reach the live server, or count as an install.
+adb shell cmd connectivity airplane-mode enable
+for _ in 1 2 3 4 5; do adb shell ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 || { offline=1; break; }; sleep 2; done
+[ "${offline:-}" = 1 ] || fail "Couldn't turn the emulator's network off"
 adb install -r "$apk" >/dev/null
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant "$app" "android.permission.$p"; done
 
@@ -46,7 +50,7 @@ out=$(adb shell bmgr backupnow "$app" | tr -d '\r'); echo "$out"
 grep -q "Package $app with result: Backup is not allowed" <<<"$out" || fail "Android didn't refuse to back BlueRoute up"
 
 echo "== A team joined before secure storage"
-# Made up, and no team has it: the server only ever answers "no such team".
+# Made up: no team has it.
 code=TESTTESTTESTTESTTESTTEST
 adb shell am force-stop "$app"
 owner=$(adb shell stat -c %u:%g "$db" | tr -d '\r')

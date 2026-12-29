@@ -167,6 +167,9 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
           SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+          # The key's fingerprint, from tools/new-android-key.sh. Not secret: it's
+          # in every APK. Nothing is published until it's here, or if it differs.
+          KEY_SHA256: ""
         run: |
           if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
             echo "::error::Add ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD to the release environment (DEPLOY.md, section 4). Nothing was published."
@@ -182,11 +185,17 @@ jobs:
             echo "::error::Couldn't sign the app: check that ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD were made together. Nothing was published."
             exit 1
           fi
-          # The certificate is public: it's in every APK. Compare the
-          # fingerprint with the one noted when the key was made.
           certs=$("$signer" verify --print-certs "$RUNNER_TEMP/blue-route.apk")
           grep -E "certificate (DN|SHA-256)" <<<"$certs"
-          grep -q "certificate DN:.*CN=BlueRoute" <<<"$certs" || { echo "::error::The APK isn't signed with the BlueRoute key. Nothing was published."; exit 1; }
+          signed=$(sed -n 's/^.*certificate SHA-256 digest: *//p' <<<"$certs" | sort -u)
+          if [ -z "$KEY_SHA256" ]; then
+            echo "::error::Set KEY_SHA256 in this workflow to the key's fingerprint (DEPLOY.md, section 4). Nothing was published."
+            exit 1
+          fi
+          if [ "$signed" != "$KEY_SHA256" ]; then
+            echo "::error::The APK isn't signed with the BlueRoute key. Nothing was published."
+            exit 1
+          fi
 
       - name: Publish to the "Android app" release
         env:
