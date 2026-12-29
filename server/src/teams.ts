@@ -40,8 +40,34 @@ export const MAX_BLOB_CHARS = 32_000;
 export const MESSAGE_MAX_MS = 12 * 3600_000;
 /** Largest sealed message (a note of a few hundred characters and a place fit easily). */
 export const MAX_MESSAGE_CHARS = 4_000;
-/** Messages kept per team at once; the oldest goes first. */
-const MAX_MESSAGES = 100;
+/**
+ * Messages kept per team at once (it was 100). Over that, the oldest message
+ * of whichever member holds the most goes first, so a busy member's "seen",
+ * "responding" and Locates can't push out someone else's live EMER or
+ * stand-down (finding 32). The server can't tell which is which (they're
+ * sealed), so the share is by member: with 50 members, each keeps at least 4.
+ */
+export const MAX_MESSAGES = 200;
+
+/** Drops messages until there are at most `max`: the oldest of the member holding the most first. */
+export function fairTrim<T extends { from: string; at: number }>(messages: T[], max: number): T[] {
+  if (messages.length <= max) return messages;
+  const out = [...messages];
+  const held = new Map<string, number>();
+  for (const m of out) held.set(m.from, (held.get(m.from) ?? 0) + 1);
+  while (out.length > max) {
+    let most = "";
+    let n = -1;
+    for (const [from, count] of held) if (count > n) [most, n] = [from, count];
+    let oldest = -1;
+    for (let i = 0; i < out.length; i++) {
+      if (out[i]!.from === most && (oldest < 0 || out[i]!.at < out[oldest]!.at)) oldest = i;
+    }
+    out.splice(oldest, 1);
+    held.set(most, n - 1);
+  }
+  return out;
+}
 
 export interface MessageView {
   id: string;
@@ -304,7 +330,7 @@ export class TeamStore {
       expiresAt: Math.min(now + keep, team.expiresAt),
       ...(requestId ? { requestId } : {}),
     };
-    team.messages = [...team.messages.filter((m) => m.expiresAt > now), message].slice(-MAX_MESSAGES);
+    team.messages = fairTrim([...team.messages.filter((m) => m.expiresAt > now), message], MAX_MESSAGES);
     this.changed(teamId, team);
     return view(message);
   }

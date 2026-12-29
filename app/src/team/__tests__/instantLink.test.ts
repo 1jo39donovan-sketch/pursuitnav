@@ -62,9 +62,11 @@ describe("the team's instant link (EMER within a second, 5 Dec)", () => {
     expect(r.pauses).toEqual([LINK_RETRY_MS, LINK_RETRY_MS]);
   });
 
-  it("stops once the team has ended", async () => {
-    const r = run([0, "ended", 0]);
+  it("finding 12: no such team yet (or forgotten) waits and asks again, then loads the team", async () => {
+    const r = run([0, "ended", 3, 3]);
     await r.done;
-    expect(r.asked).toEqual([-1, 0]);
+    expect(r.asked).toEqual([-1, 0, -1, 3]);
+    expect(r.pauses).toEqual([LINK_RETRY_MS]);
+    expect(r.changed).toHaveBeenCalledTimes(1);
   });
 });
