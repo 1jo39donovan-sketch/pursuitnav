@@ -1,12 +1,21 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { buildApp } from "../../src/app.js";
+import { buildApp, MOVES_PER_MINUTE } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
-import { MEMBER_STALE_MS, NoSuchTeamError, randomId, TeamExistsError, TeamStore, TeamTokenError } from "../../src/teams.js";
+import {
+  MAX_MOVES,
+  MEMBER_STALE_MS,
+  NoSuchTeamError,
+  randomId,
+  TeamExistsError,
+  TeamStore,
+  TeamTokenError,
+  TooManyMovesError,
+} from "../../src/teams.js";
 
 const config = { bounds: [-1, 51, 1, 52], placesFile: "/nonexistent", rateLimitPerMinute: 0 } as unknown as ServerConfig;
 const router = { route: async () => ({}) as never, traceEdges: async () => [] };
@@ -187,6 +196,20 @@ describe("changing the code, and removing someone", () => {
   });
 });
 
+describe("changing the code too often", () => {
+  it("is limited by address, without limiting anything else", async () => {
+    const app = buildApp({ ...config, rateLimitPerMinute: undefined }, router);
+    const [team, a] = [randomId(), phone(app)];
+    await a.share(team, true);
+    for (let i = 0; i < MOVES_PER_MINUTE; i++) expect((await a.move(randomId(), randomId(), [])).statusCode).toBe(404);
+    const res = await a.move(team, randomId(), []);
+    expect(res.statusCode).toBe(429);
+    expect(res.headers["retry-after"]).toBe("60");
+    expect((await a.load(team)).statusCode).toBe(200);
+    expect((await a.post(team, "emer")).statusCode).toBe(200);
+  });
+});
+
 describe("TeamStore: moves", () => {
   const sealed = ["code", "before"] as const;
 
@@ -256,6 +279,42 @@ describe("TeamStore: moves", () => {
     again.sweepNow();
     expect(() => again.load(t1, b)).toThrow(NoSuchTeamError);
     expect(() => again.load(t2, a)).toThrow(NoSuchTeamError);
+  });
+
+  it("a team's code changes MAX_MOVES times at most, counted through a restart; a retry isn't one", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "teams-")), "teams.json");
+    let store = new TeamStore(undefined, file);
+    const a = newMe();
+    let at = randomId();
+    store.put(at, a.memberId, a.token, "a", true);
+    for (let i = 0; i < MAX_MOVES; i++) {
+      const to = randomId();
+      store.move(at, a, to, [], ...sealed);
+      store.move(at, a, to, [], ...sealed);
+      at = to;
+      if (i === 5) {
+        store.saveNow();
+        store = new TeamStore(undefined, file);
+      }
+    }
+    expect(() => store.move(at, a, randomId(), [], ...sealed)).toThrow(TooManyMovesError);
+    // The team itself carries on.
+    store.put(at, a.memberId, a.token, "a");
+    expect(store.load(at, a).members).toHaveLength(1);
+  });
+
+  it("a stored hash of the wrong length is refused, not a server error", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "teams-")), "teams.json");
+    const store = new TeamStore(undefined, file);
+    const [team, a] = [randomId(), newMe()];
+    store.put(team, a.memberId, a.token, "a", true);
+    store.saveNow();
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    saved.teams[0].members[0].tokenHash = "abcd";
+    writeFileSync(file, JSON.stringify(saved));
+    const again = new TeamStore(undefined, file);
+    expect(() => again.load(team, a)).toThrow(TeamTokenError);
+    expect(() => again.put(team, a.memberId, a.token, "a")).toThrow(TeamTokenError);
   });
 
   it("leaving before moving takes the phone out of both", () => {

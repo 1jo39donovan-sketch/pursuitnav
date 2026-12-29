@@ -136,6 +136,7 @@ Session → Team → Manage team, on the phone that started the team. Code: `app
 - **Everyone else moves by themselves**, usually within a second or two. The starter's phone seals the new code with the old one, and the server hands it only to the phones that are staying. The server can't read either code.
 - **What carries on**: live EMERs, cautions, notes and searches from those staying, and the 12-hour end time. An EMER sent just as the code changes still arrives. Positions come back with each phone's next share.
 - **Who needs the new code by hand**: a phone on an app version from before this, or one that had already dropped off the list (over 10 minutes away) before the starter's phone last opened BlueRoute.
+- **Limits**: a team's code can change 20 times in its 12 hours, and one connection can make 10 changes a minute.
 - **If the starter has left the team**, nobody can change its code: start a new team.
 
 A team is loaded with the member's own token, which newer apps send. While a phone on an older version is in the team, the team still loads without one, so that phone keeps working.

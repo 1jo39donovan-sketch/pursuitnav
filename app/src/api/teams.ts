@@ -159,6 +159,8 @@ export async function moveTeam(
   if (res.ok) return;
   if (res.status === 403) throw new TeamError("Only the phone that started the team can do this.");
   if (res.status === 429 || res.status >= 500) throw new TeamError(`Not done yet (${res.status}).`, true);
+  if ((res.body as { error?: string } | null)?.error === "too-many-changes")
+    throw new TeamError("This team's code has changed too many times. Start a new team instead.");
   throw new TeamError(`Couldn't change the code (${res.status}). Try again.`);
 }
 
