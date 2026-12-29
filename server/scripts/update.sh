@@ -37,8 +37,18 @@ bash server/scripts/cron.sh || say "couldn't update the schedule"
 if [ -s "$STARTED" ]; then
   back=$(cat "$STARTED")
   say "the last update was cut off: going back to ${back:0:7} first"
-  RECREATE_CADDY=1 apply "$back" || { say "couldn't go back to ${back:0:7}; trying again in 5 minutes"; exit 1; }
-  rm -f "$STARTED"
+  if ! git cat-file -e "$back^{commit}" 2>/dev/null; then
+    say "${back:0:7} isn't a version this server has: staying on the code here"
+    back=$(git rev-parse HEAD)
+  fi
+  # If that fails, a newer version still gets its try below; with none, this
+  # runs again in 5 minutes.
+  if RECREATE_CADDY=1 apply "$back"; then
+    rm -f "$STARTED"
+  else
+    say "couldn't go back to ${back:0:7}"
+    cd "$REPO" || exit 1
+  fi
 fi
 
 BRANCH=${BRANCH:-main}
@@ -60,6 +70,7 @@ fi
 domain=$(grep -E '^DOMAIN=' server/.env | cut -d= -f2-)
 say "updating ${old:0:7} -> ${new:0:7}"
 echo "$old" >"$STARTED"
+sync "$STARTED"  # on the disk before the code changes, in case the power goes
 if apply "$new" && bash "$REPO/server/scripts/check-server.sh" "https://$domain" --local --wait 180; then
   rm -f "$FAILED" "$STARTED"
   say "live on ${new:0:7}"

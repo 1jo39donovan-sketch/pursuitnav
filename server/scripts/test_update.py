@@ -201,3 +201,41 @@ def test_going_back_cut_off_partway_is_finished_next_time(tmp_path):
     assert run_update(tmp_path, server, bin_).returncode == 0
     assert head(server) == good and docker_calls(tmp_path) == 2  # rebuilt, and the broken one not tried again
     assert not (server / "server/data/update-started").exists()
+
+
+def test_cut_off_before_the_code_moved_or_after_the_checks(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    started = server / "server/data/update-started"
+    new = commit(work, True, "new")
+    started.write_text(good)  # noted, and nothing else done yet
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == new and not started.exists()
+    started.write_text(good)  # live and checked, but the note not yet removed
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == new and not started.exists()
+    calls = docker_calls(tmp_path)
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert docker_calls(tmp_path) == calls  # settled: nothing more to do
+
+
+def test_a_note_that_makes_no_sense_doesnt_block_updates(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    started = server / "server/data/update-started"
+    started.write_text("0" * 40)
+    new = commit(work, True, "new")
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == new and not started.exists()
+
+
+def test_a_new_version_gets_its_try_when_going_back_fails(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    started = server / "server/data/update-started"
+    started.write_text(good)
+    docker = (bin_ / "docker").read_text()
+    # The old version can't be built any more.
+    (bin_ / "docker").write_text(docker + f"grep -q VERSION={good[:7]} .env && exit 1\nexit 0\n")
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert started.exists()  # nothing newer: tried again next time
+    new = commit(work, True, "fixed")
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == new and not started.exists()
