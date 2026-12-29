@@ -142,8 +142,8 @@ within 12 hours, sooner if the sender withdraws it or the team ends. Phones show
 them. Everyone with the team code can read every team message, whoever it’s addressed to. In a team you can also choose
 not to share your position at all (Never (desk)), for example in an office, and still send and receive messages.</p>
 <p><strong>Report</strong> on a message from a colleague opens an email to us in your own mail app, filled in with
-that message (its type, the sender’s callsign, when it was sent, its place and text) and the app version. You can read
-and change it first, and nothing is sent unless you do. <strong>Block sender</strong> hides that sender’s messages on
+the message’s type, when it was sent and the app version. The message’s text, its place and the sender’s callsign are
+left out unless you tick to include them. You can read and change the email first, and nothing is sent unless you do. <strong>Block sender</strong> hides that sender’s messages on
 your phone until you leave or change team; nothing about it is sent anywhere. EMERs are never hidden.</p>
 <p>Senders decide what goes in a message. Don’t put anything in one that your service doesn’t allow on this app,
 including personal details about members of the public, unless your service has authorised you to.</p>
