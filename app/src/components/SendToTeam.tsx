@@ -12,6 +12,9 @@ import { useTeam, type TeamContact } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
 import { useColors, useTextStyles } from "../textSize";
 
+/** Shown where a caution is typed. */
+const CAUTION_REMINDER = "Don’t type names or personal details.";
+
 /** How long "Sent" stays up before the sheet closes. */
 const SENT_SHOWN_MS = 1500;
 
@@ -34,6 +37,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   // Only colleagues with a callsign can be picked: "No callsign" says nothing about who it is.
   const others = team.contacts.filter((m) => !m.me && m.callsign.trim() && m.callsign !== "No callsign");
   const needsText = special !== "search" && kind !== "go" && !(kind === "caution" && tag);
+  const typingCaution = !special && kind === "caution";
   const done = state.status === "sent";
   const canSend = hasCallsign && state.status !== "sending" && !done && (!needsText || text.trim().length > 0);
 
@@ -102,7 +106,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
             {place && chip("emer", "EMER here", special === "emer", () => setSpecial("emer"))}
           </View>
           {special === "emer" && place && <EmerSheet place={place} onClose={onClose} />}
-          {!special && kind === "caution" && (
+          {typingCaution && (
             <>
               <Text style={styles.label}>About</Text>
               <View style={styles.row}>
@@ -132,8 +136,11 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
               </View>
             </>
           )}
+          {/* Above the box, so it stays in view while typing. Nothing to tap or confirm. */}
+          {typingCaution && <Text style={styles.reminder}>{CAUTION_REMINDER}</Text>}
           <TextInput
             accessibilityLabel="Message"
+            accessibilityHint={typingCaution ? CAUTION_REMINDER : undefined}
             value={text}
             onChangeText={(t) => setText(t.slice(0, MAX_TEXT))}
             placeholder={
@@ -215,6 +222,7 @@ const baseStyles = StyleSheet.create({
     padding: 12,
     textAlignVertical: "top",
   },
+  reminder: { color: colors.fg, fontFamily: fonts.bodyMedium, fontSize: 15, lineHeight: 20 },
   small: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
   error: { color: colors.warn, fontFamily: fonts.bodySemiBold, fontSize: 15 },
   sent: { color: colors.ok, fontFamily: fonts.bodySemiBold, fontSize: 15 },
