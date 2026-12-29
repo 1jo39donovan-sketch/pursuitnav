@@ -28,6 +28,8 @@ concurrency: deploy-server
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # The keys are in the "server" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
+    environment: server
     # The map build (20–40 min) and then the house-number import (see the wait step).
     timeout-minutes: 200
     env:
@@ -97,10 +99,16 @@ jobs:
           if hcloud server describe "$NAME" >/dev/null 2>&1; then
             echo "Server $NAME already exists; leaving it as it is (it takes new code from main every 5 minutes)."
           else
+            ssh-keygen -q -t ed25519 -N "" -C blue-route-host -f host_key
             # First boot runs the installer unattended. Only the domain and the
             # OS keys (and contact email) go to the server; the DuckDNS token stays here.
             {
               echo '#!/bin/bash'
+              # The server's SSH identity for this run, made here, so the run
+              # knows it's talking to its own server and nothing in between.
+              printf 'echo %s | base64 -d >/etc/ssh/ssh_host_ed25519_key\n' "$(base64 -w0 host_key)"
+              printf 'echo %q >/etc/ssh/ssh_host_ed25519_key.pub\n' "$(cat host_key.pub)"
+              echo 'chmod 600 /etc/ssh/ssh_host_ed25519_key; systemctl try-restart ssh'
               printf 'export DOMAIN=%q ALSO_SERVE=%q OS_NAMES_KEY=%q OS_PLACES_KEY=%q CONTACT_EMAIL=%q TFL_APP_KEY=%q STATS_TOKEN=%q IMAGERY_KEY=%q NATIONAL_HIGHWAYS_KEY=%q BRANCH=%q\n' "$DOMAIN" "$ALSO_SERVE" "$OS_NAMES_KEY" "$OS_PLACES_KEY" "$CONTACT_EMAIL" "$TFL_APP_KEY" "$STATS_TOKEN" "$IMAGERY_KEY" "$NATIONAL_HIGHWAYS_KEY" "$BRANCH"
               printf 'URL=%q\n' "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${BRANCH}/server/scripts/install.sh"
               # Download first, then run: piping curl into bash ran an empty
@@ -176,6 +184,7 @@ jobs:
           IP6=$(hcloud server ip --ipv6 "$NAME" 2>/dev/null || true)
           { echo "ip=$IP"; echo "ip6=$IP6"; } >> "$GITHUB_OUTPUT"
           echo "Server IP: $IP${IP6:+ and $IP6}"
+          [ ! -f host_key.pub ] || echo "$IP $(cut -d' ' -f1,2 host_key.pub)" > known_hosts
 
       - name: Point the domain at the server
         env:
@@ -253,11 +262,17 @@ jobs:
           # On the server, through the one-off key (only for a server made by this run).
           remote() {
             [ -f deploy_key ] || return 1
-            ssh -i deploy_key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 \
+            ssh -i deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=10 \
               -o LogLevel=ERROR "root@$IP" "$@" 2>/dev/null
           }
           status() { remote "bash -s $1" < server/scripts/deploy-status.sh; }
-          tidy() { remote "sed -i '/blue-route-deploy/d' /root/.ssh/authorized_keys" || true; }
+          # Takes this run's key off the server, and gives it a new identity: the
+          # one above also stays in the start-up script Hetzner keeps.
+          tidy() {
+            remote "sed -i '/blue-route-deploy/d' /root/.ssh/authorized_keys
+              rm -f /etc/ssh/ssh_host_ed25519_key*; ssh-keygen -A >/dev/null; systemctl try-restart ssh" || true
+          }
           # Hetzner firewalls, if any, filter traffic before the server's own (ufw).
           echo "Hetzner firewalls in this project:"
           hcloud firewall list 2>&1 | sed 's/^/    /'

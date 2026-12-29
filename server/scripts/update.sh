@@ -6,8 +6,11 @@
 # search). If it doesn't, it goes back to the code it was running, and won't
 # try that commit again: the next commit on main gets its own try.
 #
-# CI has to pass before code reaches main, so this only picks up tested
-# changes; the checks here catch what tests can't (the real data, the box).
+# It takes a commit only once GitHub says the "CI" workflow (ci.yml) passed on
+# that very commit, usually a minute or two after a merge; the checks here
+# catch what tests can't (the real data, the box). To take a commit without
+# waiting (GitHub Actions down, an urgent fix), on the server:
+#   SKIP_CI_CHECK=1 bash server/scripts/update.sh
 # Everything in main(), run on the last line, so a git pull that changes this
 # file can't change it under a running bash.
 main() {
@@ -38,6 +41,10 @@ old=$(git rev-parse HEAD)
 new=$(git rev-parse "origin/$BRANCH")
 [ "$old" = "$new" ] && exit 0
 [ "$(cat "$FAILED" 2>/dev/null)" = "$new" ] && exit 0
+if [ "${SKIP_CI_CHECK:-}" != 1 ]; then
+  ci=$(ci_result "$new")
+  [ "$ci" = success ] || { say "not taking ${new:0:7} yet: CI on it says ${ci:-nothing (no answer from GitHub)}"; exit 0; }
+fi
 
 domain=$(grep -E '^DOMAIN=' server/.env | cut -d= -f2-)
 say "updating ${old:0:7} -> ${new:0:7}"
@@ -58,8 +65,28 @@ fi
 exit 1
 }
 
+# What CI said about a commit: success, failure and so on; the run's state while
+# it isn't finished; "not started"; or nothing if GitHub can't be asked. Only a
+# run for a push counts: a pull request's run tests a different, merged commit.
+ci_result() {
+  local slug
+  slug=$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
+  # GH_CURL_AUTH: the server's key, once the repository is private.
+  curl -fsSL -m 20 ${GH_CURL_AUTH[@]+"${GH_CURL_AUTH[@]}"} "${CI_RUNS_API:-https://api.github.com/repos/$slug/actions/workflows/ci.yml/runs}?event=push&head_sha=$1&per_page=1" 2>/dev/null |
+    python3 -c '
+import json, sys
+try:
+    runs = json.load(sys.stdin)["workflow_runs"]
+except (ValueError, KeyError):
+    sys.exit()
+runs = [r for r in runs if r["head_sha"] == sys.argv[1]]
+print((runs[0]["conclusion"] or runs[0]["status"]) if runs else "not started")' "$1"
+}
+
 # Puts the server on that commit: the code, then the API rebuilt and restarted.
 apply() {
+  local before
+  before=$(git -C "$REPO" rev-parse HEAD)
   git -C "$REPO" reset -q --hard "$1" || return 1
   cd "$REPO/server" || return 1
   # The API reports the version it runs (GET /health).
@@ -67,6 +94,11 @@ apply() {
   # The API runs as the node user (uid 1000) and writes learning totals here.
   mkdir -p data/learned && chown 1000:1000 data/learned 2>/dev/null
   docker compose up -d --build --remove-orphans </dev/null || return 1
+  # Caddy reads its settings only when it starts, and its container keeps the
+  # old file until it's made again: compose doesn't see a change inside it.
+  if ! git -C "$REPO" diff --quiet "$before" "$1" -- server/Caddyfile; then
+    docker compose up -d --force-recreate --no-deps caddy </dev/null || return 1
+  fi
   cd "$REPO"
 }
 

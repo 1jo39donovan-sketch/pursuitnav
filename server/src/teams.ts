@@ -151,10 +151,18 @@ interface Team {
    */
   away: Map<string, Buffer>;
   before?: string;
+  /** Times its code has changed. */
+  moves?: number;
 }
 
 /** Members away remembered per team; over that, the longest away goes first. */
 export const MAX_AWAY = 200;
+/** Times one team's code can change in its 12 hours. */
+export const MAX_MOVES = 20;
+/** Moves remembered in all; past this, no more until some of those teams end. */
+export const MAX_MOVED = 20_000;
+/** Ended teams remembered in all; over that, the longest ended goes first. */
+export const MAX_ENDED = 50_000;
 /** Largest sealed code, or list of earlier codes. */
 export const MAX_SEALED_CODE_CHARS = 4_000;
 
@@ -181,6 +189,7 @@ interface SavedTeams {
     lead?: { memberId: string; tokenHash: string };
     away?: [string, string][];
     before?: string;
+    moves?: number;
   }[];
   ended: [string, number][];
   moved?: {
@@ -196,12 +205,17 @@ interface SavedTeams {
 export class TeamFullError extends Error {}
 export class TeamTokenError extends Error {}
 export class NoSuchTeamError extends Error {}
+/** The team's code has changed MAX_MOVES times. */
+export class TooManyMovesError extends Error {}
 /** The new code's team is already there (never by chance: codes are 120 random bits). */
 export class TeamExistsError extends Error {}
 
 const hash = (s: string) => createHash("sha256").update(s).digest();
-const matches = (tokenHash: Buffer | undefined, token: string) =>
-  tokenHash !== undefined && timingSafeEqual(tokenHash, hash(token));
+/** False too for a stored hash of the wrong length (a damaged file): timingSafeEqual would throw. */
+const matches = (tokenHash: Buffer | undefined, token: string) => {
+  const given = hash(token);
+  return tokenHash !== undefined && tokenHash.length === given.length && timingSafeEqual(tokenHash, given);
+};
 const toHex = (m: Map<string, Buffer>): [string, string][] => [...m].map(([id, h]) => [id, h.toString("hex")]);
 const fromHex = (list: [string, string][] | undefined) =>
   new Map((list ?? []).map(([id, h]) => [id, Buffer.from(h, "hex")] as const));
@@ -259,6 +273,7 @@ export class TeamStore {
         ...(t.lead ? { lead: { memberId: t.lead.memberId, tokenHash: t.lead.tokenHash.toString("hex") } } : {}),
         away: toHex(t.away),
         ...(t.before ? { before: t.before } : {}),
+        ...(t.moves ? { moves: t.moves } : {}),
       })),
       ended: [...this.ended],
       moved: [...this.moved].map(([id, m]) => ({
@@ -300,10 +315,10 @@ export class TeamStore {
       return;
     }
     const now = this.now();
-    for (const [id, at] of saved.ended ?? []) if (now - at <= ENDED_KEPT_MS) this.ended.set(id, at);
+    for (const [id, at] of saved.ended ?? []) if (now - at <= ENDED_KEPT_MS) this.setEnded(id, at);
     for (const t of saved.teams) {
       if (t.expiresAt < now) {
-        this.ended.set(t.id, now);
+        this.setEnded(t.id, now);
         continue;
       }
       this.teams.set(t.id, {
@@ -324,6 +339,7 @@ export class TeamStore {
         ...(t.lead ? { lead: { memberId: t.lead.memberId, tokenHash: Buffer.from(t.lead.tokenHash, "hex") } } : {}),
         away: fromHex(t.away),
         ...(t.before ? { before: t.before } : {}),
+        ...(t.moves ? { moves: t.moves } : {}),
       });
     }
     for (const m of saved.moved ?? []) {
@@ -370,7 +386,7 @@ export class TeamStore {
       team = undefined;
     }
     if (!team) {
-      if (!create || this.ended.has(teamId)) throw new NoSuchTeamError("No such team, or it has ended.");
+      if (!create || this.ended.has(teamId) || this.moved.has(teamId)) throw new NoSuchTeamError("No such team, or it has ended.");
       if (this.teams.size >= MAX_TEAMS) throw new TeamFullError("Too many teams right now.");
       const latest = this.now() + TEAM_HOURS * 3600_000;
       const expiresAt = endsAt && endsAt > this.now() ? Math.min(endsAt, latest) : latest;
@@ -468,6 +484,9 @@ export class TeamStore {
       throw new TeamTokenError("Only the phone that started the team can do this.");
     }
     if (this.teams.has(to) || this.ended.has(to) || this.moved.has(to)) throw new TeamExistsError("Choose another code.");
+    const moves = (team.moves ?? 0) + 1;
+    if (moves > MAX_MOVES) throw new TooManyMovesError("This team's code has changed too many times.");
+    if (this.moved.size >= MAX_MOVED) throw new TeamFullError("Too many teams right now.");
     const now = this.now();
     const members = new Map([[lead.memberId, team.lead.tokenHash]]);
     for (const id of keep) {
@@ -483,10 +502,11 @@ export class TeamStore {
       // Expected: each comes back with its next share.
       away: new Map(members),
       before,
+      moves,
     });
     this.moved.set(teamId, { expiresAt: team.expiresAt, to, lead: team.lead, members, sealedCode });
     this.teams.delete(teamId);
-    this.ended.set(teamId, now);
+    this.setEnded(teamId, now);
     this.changedSoSave();
     // Phones waiting on the old ID load it now, and are told where to go.
     this.wake(teamId, team.version + 1);
@@ -667,7 +687,15 @@ export class TeamStore {
     this.teams.delete(teamId);
     this.changedSoSave();
     this.wake(teamId, -1);
-    this.ended.set(teamId, this.now());
+    this.setEnded(teamId, this.now());
+  }
+
+  private setEnded(teamId: string, at: number) {
+    this.ended.set(teamId, at);
+    for (const oldest of this.ended.keys()) {
+      if (this.ended.size <= MAX_ENDED) break;
+      this.ended.delete(oldest);
+    }
   }
 
   /** Deletes ended teams now. Called every minute by the server, and before each request. */

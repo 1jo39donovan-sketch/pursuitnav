@@ -34,6 +34,7 @@ import {
   TeamFullError,
   TeamStore,
   TeamTokenError,
+  TooManyMovesError,
   WAIT_MAX_MS,
   type Reader,
 } from "./teams.js";
@@ -134,6 +135,8 @@ export const DEFAULT_ORIGINS = [
 ];
 /** Requests a minute from one address. */
 export const RATE_LIMIT_PER_MINUTE = 600;
+/** Team code changes a minute from one address: a crew needs one or two. */
+export const MOVES_PER_MINUTE = 10;
 
 export function buildApp(
   config: ServerConfig,
@@ -686,6 +689,7 @@ export function buildApp(
   // Changes the team's code, or removes someone: the team moves to a new ID
   // with the members listed. Only for the phone that started it. Both codes
   // are sealed on that phone; the server passes them on and can't read them.
+  const moveLimiter = perMinute > 0 ? new RateLimiter(Math.min(MOVES_PER_MINUTE, perMinute)) : undefined;
   app.post<{
     Params: { teamId: string };
     Body: { memberId: string; token: string; to: string; keep: string[]; sealedCode: string; before: string };
@@ -693,6 +697,13 @@ export function buildApp(
     "/v1/teams/:teamId/move",
     {
       bodyLimit: 32_000,
+      onRequest: async (req, reply) => {
+        if (!moveLimiter || moveLimiter.allow(req.ip)) return;
+        return reply
+          .code(429)
+          .header("retry-after", "60")
+          .send({ error: "rate-limited", message: "Too many code changes. Try again in a minute." });
+      },
       schema: {
         params: { type: "object", required: ["teamId"], properties: { teamId } },
         body: {
@@ -717,6 +728,8 @@ export function buildApp(
       } catch (err) {
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-yours", message: err.message });
+        if (err instanceof TooManyMovesError) return reply.code(409).send({ error: "too-many-changes", message: err.message });
+        if (err instanceof TeamFullError) return reply.code(429).send({ error: "team-full", message: err.message });
         if (err instanceof TeamExistsError) return reply.code(409).send({ error: "code-taken", message: err.message });
         throw err;
       }
