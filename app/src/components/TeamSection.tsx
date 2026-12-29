@@ -9,6 +9,7 @@ import { distanceM } from "../geo";
 import { useLocation } from "../location/LocationProvider";
 import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
 import { lockedLine, SHARE_POLICIES } from "../team/sharePolicy";
+import type { TeamPhone } from "../team/codeChange";
 import { useFollowIn } from "../team/useFollowIn";
 import { SendToTeam } from "./SendToTeam";
 import { Fold, TeamSafetySection } from "./TeamSafety";
@@ -24,7 +25,7 @@ const STATUS: Record<string, string> = {
   live: "Live: sharing every 15 seconds",
   offline: "No signal: will share again when it's back",
   notfound: "Team not found. Check the code with whoever started it: it shows here once they share.",
-  ended: "Couldn't rejoin your team: tap to retry.",
+  ended: "Couldn't rejoin your team. If its code was changed, ask for the new one. Or tap to retry.",
 };
 
 /** The message sent with the code. Pasting all of it into Join works too. */
@@ -193,6 +194,7 @@ export function TeamSection() {
       </Text>
       <TeamMessages />
       <TeamSafetySection />
+      <TeamPhones />
       {copied === "copied" && <Text style={styles.meta}>Copied. Paste it in a message to your colleagues.</Text>}
       {copied === "failed" && <Text style={styles.error}>Couldn’t copy: press and hold the code to select it.</Text>}
       {others.length === 0 ? (
@@ -235,6 +237,88 @@ export function TeamSection() {
         turn bans as they did; each one is listed. It won’t follow them the wrong way down a one-way street.
       </Text>
     </View>
+  );
+}
+
+/**
+ * Who's in the team, for the phone that started it: remove someone, or give
+ * the team a new code. Everyone is told if a phone in the team can't be named.
+ */
+function TeamPhones() {
+  const styles = useTextStyles(baseStyles);
+  const team = useTeam();
+  const now = useNow();
+  // Asking first: "code", or the phone being removed.
+  const [asking, setAsking] = useState<"code" | TeamPhone | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const others = team.phones.filter((p) => !p.me);
+  const change = async (remove?: TeamPhone) => {
+    if (busy) return;
+    setBusy(true);
+    setSaid(null);
+    try {
+      await team.changeCode(remove);
+      setSaid({
+        ok: true,
+        text: `${remove ? `${remove.callsign} removed. ` : ""}The team has a new code, shown above. Colleagues move to it by themselves; anyone who doesn’t appear again in a minute or two needs the new code from you.`,
+      });
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+      setAsking(null);
+    }
+  };
+  const confirm = (what: string, label: string, go: () => void) => (
+    <View style={styles.settings}>
+      <Text style={styles.meta}>
+        {what} The code changes and the old one stops working. Everyone else moves to the new code by themselves, and
+        live EMERs and messages carry on. A phone on an older version of BlueRoute, or closed for a while, may need the
+        new code from you.
+      </Text>
+      <View style={styles.row}>
+        <Button label={busy ? "Changing…" : label} variant="danger" onPress={go} />
+        <Button label="Cancel" onPress={() => setAsking(null)} />
+      </View>
+    </View>
+  );
+  const unknown = team.unknownPhones > 0 && (
+    <Text style={styles.error}>
+      {team.unknownPhones === 1 ? "1 phone" : `${team.unknownPhones} phones`} in the team can’t be named.{" "}
+      {team.lead
+        ? "Change the team code to leave it out."
+        : "Tell whoever started the team: they can change the team code to leave it out."}
+    </Text>
+  );
+  if (!team.lead) return unknown || null;
+  return (
+    <>
+      {unknown}
+      <Fold title="Manage team" count={others.length}>
+        {others.map((p) => (
+          <View key={p.memberId} style={styles.settings}>
+            <View style={styles.member}>
+              <View style={styles.memberText}>
+                <Text style={styles.callsign}>{p.callsign}</Text>
+                <Text style={styles.meta}>{ago(now - p.updatedAt)}</Text>
+              </View>
+              <Button label="Remove" variant="danger" onPress={() => setAsking(p)} />
+            </View>
+            {asking !== null &&
+              asking !== "code" &&
+              asking.memberId === p.memberId &&
+              confirm(`Remove ${p.callsign} from the team?`, `Yes, remove ${p.callsign}`, () => void change(p))}
+          </View>
+        ))}
+        {asking === "code" ? (
+          confirm("Change the team code?", "Yes, change it", () => void change())
+        ) : (
+          <Button label="Change team code" onPress={() => setAsking("code")} />
+        )}
+      </Fold>
+      {said && <Text style={said.ok ? styles.meta : styles.error}>{said.text}</Text>}
+    </>
   );
 }
 

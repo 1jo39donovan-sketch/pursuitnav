@@ -13,7 +13,11 @@ Each route has `durationS`, `distanceM`, `shape` (`[lng, lat]` points) and turn-
 
 `POST /v1/follow` with `{"from": {...}, "track": [[lng, lat], ...]}` returns `{"route", "joinedAtM"}`: a colleague's way in, from here (team sessions). The route lists restrictions like a blue-light route; a track that goes the wrong way down a one-way street is refused (422 `follow-refused`).
 
-`PUT /v1/teams/:teamId/members/:memberId` `{token, blob}`, `GET /v1/teams/:teamId`, `DELETE …/members/:memberId` `{token}`: team sessions. Blobs are sealed on the phones; the server keeps them in memory only, for at most a week.
+`PUT /v1/teams/:teamId/members/:memberId` `{token, blob}`, `GET /v1/teams/:teamId`, `DELETE …/members/:memberId` `{token}`: team sessions. Blobs are sealed on the phones; the server keeps them (with a saved copy on its own disk) until the team ends, 12 hours after it starts.
+
+`GET /v1/teams/:teamId` and `GET …/wait` are for the team's members: `Authorization: Bearer <memberId>.<token>`. App versions from before this send no header; while a phone running one is in a team, requests without the header are still answered for that team (`checkReader` in `src/teams.ts`). Once no such versions are in use, that allowance can go.
+
+`POST /v1/teams/:teamId/move` `{memberId, token, to, keep, sealedCode, before}`: changes the team's code, or removes someone. Only for the member that started the team. The team moves to the ID `to` with the members in `keep`; each of them gets `sealedCode` (the new code, sealed with the old one) the next time it loads the old ID. Safe to send twice.
 
 `POST /v1/teams/:teamId/messages` `{memberId, token, blob, keepMs?}` and `DELETE …/messages/:messageId` `{memberId, token}`: team messages (a place to go, a caution, a note). Sealed on the sender's device like member blobs; only a member can post, only the sender can withdraw; kept in memory for at most 12 hours (`keepMs` is capped) and returned to members in `GET /v1/teams/:teamId` as `messages`.
 
