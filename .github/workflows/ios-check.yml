@@ -135,6 +135,8 @@ jobs:
           data=$(xcrun simctl get_app_container booted com.blueroute.patrol data)
           ls -la "$data/Documents" "$data/Documents/SQLite"
           [ -f "$data/Documents/SQLite/blueroute.db" ] || { echo "::error::No database where it's expected: update this check."; exit 1; }
+          # A file and a folder that appear while the app is open, as downloads do.
+          touch "$data/Documents/check.txt"; mkdir -p "$data/Documents/check-folder"; sleep 3
           swift scripts/check-ios-backup.swift "$data"
 
       - name: Print a small copy of the screenshot
