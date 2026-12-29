@@ -10,6 +10,8 @@ import { addStopHook } from "./speaker";
 const BEEPS = require("../../assets/sounds/emer-beeps.wav");
 /** How long to wait after the beeps start before the callsign: the three beeps (0.96 s) and a short pause (5 Dec: quicker). */
 export const BEEPS_MS = 1050;
+/** With the screen locked, the callsign follows the beeps finishing, or this long after they start if they never do. */
+const BEEPS_STALLED_MS = 2500;
 
 /** On the web, Web Audio (webClips.ts): iPhone Safari blocks <audio> started without a tap. */
 type Audio = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
@@ -111,7 +113,8 @@ export async function playEmerBeeps(): Promise<void> {
         if ((s.didJustFinish && timersStopped()) || s.error) over();
       });
     player.play();
-    cancelWait = later(over, BEEPS_MS);
+    // Locked, only in case they never report finishing: slow to load, they'd still be sounding.
+    cancelWait = later(over, timersStopped() ? BEEPS_STALLED_MS : BEEPS_MS);
   } catch {
     // No sound (a browser that hasn't been tapped yet, say): the voice still speaks.
     finished?.remove();

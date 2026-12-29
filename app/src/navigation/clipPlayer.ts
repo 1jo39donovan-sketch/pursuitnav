@@ -277,8 +277,11 @@ function playClip(
         // Ends at its exact length: the trailing padding is never heard, and
         // it's paused where its own 5 ms fade has already reached silence.
         // Only if it really started: a stalled player is still caught by maxMs.
+        // Not with the screen locked: a timer still goes off now and then, and
+        // cut off a word that was slow to load; the clip's own finish ends it.
         if (word?.samples)
           exactEnd = setTimeout(() => {
+            if (timersStopped()) return;
             if (started || isPlaying(p)) end(true);
           }, (word.samples / CLIP_SAMPLE_RATE) * 1000);
         // The time limit runs from when it actually starts playing.
@@ -341,8 +344,10 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
  *   before ends by its exact length (clipLengths.ts), rather than after it
  *   reports finishing. Close, but not sample-accurate: a phone's timers and
  *   players can be a few milliseconds late (docs/VOICE.md).
- * - Android with the screen locked: those timers have stopped, so each word
- *   starts when the one before reports finishing. A slightly longer join, but
+ * - Android with the screen locked: those timers have stopped, bar the odd
+ *   moment when a position arrives (an EMER's callsign lost words to them on
+ *   an emulator, 29 Dec 2026), so they're not used: each word starts when the
+ *   one before reports finishing. A slightly longer join, but
  *   the whole prompt is said.
  */
 function playJoined(
@@ -451,7 +456,14 @@ function playJoined(
         i === 0 && starts
           ? () => {
               // The rest timed from the first word's start.
-              for (let j = 1; j < keys.length; j++) timers.push(setTimeout(() => startWord(j), starts[j]));
+              if (timersStopped()) return void (following = true);
+              for (let j = 1; j < keys.length; j++)
+                timers.push(
+                  setTimeout(() => {
+                    // Locked since: late, and due with others. The word before finishing starts it.
+                    if (!timersStopped()) startWord(j);
+                  }, starts[j]),
+                );
             }
           : undefined,
         { player: extra.get(i), samples: samples[i] },

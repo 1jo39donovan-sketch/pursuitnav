@@ -52,6 +52,13 @@ const unlock = () => {
   for (const t of due) t.fn();
 };
 
+/** Still locked, a position gives the timers a moment (Android 14 emulator, 29 Dec 2026): the overdue ones fire. */
+const moment = () => {
+  const due = timers.filter((t) => t.at <= now);
+  timers = timers.filter((t) => t.at > now);
+  for (const t of due) t.fn();
+};
+
 /** Players that play until the test says they've finished. */
 function fakePlayers() {
   const played: number[] = [];
@@ -137,6 +144,45 @@ describe("directions with the screen locked", () => {
     audio.tell(2, { didJustFinish: true });
     await settle();
     expect(audio.played).toEqual([1, 2, 3]);
+  });
+
+  it("late timers don't start words over each other, or cut one off, when a word is slow to load", async () => {
+    const audio = fakePlayers();
+    setAudioForTests(audio.module as never, SOURCES);
+    const done = vi.fn();
+    playPromptClips(["in-200-yards", "turn-left", "then", "turn-right"], done, () => {});
+    await settle();
+    for (const n of [1, 2, 3, 4]) {
+      // Asked to play, but only just heard as the timers get their moment.
+      pass(1500);
+      audio.tell(n, { playing: true });
+      moment();
+      await settle();
+      expect(audio.played.at(-1)).toBe(n);
+      expect(audio.paused).not.toContain(n);
+      expect(done).not.toHaveBeenCalled();
+      audio.tell(n, { didJustFinish: true });
+      await settle();
+    }
+    expect(audio.played).toEqual([1, 2, 3, 4]);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("locking during the first word: its late timers don't start the rest together", async () => {
+    setTimersStopped(false);
+    const audio = fakePlayers();
+    setAudioForTests(audio.module as never, SOURCES);
+    playPromptClips(["in-200-yards", "turn-left", "then", "turn-right"], () => {}, () => {});
+    await settle();
+    setTimersStopped(true);
+    pass(1500);
+    audio.tell(1, { playing: true });
+    moment();
+    await settle();
+    expect(audio.played).toEqual([1]);
+    audio.tell(1, { didJustFinish: true });
+    await settle();
+    expect(audio.played).toEqual([1, 2]);
   });
 
   it("a phone that locks just as a word ends carries on at the next position", async () => {
