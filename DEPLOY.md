@@ -87,6 +87,17 @@ After that, every change to `app/` merged into `main` runs **App update**: it ch
 - Secret `NATIONAL_HIGHWAYS_KEY` (optional): live closures on motorways and major A-roads, so routes in Kent and Essex avoid them too (TfL covers London only). Free from [developer.data.nationalhighways.co.uk](https://developer.data.nationalhighways.co.uk): sign up, Products → subscribe to **Road and Lane Closures**, and copy the Primary key from your Profile. On a server that already exists, add `NATIONAL_HIGHWAYS_KEY=...` to `/opt/blue-route/server/.env` and run `docker compose up -d` in that folder. The **National Highways sample** workflow checks the key and shows what the server would avoid.
 - Secret `SSH_PUBLIC_KEY`: your SSH public key, to log into the server yourself. Without it Hetzner emails you a root password.
 
+## Where the keys are kept
+
+The steps above add keys as repository secrets, which work, but any branch can use those. Keeping them in two GitHub environments that only `main` can use is safer. In **Settings → Environments**, make each one, set **Deployment branches and tags** to **Selected branches and tags** with one rule, the branch `main`, and add its secrets under **Environment secrets**:
+
+- `release` (Android app, App update, Store builds): `EXPO_TOKEN`, `ASC_API_KEY_P8`, `PLAY_SERVICE_ACCOUNT_JSON`.
+- `server` (Deploy server, Weekly installs, National Highways sample): `HCLOUD_TOKEN`, `DUCKDNS_TOKEN`, `CLOUDFLARE_API_TOKEN`, `SSH_PUBLIC_KEY`, `OS_NAMES_KEY`, `OS_PLACES_KEY`, `TFL_APP_KEY`, `NATIONAL_HIGHWAYS_KEY`, `IMAGERY_KEY`, `STATS_TOKEN`, `SMTP_USER`, `SMTP_PASSWORD`.
+
+Only add the ones you use. GitHub never shows a secret's value, so take each from your password manager, or make a new one where it came from. A secret in the environment is used before one of the same name in the repository, so nothing stops working part-way. When a workflow has run with the new ones, delete the repository copy: until then a branch can still use it. Variables (`SERVER_DOMAIN` and so on) aren't secret and stay where they are.
+
+These workflows then run from `main` only. A private repository needs GitHub Pro or Team for this.
+
 ## 7. Run it
 
 1. **Actions → Deploy server → Run workflow.** It rents the server, points the domain at it, installs everything and waits until `https://SERVER_DOMAIN` answers, with house-number search: about 10–15 minutes, as it downloads the map and search data GitHub builds each week (if there's no data release yet, run **Actions → Map data** first, about an hour; otherwise the server builds its own in about two hours). Run it once: from then on the server takes each change merged to `main` by itself within about 5 minutes, checks it works, and goes back to the last good version if not (server/README.md, "Updates").

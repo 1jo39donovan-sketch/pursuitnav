@@ -35,18 +35,17 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # The keys are in the "release" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
+    environment: release
     defaults:
       run:
         working-directory: app
     env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN }}
-      ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
       ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
       ASC_APP_ID: ${{ vars.ASC_APP_ID }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       PLATFORM: ${{ inputs.platform }}
       SUBMIT: ${{ inputs.submit }}
       TRACK: ${{ inputs.android_track }}
@@ -61,6 +60,10 @@ jobs:
       - run: npm ci
 
       - name: Check settings
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           missing=0
           [ -n "$EXPO_TOKEN" ] || { echo "::error::Add the EXPO_TOKEN secret (STORE.md, Expo)."; missing=1; }
@@ -77,6 +80,9 @@ jobs:
 
       # Keys go into files in the runner's temp folder, never into the repo.
       - name: Point the app at the server and add the store keys
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           cfg=$(jq --arg url "https://${SERVER_DOMAIN}" --arg id "${GITHUB_SHA::7} $(date -u +'%d %b %Y')" \
             '.build.production.env.EXPO_PUBLIC_API_URL = $url | .build.production.env.EXPO_PUBLIC_BUILD_ID = $id' eas.json)
@@ -103,9 +109,13 @@ jobs:
 
       # Also turns on over-the-air updates ("App update" workflow).
       - name: Link the Expo project
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: bash scripts/link-updates.sh
 
       - name: Build${{ inputs.submit && ' and send to the stores' || '' }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           args=(--platform "$PLATFORM" --profile production --non-interactive)
           [ "$SUBMIT" = "true" ] && args+=(--auto-submit)
