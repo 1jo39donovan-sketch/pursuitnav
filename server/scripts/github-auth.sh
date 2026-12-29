@@ -2,7 +2,7 @@
 # repository is private. Sourced by update.sh, fetch-data.sh and fetch-apk.sh.
 #
 # GITHUB_READ_TOKEN in server/.env: a fine-grained personal access token for
-# this repository only, with "Contents: Read-only" and nothing else
+# this repository only, with "Contents: Read-only" and "Actions: Read-only", nothing else
 # (DEPLOY.md, "Making the repository private"). Empty or missing while the
 # repository is public: then nothing changes.
 #

@@ -1,6 +1,7 @@
 // Named places from OpenStreetMap (shops, cafés, schools, parks, blocks…),
 // built weekly on the server by server/places/extract_places.py.
 import { BOROUGHS, type Borough } from "./boroughs";
+import { readLinesInSlices } from "./chunked";
 import { normalise } from "./text";
 
 export type PlaceGroup =
@@ -44,29 +45,44 @@ const GROUPS = new Set<string>([
   "worship", "stay", "culture", "services", "housing", "area", "other",
 ]);
 
-export function parsePlacesFile(text: string): PlacesFile {
-  const lines = text.split("\n");
-  const header = lines[0]?.match(/^#blueroute-places v1 (\S+)/);
+function placeLine(line: string): PointOfInterest | null {
+  const [name, other, type, group, b, lat, lng, address] = line.split("|");
+  const borough = BOROUGHS[Number(b)];
+  if (!name || !type || !borough) return null;
+  return {
+    name,
+    otherNames: other ? other.split(";") : [],
+    type,
+    group: (GROUPS.has(group!) ? group : "other") as PlaceGroup,
+    borough,
+    lat: Number(lat) / 1e5,
+    lng: Number(lng) / 1e5,
+    address: address ?? "",
+  };
+}
+
+function placesHeader(text: string): { builtOn: string; bodyFrom: number } {
+  const firstEnd = text.indexOf("\n");
+  const header = text.slice(0, firstEnd < 0 ? text.length : firstEnd).match(/^#blueroute-places v1 (\S+)/);
   if (!header) throw new Error("Not a BlueRoute places file");
-  const places: PointOfInterest[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line) continue;
-    const [name, other, type, group, b, lat, lng, address] = line.split("|");
-    const borough = BOROUGHS[Number(b)];
-    if (!name || !type || !borough) continue;
-    places.push({
-      name,
-      otherNames: other ? other.split(";") : [],
-      type,
-      group: (GROUPS.has(group!) ? group : "other") as PlaceGroup,
-      borough,
-      lat: Number(lat) / 1e5,
-      lng: Number(lng) / 1e5,
-      address: address ?? "",
-    });
-  }
-  return { builtOn: header[1]!, places };
+  return { builtOn: header[1]!, bodyFrom: firstEnd < 0 ? text.length : firstEnd + 1 };
+}
+
+export function parsePlacesFile(text: string): PlacesFile {
+  const { builtOn, bodyFrom } = placesHeader(text);
+  const places = text
+    .slice(bodyFrom)
+    .split("\n")
+    .filter(Boolean)
+    .map(placeLine)
+    .filter((p): p is PointOfInterest => p !== null);
+  return { builtOn, places };
+}
+
+/** The same, read in slices so the screen keeps moving (about 200,000 places, at start-up). */
+export async function parsePlacesFileInSlices(text: string): Promise<PlacesFile> {
+  const { builtOn, bodyFrom } = placesHeader(text);
+  return { builtOn, places: await readLinesInSlices(text, placeLine, bodyFrom) };
 }
 
 /** Words officers might type to list a kind of place, beyond the type names themselves. */

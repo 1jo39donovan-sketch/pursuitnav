@@ -185,6 +185,16 @@ describe("export files", () => {
     expect(ev).toContain('note=Said ""left"", meant right');
   });
 
+  it("records how each prompt was spoken: a recorded clip or the phone's voice, and which", () => {
+    const spoken: TripEvent[] = [
+      { t: 1, type: "speech-state", state: "start", text: "Turn left now.", path: "clip", voice: null },
+      { t: 2, type: "speech-state", state: "start", text: "Re-routing.", path: "phone voice", voice: "Martha (Enhanced)" },
+    ];
+    const ev = eventsCsv([{ record, events: spoken }]);
+    expect(ev).toContain("path=clip");
+    expect(ev).toContain("state=start; text=Re-routing.; path=phone voice; voice=Martha (Enhanced)");
+  });
+
   it("writes the track and marks as GPX 1.1", () => {
     const out = gpx([{ record, events }]);
     expect(out).toBe(

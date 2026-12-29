@@ -2,7 +2,8 @@
 # iPhone 6.9" and Android phone sized windows, takes the eight shots at the
 # stores' pixel sizes with no alpha channel, and commits them to
 # store/screenshots/ on the branch it's run on. Run it from the Actions tab
-# (Run workflow, pick the branch) after a visible change goes live.
+# (Run workflow, pick the branch) after a visible change goes live; "only"
+# retakes just the shots named, leaving the rest as they are.
 name: Store screenshots
 
 on:
@@ -20,6 +21,9 @@ on:
       url:
         description: Web app to photograph
         default: https://bluerouteapp.com/app/
+      only:
+        description: "Just these shots, comma separated (e.g. android-2-session); empty for all"
+        default: ""
 
 permissions:
   contents: write
@@ -45,20 +49,49 @@ jobs:
       - name: Take the screenshots
         id: take
         continue-on-error: true
+        env:
+          ONLY_SHOTS: ${{ inputs.only }}
         run: node store/take-screenshots.mjs "${{ inputs.url || 'https://bluerouteapp.com/app/' }}" store/screenshots
       - name: Strip the alpha channel (both stores refuse it) and check the sizes
         run: |
           sudo apt-get install -y -qq imagemagick >/dev/null
+          # Pictures of a failed shot: shown in the log, never committed.
+          mkdir -p debug-shots
+          mv store/screenshots/debug-*.png debug-shots/ 2>/dev/null || true
           cd store/screenshots
           for f in *.png; do mogrify -alpha off -strip "$f"; echo "$f $(identify -format '%wx%h' "$f")"; done
-      - name: Commit them to this branch
+      - name: Show any failed shot (small copies)
+        if: always()
+        run: |
+          for f in debug-shots/*.png; do
+            [ -f "$f" ] || continue
+            echo "=== IMAGE $(basename "$f" .png)"
+            convert "$f" -resize 500x -quality 70 jpg:- | base64
+            echo
+            echo "=== END"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: failed-shots
+          path: debug-shots
+          if-no-files-found: ignore
+      - name: Commit them (main only, when asked for)
+        # On a pull request's branch the shots are only checked: a commit
+        # pushed here by a bot holds that branch's CI for approval. A change to
+        # the script merged to main is checked too, not committed: the pictures
+        # change only when a run is asked for (Run workflow), so fixing one shot
+        # doesn't retake the whole set (PM, 30 Nov).
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add store/screenshots
           git diff --cached --quiet && { echo "No changes."; exit 0; }
           git commit -m "Store screenshots from ${{ inputs.url || 'https://bluerouteapp.com/app/' }}"
-          git push
+          # Another run (a merge sets one off) may have pushed meanwhile.
+          for i in 1 2 3; do git push && exit 0; git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" || git rebase --abort; done
+          exit 1
       - name: Fail if a shot failed
         if: steps.take.outcome == 'failure'
         run: exit 1

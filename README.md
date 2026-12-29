@@ -1,6 +1,6 @@
 # BlueRoute
 
-Patrol and pursuit navigation for Met Police officers. An OPSVALE product. `CLAUDE.md` is the brief.
+A navigation tool for people who work in or respond to emergency situations. An OPSVALE product, built by Opsvale engineering.
 
 **Proprietary.** Copyright © 2026 OPSVALE. All rights reserved: see `LICENSE`. No part may be copied or reused without written permission.
 
@@ -14,7 +14,7 @@ Patrol and pursuit navigation for Met Police officers. An OPSVALE product. `CLAU
 
 BlueRoute counts how much it's used, with no third-party analytics and nothing personal:
 
-- **What the app sends.** Every request to the server carries a random install ID, made on the phone on first launch, and the app version. The ID can be reset on the Session tab. The app also sends three numbers now and then: navigation sessions started, pursuit sessions started, and requests that got no answer within 8 seconds.
+- **What the app sends.** Every request to the server carries a random install ID, made on the phone on first launch, and the app version. The ID can be reset in Account → Privacy and data. The app also sends three numbers now and then: navigation sessions started, pursuit sessions started, and requests that got no answer within 8 seconds.
 - **What the server keeps, per day.**
   - Unique installs per day and per week, and per app version.
   - Routes planned. A search counts once; the quick standard-only request doesn't count again.

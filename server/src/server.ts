@@ -3,6 +3,7 @@ import { avoidingClosures, ClosureFeed } from "./closures.js";
 import { combinedFeed, HighwaysFeed } from "./highwaysClosures.js";
 import { loadConfig } from "./config.js";
 import { LearningStore } from "./learning.js";
+import { TeamStore } from "./teams.js";
 import { UsageStore } from "./usage.js";
 import { AddressSearch, type Provider } from "./addressSearch.js";
 import { BoroughLookup } from "./boroughArea.js";
@@ -48,7 +49,9 @@ setInterval(() => {
 }, 60 * 60_000).unref();
 const nearestDoor = nominatim ? cachedNearestDoor((lat, lng) => nominatim.nearestDoor(lat, lng)) : undefined;
 const whereIs = nominatim ? (lat: number, lng: number) => nominatim.reverse(lat, lng) : undefined;
-const app = buildApp(config, router, places, valhalla, closures, undefined, learning, usage, nearestDoor, whereIs);
+// Live teams, saved so a deploy or restart brings them back as they were.
+const teams = new TeamStore(undefined, config.teamsFile);
+const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs);
 
 /** The usage database; routing carries on without counts if it can't be opened. */
 function openUsage(file: string | undefined): UsageStore | undefined {
@@ -68,6 +71,8 @@ app.listen({ port: config.port, host: config.host }).catch((err) => {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    // Saved now, not up to a second later: a deploy stops the server this way.
+    teams.saveNow();
     app
       .close()
       .then(() => learning?.save(learnedCsv))

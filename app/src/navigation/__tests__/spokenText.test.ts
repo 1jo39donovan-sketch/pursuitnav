@@ -26,3 +26,11 @@ describe("directions as they're said", () => {
     expect(spokenRoad(["A3/Clapham Road"])).toBe("Clapham Road");
   });
 });
+
+describe("respellings per engine", () => {
+  it("respells for the phone's voice only", async () => {
+    const { pronounced } = await import("../spokenText");
+    expect(pronounced("Holborn")).toBe("Hoe-bun");
+    expect(pronounced("Holborn", "recorded")).toBe("Holborn");
+  });
+});

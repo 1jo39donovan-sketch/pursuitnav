@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { atPoliceStation, shareDecision, type ShareInputs } from "../sharePolicy";
+import { atPoliceStation, lockedLine, shareDecision, type ShareInputs } from "../sharePolicy";
 
 // Brixton police station, roughly.
 const station = { lat: 51.4613, lng: -0.1156 };
@@ -31,6 +31,23 @@ describe("at a police station", () => {
 });
 
 describe("when to share", () => {
+  it("never while signed off, whatever the other settings", () => {
+    expect(shareDecision({ ...base, signedOff: true })).toEqual({
+      share: false,
+      why: "Signed off: nothing is shared and you're off the team map",
+    });
+    expect(shareDecision({ ...base, signedOff: true, shareAtPolice: true, navigating: true }).share).toBe(false);
+    expect(shareDecision({ ...base, signedOff: false }).share).toBe(true);
+  });
+
+  it("in an area search, whatever the choice, but not at a police station or signed off", () => {
+    expect(shareDecision({ ...base, policy: "never", inSearch: true })).toEqual({
+      share: true,
+      why: "Sharing for the area search",
+    });
+    expect(shareDecision({ ...base, inSearch: true, atPolice: true }).share).toBe(false);
+    expect(shareDecision({ ...base, inSearch: true, signedOff: true }).share).toBe(false);
+  });
   it("never at a police station, unless the crew says so", () => {
     expect(shareDecision({ ...base, atPolice: true }).share).toBe(false);
     expect(shareDecision({ ...base, atPolice: true, shareAtPolice: true }).share).toBe(true);
@@ -48,5 +65,13 @@ describe("when to share", () => {
   it("battery saver shares only while navigating", () => {
     expect(shareDecision({ ...base, batterySaver: true }).share).toBe(false);
     expect(shareDecision({ ...base, batterySaver: true, navigating: true }).share).toBe(true);
+  });
+});
+
+describe("with the screen locked", () => {
+  it("says Android carries on while signed on, and other phones don't", () => {
+    expect(lockedLine("android")).toContain("on duty");
+    expect(lockedLine("ios")).toBe("Only while BlueRoute is open: a locked phone shares nothing.");
+    expect(lockedLine("web")).toBe("Only while BlueRoute is open: a locked phone shares nothing.");
   });
 });

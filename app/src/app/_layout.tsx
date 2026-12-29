@@ -1,6 +1,7 @@
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
 import { useFonts } from "expo-font";
 import { SplashScreen, Stack } from "expo-router";
+import { TeamAlerts } from "../components/TeamSafety";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -58,6 +59,8 @@ export default function RootLayout() {
                 <NavigationProvider>
                   <TeamProvider>
                     <AppStack />
+                    {/* EMER, Locate and area-search alerts, over every screen. */}
+                    <TeamAlerts />
                     <RecIndicator />
                     {/* First launch: service, area, vehicle, callsign, blue light (under the terms). */}
                     <SetupFlow />
@@ -91,6 +94,8 @@ function AppStack() {
         {/* The search log, opened from Session. */}
         <Stack.Screen name="log" />
         <Stack.Screen name="area" />
+        {/* Settings set once, opened from Session. */}
+        <Stack.Screen name="account" />
         <Stack.Screen
           name="navigate"
           options={{

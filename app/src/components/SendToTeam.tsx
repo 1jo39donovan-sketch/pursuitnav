@@ -4,11 +4,19 @@
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { MAX_TEXT, MESSAGE_KINDS, type MessageKind, type MessagePlace } from "../team/messages";
+import { CAUTION_TAGS, MAX_TEXT, MESSAGE_KINDS, type CautionTag, type MessageKind, type MessagePlace } from "../team/messages";
+import { SEARCH_RADII } from "../team/signals";
+import { EmerSheet } from "./TeamSafety";
 import { useSession } from "../session/SessionProvider";
 import { useTeam, type TeamContact } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
 import { useColors, useTextStyles } from "../textSize";
+
+/** Shown where a caution is typed. */
+const CAUTION_REMINDER = "Don’t type names or personal details.";
+
+/** How long "Sent" stays up before the sheet closes. */
+const SENT_SHOWN_MS = 1500;
 
 export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: () => void }) {
   const styles = useTextStyles(baseStyles);
@@ -18,13 +26,20 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   const hasCallsign = callsign.trim().length > 0;
   const kinds = MESSAGE_KINDS.filter((k) => (place ? k.needsPlace : !k.needsPlace));
   const [kind, setKind] = useState<MessageKind>(kinds[0]!.id);
+  // On a place: also an EMER there, or an area search around it.
+  const [special, setSpecial] = useState<"emer" | "search" | null>(null);
+  const [radius, setRadius] = useState<number>(600);
   const [to, setTo] = useState<TeamContact | null>(null);
   const [text, setText] = useState("");
+  // What a caution is about (optional): one tap, read the same on every phone.
+  const [tag, setTag] = useState<CautionTag | null>(null);
   const [state, setState] = useState<{ status: "idle" | "sending" | "sent" | "error"; error?: string }>({ status: "idle" });
   // Only colleagues with a callsign can be picked: "No callsign" says nothing about who it is.
   const others = team.contacts.filter((m) => !m.me && m.callsign.trim() && m.callsign !== "No callsign");
-  const needsText = kind !== "go";
-  const canSend = hasCallsign && state.status !== "sending" && (!needsText || text.trim().length > 0);
+  const needsText = special !== "search" && kind !== "go" && !(kind === "caution" && tag);
+  const typingCaution = !special && kind === "caution";
+  const done = state.status === "sent";
+  const canSend = hasCallsign && state.status !== "sending" && !done && (!needsText || text.trim().length > 0);
 
   const chip = (key: string, label: string, on: boolean, onPress: () => void) => (
     <Pressable
@@ -41,9 +56,12 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   const send = async () => {
     setState({ status: "sending" });
     try {
-      await team.send({ kind, to, text, place });
+      if (special === "search" && place) await team.startSearch({ place, r: radius, text });
+      else await team.send({ kind, to, text, place, ...(kind === "caution" && tag ? { tag } : {}) });
       setState({ status: "sent" });
-      setTimeout(onClose, 900);
+      // Long enough to read; the button itself says so (PM desk test, 28 Nov:
+      // a Go here sheet closed with "Sent." scrolled out of sight).
+      setTimeout(onClose, SENT_SHOWN_MS);
     } catch (e) {
       setState({ status: "error", error: (e as Error).message });
     }
@@ -54,12 +72,16 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
       <View style={styles.backdrop}>
         <ScrollView style={styles.sheet} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={styles.title}>Send to the team</Text>
+          {/* Not in a team: said plainly, before anything is filled in (UX31). */}
+          {!team.code && (
+            <Text style={styles.errorBig}>Start or join a team to send this to the team: Session → Team.</Text>
+          )}
           {/* It goes out under your callsign, so you must have one. */}
           {hasCallsign ? (
             <Text style={styles.from}>From {callsign.trim()}</Text>
           ) : (
             <>
-              <Text style={styles.error}>Put your callsign in first: messages go out under it.</Text>
+              <Text style={styles.errorBig}>Put your callsign in first: messages go out under it.</Text>
               <TextInput
                 accessibilityLabel="Your callsign"
                 value={callsign}
@@ -73,24 +95,70 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
             </>
           )}
           {place && <Text style={styles.place}>{place.label}</Text>}
-          <View style={styles.row}>{kinds.map((k) => chip(k.id, k.label, kind === k.id, () => setKind(k.id)))}</View>
-          <Text style={styles.label}>To</Text>
           <View style={styles.row}>
-            {chip("all", "Everyone", to === null, () => setTo(null))}
-            {others.map((m) => chip(m.memberId, m.callsign, to?.memberId === m.memberId, () => setTo(m)))}
+            {kinds.map((k) =>
+              chip(k.id, k.label, !special && kind === k.id, () => {
+                setSpecial(null);
+                setKind(k.id);
+              }),
+            )}
+            {place && chip("search", "Area search here", special === "search", () => setSpecial("search"))}
+            {place && chip("emer", "EMER here", special === "emer", () => setSpecial("emer"))}
           </View>
+          {special === "emer" && place && <EmerSheet place={place} onClose={onClose} />}
+          {typingCaution && (
+            <>
+              <Text style={styles.label}>About</Text>
+              <View style={styles.row}>
+                {CAUTION_TAGS.map((t) => chip(`tag-${t.id}`, t.label, tag === t.id, () => setTag(tag === t.id ? null : t.id)))}
+              </View>
+            </>
+          )}
+          {special === "search" ? (
+            <>
+              <Text style={styles.label}>Radius</Text>
+              <View style={styles.row}>
+                {SEARCH_RADII.map((r) =>
+                  chip(`r${r}`, r < 1000 ? `${r} m` : `${r / 1000} km`, radius === r, () => setRadius(r)),
+                )}
+              </View>
+              <Text style={styles.small}>
+                The whole team is invited. Units who join share their position while searching, and the roads they
+                drive inside the circle are coloured by how long ago.
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.label}>To</Text>
+              <View style={styles.row}>
+                {chip("all", "Everyone", to === null, () => setTo(null))}
+                {others.map((m) => chip(m.memberId, m.callsign, to?.memberId === m.memberId, () => setTo(m)))}
+              </View>
+            </>
+          )}
+          {/* Above the box, so it stays in view while typing. Nothing to tap or confirm. */}
+          {typingCaution && <Text style={styles.reminder}>{CAUTION_REMINDER}</Text>}
           <TextInput
             accessibilityLabel="Message"
+            accessibilityHint={typingCaution ? CAUTION_REMINDER : undefined}
             value={text}
             onChangeText={(t) => setText(t.slice(0, MAX_TEXT))}
-            placeholder={kind === "caution" ? "What to watch for, e.g. dog loose, side gate" : kind === "go" ? "Note (optional)" : "Note"}
+            placeholder={
+              special === "search"
+                ? "What's being searched for, e.g. shoplifter, grey hoodie"
+                : kind === "caution"
+                  ? "What to watch for, e.g. dog loose, side gate"
+                  : kind === "go"
+                    ? "Note (optional)"
+                    : "Note"
+            }
             placeholderTextColor={palette.muted}
             multiline
             style={styles.input}
           />
           <Text style={styles.small}>
             Everyone with the team code can read it. Encrypted on this device: the BlueRoute server can’t read it, and
-            deletes it within 12 hours. You’re responsible for what you send: only send what your force allows on this
+            deletes it within 12 hours. You’re responsible for what you send: only send what your organisation allows on this
             app. Not for anything urgent: messages can be late or not arrive. Use your radio.
           </Text>
           {state.status === "error" && <Text style={styles.error}>{state.error}</Text>}
@@ -100,9 +168,22 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
               accessibilityRole="button"
               disabled={!canSend}
               onPress={() => void send()}
-              style={({ pressed }) => [styles.send, !canSend && { opacity: 0.4 }, pressed && { opacity: 0.85 }]}
+              style={({ pressed }) => [
+                styles.send,
+                done && styles.sendDone,
+                !canSend && !done && { opacity: 0.4 },
+                pressed && { opacity: 0.85 },
+              ]}
             >
-              <Text style={styles.sendText}>{state.status === "sending" ? "Sending…" : "Send"}</Text>
+              <Text style={styles.sendText}>
+                {state.status === "sending"
+                  ? "Sending…"
+                  : state.status === "sent"
+                    ? "Sent ✓"
+                    : special === "search"
+                      ? "Start search"
+                      : "Send"}
+              </Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={onClose} style={styles.cancel}>
               <Text style={styles.cancelText}>Cancel</Text>
@@ -115,6 +196,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
 }
 
 const baseStyles = StyleSheet.create({
+  errorBig: { color: colors.amber, fontFamily: fonts.bodySemiBold, fontSize: 16, lineHeight: 22 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end" },
   sheet: { maxHeight: "90%", backgroundColor: colors.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
   content: { padding: 20, gap: 12 },
@@ -140,6 +222,7 @@ const baseStyles = StyleSheet.create({
     padding: 12,
     textAlignVertical: "top",
   },
+  reminder: { color: colors.fg, fontFamily: fonts.bodyMedium, fontSize: 15, lineHeight: 20 },
   small: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
   error: { color: colors.warn, fontFamily: fonts.bodySemiBold, fontSize: 15 },
   sent: { color: colors.ok, fontFamily: fonts.bodySemiBold, fontSize: 15 },
@@ -151,6 +234,7 @@ const baseStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  sendDone: { backgroundColor: colors.ok },
   sendText: { color: "#1a1200", fontFamily: fonts.displayBold, fontSize: 18 },
   cancel: { minHeight: 52, paddingHorizontal: 16, justifyContent: "center" },
   cancelText: { color: colors.muted, fontFamily: fonts.displaySemiBold, fontSize: 16 },

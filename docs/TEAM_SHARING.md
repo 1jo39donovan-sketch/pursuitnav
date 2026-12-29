@@ -2,7 +2,7 @@
 
 How a phone in a team session decides whether to share its position. Written 28 October 2026 for the PM's advanced UX brief. Code: `app/src/team/sharePolicy.ts` (the rules, tested) and `app/src/team/TeamProvider.tsx` (sending).
 
-## The crew's choice (Session → Team → Share my position)
+## The crew's choice (Account → Location sharing → Share my position)
 
 | Choice | Shares when | Default |
 |---|---|---|
@@ -13,19 +13,25 @@ How a phone in a team session decides whether to share its position. Written 28 
 
 **Battery saver** (a switch): shares only while navigating, whatever the choice, and once a minute when standing still.
 
-Whatever the choice, a box at the top of the Team section says plainly what's happening: "Sharing while BlueRoute is open", "Not sharing: you're at a police station", and so on. When a phone isn't sharing, Session's Team summary also says "you're hidden".
+**Sign off** (top of Session, added 3 December 2026): overrides everything above. Nothing is shared, the drive kept for follow-in is forgotten, and the phone drops off colleagues' maps straight away rather than at the next 15-second share. It's kept until the crew taps Sign on, so a phone left signed off stays off after a restart. The crew stays in the team and still gets messages.
 
-## Locked phone or app in the background: fails closed
+Whatever the choice, a box at the top of Location sharing (and a line in the Team section) says plainly what's happening: "Sharing while BlueRoute is open", "Not sharing: you're at a police station", and so on. When a phone isn't sharing, Session's Team summary also says "you're hidden".
 
-BlueRoute has **no background location**. A locked phone, or another app in front, shares nothing. Colleagues see the last share age out ("Updated 6 min ago", in amber after 5 minutes).
+## Locked phone: On duty (Android), otherwise fails closed
 
-This applies to all three choices. "Always" means "always while BlueRoute is open". Sharing in the background would need:
-- a new native build, with `expo-location` background updates, `expo-task-manager` and an Android foreground service (a notification while it runs);
-- Apple's background-location justification at review;
-- Google Play's background-location declaration and review (including a video);
-- Intune policies, which can block it on force phones.
+**On duty (Android, Josh 6 Dec 2026).** Signed on in a running team, the phone runs a foreground service with a "BlueRoute: on duty" notification for as long as it lasts (`team/duty.ts`, `location/drivingService.ts`). With the screen locked:
+- the team is still checked every 15 s, and the instant link still waits for news;
+- an EMER still sounds (three beeps and the callsign);
+- Locate is still answered;
+- the position is still shared, exactly as the sharing choice says.
 
-It's deferred until the store accounts exist and OPSVALE decides it's worth those reviews.
+React Native's timers stop in the background on Android, so the service's positions (every 5 s on duty) stand in for them (`location/fixClock.ts`).
+
+It stops when the officer signs off, leaves, the team ends, or the app is closed (swiped away, or the phone restarts) until it's opened again. Directions and a started pursuit switch the service to precise GPS every second, and back to duty after.
+
+This needs no "all the time" location: the officer starts the service with the app open, which Android counts as foreground location. Play needs the **foreground service (location)** declaration, not the background-location one.
+
+**Everywhere else** (iPhone, the web, signed off, or the app closed), a locked phone shares nothing and doesn't hear the team: it fails closed. Colleagues see the last share age out ("Updated 6 min ago", in amber after 5 minutes). iPhone needs the App Store build with its own background setting; push notifications (to reach a phone with the app closed) are a later step.
 
 ## Police Location (hidden by default)
 
@@ -38,14 +44,14 @@ It's deferred until the store accounts exist and OPSVALE decides it's worth thos
 - **While hidden:**
   - the phone sends a share with **no position**, so it drops off colleagues' maps and team lists (older app versions too);
   - the drive there is deleted, so following it in can't lead to the station.
-- **Override:** "Share at police stations" on Session → Team, off by default.
+- **Override:** "Share at police stations" in Account → Location sharing, off by default.
 
 ## Battery
 
 - **Standing still** (moved less than 25 m): a share at most once a minute, instead of every 15 s.
 - **Not sharing:** one "hidden" share when it stops, then one a minute to stay in the team.
 - **Reading colleagues' positions** stays at every 15 s. It's a small request and doesn't use GPS.
-- GPS itself runs only while BlueRoute is open, as before; there's no extra high-rate GPS for team sharing.
+- GPS runs while BlueRoute is open, and on Android on duty: a fix every 5 s ("high" accuracy, not navigation grade), the main battery cost of On duty. Not measured on a device yet.
 
 Rough expected impact, not measured on a device yet:
 
@@ -90,10 +96,11 @@ To **one callsign or everyone**. The "To" list includes members not sharing thei
 - **Who can withdraw:** only the sender.
 - **How long it's kept:** in server memory only, at most **12 hours**, which the server enforces whatever the phone asks. It's deleted sooner if withdrawn or when the team ends. Phones don't save messages; they show them until they run out.
 - **Who can read it:** everyone with the team code can read every message. "To" only decides whose screen it pops up on. This is said plainly on the send sheet and in the terms.
+- **No personal details in cautions:** the send sheet says "Don’t type names or personal details" above the box when a caution is being written. It's a reminder only: nothing is checked or blocked.
 - **Not a radio:**
   - the send sheet says so;
   - the terms (section 6) put responsibility for content on the sender and tell them to follow force policy;
-  - messages only arrive while BlueRoute is open, with no push notifications;
+  - messages only arrive while BlueRoute is open, or on duty on Android, with no push notifications;
   - they are not an emergency or officer-safety system.
 - **Lock screen:** no message content appears on it.
 - **Callsigns aren't checked.** They're typed in by each person, so anyone with the code can send under any callsign. The terms say to confirm anything that matters by radio or with control. Verified identities would need accounts, which v1 deliberately doesn't have.
@@ -103,3 +110,19 @@ Code:
 - `app/src/team/messages.ts` (rules, tested);
 - `app/src/team/TeamProvider.tsx`;
 - `app/src/components/SendToTeam.tsx` and `TeamMessageCard.tsx`.
+
+## Locate, EMER and area searches (3–4 December 2026)
+
+Code: `app/src/team/signals.ts` (the rules, tested), `app/src/team/TeamProvider.tsx` (sending and answering), `app/src/components/TeamSafety.tsx` (screens).
+
+They travel as sealed team messages with a `sig` field instead of `kind`, so an older app ignores them. Kept on the server for: Locate 2 min, its answer 15 min, EMER, stand-down and responding 1 h, search and join/leave/end 4 h.
+
+- **Locate**: Team → Locate on a callsign. Their phone answers once with its position (and the nearest address from `/v1/where`) whatever their sharing choice, and shows "X located you". It doesn't answer while signed off or with **Allow Locate** off (Account → Location sharing, on by default). At a police station, unless they share there, the answer is "At a police station" with no position. No answer within 45 s says "BlueRoute may not be open on their phone".
+- **EMER**: Session → EMER (tap for choices, hold 2 s to send on yourself), or Search → Send to team → EMER here. On me / on a callsign (their last shared position) / on a place, with an optional note, sent with a 2-second hold. Every team phone with BlueRoute open: full-screen flashing alert, spoken (voice on or off), vibrating on phones; Respond routes there and lists the crew as responding; Seen puts it away (remembered on the phone); anyone can stand it down after confirming. While live: a red pill top right opens it again, and the place flashes red and white on every map. Ends by itself after an hour.
+- **Area search**: Team → Start an area search here (your position), or Search → Send to team → Area search here; 300 m, 600 m or 1 km. The team gets an invitation. Joining shares your position while in the search, whatever your sharing choice (not at a police station or signed off). The roads driven inside the circle since it started are drawn green (under 10 min), amber (10–30) and brown (over 30), from each unit's shared track with times (`tt`). Only the starter can end it; others leave.
+
+Limits: all of it needs BlueRoute open on the phone (no background location or push notifications). A phone checks for new signals every 15 seconds, so an EMER can take up to about 15 seconds to arrive. A track holds the last 400 points (about 10 km), so a long search loses its oldest driving.
+
+## Teams last 12 hours (4 December 2026)
+
+A team ends 12 hours after it is started (it was a week). The server then deletes it with everything in it: positions, drives, messages, Locates, EMERs and area searches. It keeps only the team's hashed ID for a day, so the same code can't start it again (not even the starter's phone, which otherwise remakes a team after a server restart). Every phone in the team wipes its own copy at the same moment, even with no signal: the end time is kept on the phone and never moved later, so a server restart (which remakes the team with a fresh 12 hours) doesn't extend it. The crew's callsign, profile and settings are untouched. Session then says the team ended and its data was deleted.

@@ -12,6 +12,12 @@ export interface Waypoint {
    * an estate) that leads nowhere. Valhalla's default is 50.
    */
   reachability?: number;
+  /**
+   * Any road within this many metres will do: for a point on a road closed
+   * at this hour (Bank junction is buses only on weekdays), so the route
+   * reaches the nearest road it can use.
+   */
+  radiusM?: number;
 }
 
 export interface Maneuver {
@@ -100,6 +106,11 @@ export interface RouteRequest {
   distanceOnly?: boolean;
   /** Closed rings of [lng, lat]; roads crossing them aren't used (live closures). */
   avoidAreas?: LngLat[][];
+  /**
+   * Ignore restrictions that depend on the hour (Bank junction, buses only on
+   * weekdays): tells a road closed at this hour from no way there at all.
+   */
+  anyTime?: boolean;
 }
 
 /** Signed size and weight limits on the road at a point (metres, tonnes). */
@@ -171,6 +182,7 @@ const location = (w: Waypoint) => ({
   lon: w.point[0],
   ...(w.heading !== undefined ? { heading: Math.round(w.heading), heading_tolerance: 45 } : {}),
   ...(w.reachability !== undefined ? { minimum_reachability: w.reachability } : {}),
+  ...(w.radiusM !== undefined ? { radius: w.radiusM } : {}),
 });
 
 interface ValhallaRouteResponse {
@@ -263,6 +275,14 @@ function tripRoute(data: ValhallaRouteResponse): Route {
 export const ARRIVE_TYPES = new Set([4, 5, 6]);
 
 /** Talks to a Valhalla server over HTTP. */
+/**
+ * The furthest a road can be from the car and still be "the road it's on".
+ * Valhalla otherwise looks up to 35 km away: outside the map data (near Tring,
+ * 27 Dec 2026) Pursuit showed a road miles off, with that road's speed limit.
+ * GPS is rarely more than 30 m out; 75 m allows for a dual carriageway.
+ */
+export const LOCATE_CUTOFF_M = 75;
+
 export class ValhallaClient implements Router, Matcher {
   private readonly lanes: Lanes;
 
@@ -310,7 +330,7 @@ export class ValhallaClient implements Router, Matcher {
       costing: req.costing.costing,
       costing_options: { [req.costing.costing]: req.costing.options },
       // Leave now: time-limited restrictions apply as they do right now.
-      date_time: { type: 0 },
+      ...(req.anyTime ? {} : { date_time: { type: 0 } }),
       directions_options: req.distanceOnly
         ? { directions_type: "none" }
         : { units: "kilometers", language: "en-GB" },
@@ -348,8 +368,12 @@ export class ValhallaClient implements Router, Matcher {
         trace_options: { search_radius: 35, gps_accuracy: 15 },
         filters: { attributes: ["edge.names", "edge.speed_limit", "matched.edge_index", "matched.type"], action: "include" },
       });
-      const last = [...(data.matched_points ?? [])].reverse().find((m) => m.type !== "unmatched");
-      const edge = last?.edge_index !== undefined ? data.edges?.[last.edge_index] : undefined;
+      // The road at the newest point, or none: an earlier point's road is
+      // where the car was, not where it is (review, 27 Dec 2026). A newest
+      // point off every mapped road means the car has left them.
+      const last = data.matched_points?.at(-1);
+      if (!last || last.type === "unmatched") return null;
+      const edge = last.edge_index !== undefined ? data.edges?.[last.edge_index] : undefined;
       if (!edge) return null;
       return { names: edge.names ?? [], speedLimitKph: signedLimit(edge.speed_limit) };
     } catch (err) {
@@ -358,21 +382,16 @@ export class ValhallaClient implements Router, Matcher {
     }
   }
 
-  /** Road edges at a point; with a heading, only those running that way. */
+  /** Road edges at a point; with a heading, only those running that way. None further than LOCATE_CUTOFF_M. */
   async locate(point: LngLat, heading?: number, options: LocateOptions = {}): Promise<LocatedEdge[]> {
-    const data = await this.post<ValhallaLocateResponse[]>("/locate", {
-      locations: [
-        {
-          ...location({ point, heading }),
-          ...(options.radiusM ? { radius: options.radiusM } : {}),
-          // Valhalla's lowest road class searched: residential leaves out service roads and driveways.
-          ...(options.publicRoads ? { search_filter: { min_road_class: "residential" } } : {}),
-        },
-      ],
-      costing: "auto",
-      costing_options: { auto: { ignore_oneways: true } },
-      verbose: true,
-    });
+    let data: ValhallaLocateResponse[];
+    try {
+      data = await this.locateRaw(point, heading, options);
+    } catch (err) {
+      // No road within the cutoff: Valhalla may answer with an error rather than no edges.
+      if (err instanceof ValhallaError && err.httpStatus < 500) return [];
+      throw err;
+    }
     return (data[0]?.edges ?? []).map((e) => {
       const shape = decodePolyline6(e.edge_info.shape);
       return {
@@ -386,6 +405,23 @@ export class ValhallaClient implements Router, Matcher {
         use: e.edge.classification.use,
         speedLimitKph: signedLimit(e.edge_info.speed_limit),
       };
+    });
+  }
+
+  private locateRaw(point: LngLat, heading: number | undefined, options: LocateOptions): Promise<ValhallaLocateResponse[]> {
+    return this.post<ValhallaLocateResponse[]>("/locate", {
+      locations: [
+        {
+          ...location({ point, heading }),
+          ...(options.radiusM ? { radius: options.radiusM } : {}),
+          search_cutoff: LOCATE_CUTOFF_M,
+          // Valhalla's lowest road class searched: residential leaves out service roads and driveways.
+          ...(options.publicRoads ? { search_filter: { min_road_class: "residential" } } : {}),
+        },
+      ],
+      costing: "auto",
+      costing_options: { auto: { ignore_oneways: true } },
+      verbose: true,
     });
   }
 
@@ -445,7 +481,10 @@ export class ValhallaClient implements Router, Matcher {
       shape: shape.map(([lon, lat]) => ({ lat, lon })),
       costing: costing.costing,
       costing_options: { [costing.costing]: costing.options },
-      shape_match: "edge_walk",
+      // The exact walk first; where it can't follow the shape (Homerton and
+      // St Mary's A&E, 26 Nov: "edge_walk algorithm failed"), map matching,
+      // rather than no route at all.
+      shape_match: "walk_or_snap",
       filters: {
         attributes: [
           "edge.names",

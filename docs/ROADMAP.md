@@ -89,3 +89,64 @@ Added the same way as Kent, on the same server: Essex's 12 districts, Southend-o
 - Showing "—" for unknown speed limits.
 
 None of these depend on the region.
+
+## 3. Team safety and a lighter Session (December 2026)
+
+Built and live 3–4 December 2026 (PRs #170–#173, #175), from testers' feedback that Session was too busy, and Josh's list. Details: `docs/TEAM_SHARING.md`.
+
+- **Session:** Sign on/off and EMER, then Start of shift, Team, Favourites and places (the BCU's stations, custody and A&E), Search log, Account.
+- **Account:** settings set once: Profile (service, vehicle, operating area with folding regions and BCUs, roads), Location sharing, Map and voice, Offline map, Saved blocks, Testing, Privacy and data.
+- **Sign on / Sign off:** stops all sharing at once.
+- **Locate:** ask a colleague's phone for its position now. They're told, and can turn it off.
+- **EMER (in development):** an emergency location for the team. It sends a full-screen alert, three beeps, then "(callsign) needs urgent assistance", and flashes on every map. It is not an emergency service: the terms (section 7) say so.
+- **Area search:** roads driven inside the circle coloured by age.
+- **Pursuit:** closest point of interest (school, park, square, estate, station…).
+- **Maps:** places only from street level.
+- **Teams:** each team lasts 12 hours, then it and everything in it is deleted everywhere.
+- **Speed (4 Dec):** the maps re-sent every layer on every GPS fix. Now each layer is sent only when it changes. In a production build on the Search screen with the demo drive, the main thread went from about 4.6 s busy in every 20 s to none.
+
+**4–5 December 2026** (PRs #174–#183), from the PM's voice briefs and stress test and Josh's iPhone testing. Details: `docs/VOICE.md`.
+- **Recorded voices (#174):** Emma (the default) and George. Callsigns are read in the NATO alphabet, with BCU shift words ("Charlie November two one Earlies"). An EMER is three beeps, then the callsign and "needs urgent assistance".
+- **Stress-test fixes (#176):**
+  - each EMER, note or search is stored once, however often it's retried;
+  - a stand-down can't hit the wrong EMER;
+  - one Locate row per person;
+  - "Seen by" on EMERs;
+  - a team survives a server restart with its original end time.
+- **Emma as the default (#177, #178):** on the web app too, iPhone Safari included, through Web Audio woken by the first tap. The fallback phone voice matches her: female.
+- **Signed off at start (#178, UX29):** a new install starts signed off until the officer signs on. Blue-light routes are on by default, and off only by the user's own switch.
+- **Instant EMER (#179):** each phone keeps one request open to the server (`/v1/teams/:id/wait`), so an EMER or message reaches the team in about a second, not up to 15. Positions are still shared every 15 seconds.
+  - The beeps are loaded ahead, and the callsign follows them sooner, as one sentence.
+  - The EMER map pin says "EMER", not the sender's callsign.
+- **Every direction in the recorded voice (#180, #182):** stitched from short phrases by turn type and distance ("In 200 yards" + "turn right"), without road names, which stay on screen. All 50 phrases are recorded per voice.
+- **Approved v4 clips and seamless joins (#182):** Josh heard crackles and breaks between words.
+  - The v4 clips, approved by ear, replace the rest, and the unused single letters and digits are removed: 101 per voice, 2.87 MB.
+  - Each clip is cut to its exact length (`clipLengths.ts`), and the next word starts 5 ms before the last ends, with no gap. Exact to the sample on the web; close on phones, where it needs a new library (Josh's yes).
+  - Stops fade over 5 ms.
+- **Team messages in the recorded voice (#183):** "Team message from" + callsign + "Go to the location on your screen" (or the caution or note line), and "Caution near here". Addresses and notes stay on screen. Five phrases per voice are placeholders until recorded.
+- **Josh's decisions (5 Dec):**
+  - **B16:** one live EMER per phone.
+  - **B17:** no faster refresh on the answering phone.
+  - **W36:** keep "Account".
+  - **UX29:** as above.
+
+**Done since (5 Dec, live):**
+- **Repeated words on phones (#184):** a word said twice ("one one" in CN11E) no longer cuts off the first.
+- **All 12 Met BCUs (#185):** every code reads its shift word; SE, NE and CE are still read as letters.
+- **Teams survive server updates (#186):** a saved copy of each team's sealed data, restored after a restart, deleted when the team ends. The privacy page, site and Force IT pack say so.
+- **Team messages in the recorded voice (#187):** all five phrases recorded in both voices. Clips are now 106 per voice, 3.11 MB, about 38 KB under the 3 MiB limit.
+
+**Next:**
+- **Seamless phone joins:** held until Josh has listened on Android. The new audio library goes in only if he still hears crackle.
+- **Store accounts:** the D-U-N-S number was issued on 2 Dec. Next are the Apple developer enrolment and the Google Play organisation account, both starting now (Josh).
+- **Android Auto:** prototype on branch `auto/prototype`, aiming for use in January (`docs/ANDROID_AUTO.md`).
+  - The first car screen is written and builds.
+  - An Android emulator and Google's car simulator are set up on Josh's Mac.
+  - Next: an Opsvale test Google account signs in to install Android Auto, then the first screen in the simulator.
+  - After that: the Play account and Google's review for navigation apps.
+- **CarPlay:** after the Apple enrolment and Apple's CarPlay permission.
+- Josh's real-phone EMER test;
+- the PM's further findings;
+- an iPhone app build, once the Apple enrolment is done;
+- then possibly push notifications for EMER and Locate (they only reach phones with BlueRoute open);
+- a "nearest unsearched road" button and drawing a search area.

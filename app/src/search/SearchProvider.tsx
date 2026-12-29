@@ -19,11 +19,11 @@ import { store } from "../storage/store";
 import type { SavedPlace } from "../storage/types";
 import type { Borough } from "./boroughs";
 import { fetchNewer, loadCached } from "./dataFiles";
-import { parsePostcodes, parseRoads, parseServerRoads } from "./data";
-import { SearchIndex, type AreaFilter, type Place, type SearchResults } from "./engine";
+import { parsePostcodesInSlices, parseRoadsInSlices, parseServerRoadsInSlices } from "./data";
+import { isEstateLabel, SearchIndex, type AreaFilter, type Place, type SearchResults } from "./engine";
 import { starterEstatePlaces } from "./estates";
 import { loadText } from "./loadText";
-import { parsePlacesFile } from "./places";
+import { parsePlacesFileInSlices } from "./places";
 import { fetchNewerPlaces, loadCachedPlaces } from "./placesData";
 
 type DataState = { status: "loading" } | { status: "ready"; index: SearchIndex } | { status: "error"; message: string };
@@ -63,7 +63,7 @@ const toPlace = (p: SavedPlace): Place => ({ ...p, kind: "saved" });
  * the officer's saved places in the search.
  */
 export function SearchProvider({ children }: { children: ReactNode }) {
-  const { boroughs } = useSession();
+  const { boroughs, policeOnMap, blockNamesOnMap } = useSession();
   const [data, setData] = useState<DataState>({ status: "loading" });
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(() => store.listPlaces());
   const [places, setPlaces] = useState<PlacesInfo>({ status: "none" });
@@ -77,7 +77,10 @@ export function SearchProvider({ children }: { children: ReactNode }) {
           loadText(postcodesAsset),
         ]);
         if (cancelled) return;
-        setData({ status: "ready", index: new SearchIndex(parseRoads(roads), parsePostcodes(postcodes)) });
+        // Read and indexed in slices: the screen keeps moving while it loads.
+        const index = await SearchIndex.build(await parseRoadsInSlices(roads), await parsePostcodesInSlices(postcodes));
+        if (cancelled) return;
+        setData({ status: "ready", index });
       } catch (err) {
         if (!cancelled) setData({ status: "error", message: (err as Error).message });
       }
@@ -93,18 +96,19 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (data.status !== "ready") return;
     let cancelled = false;
-    const use = (text: string | null) => {
+    // In slices, so the screen keeps moving while they're added.
+    const use = async (text: string | null) => {
       if (!text || cancelled) return;
       try {
-        const added = data.index.addRoads(parseServerRoads(text));
-        if (added) setExtraRoads((n) => n + added);
+        const added = await data.index.addRoadsInSlices(await parseServerRoadsInSlices(text));
+        if (added && !cancelled) setExtraRoads((n) => n + added);
       } catch {
         // A bad file is ignored; the bundled roads still work.
       }
     };
     (async () => {
-      use(await loadCached("roads"));
-      use(await fetchNewer("roads"));
+      await use(await loadCached("roads"));
+      await use(await fetchNewer("roads"));
     })();
     return () => {
       cancelled = true;
@@ -118,7 +122,8 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     const use = async (text: string | null) => {
       if (!text || cancelled) return;
       try {
-        const file = parsePlacesFile(text);
+        const file = await parsePlacesFileInSlices(text);
+        if (cancelled) return;
         // OpenStreetMap's A&E marks corrected where the audit found them wrong (area/emergencyDepartments.ts).
         await data.index.setPointsOfInterest(withAeCorrections(file.places));
         if (!cancelled) setPlaces({ status: "ready", count: file.places.length, builtOn: file.builtOn });
@@ -135,12 +140,13 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     };
   }, [data]);
 
-  // Estates and saved places are matched alongside roads.
+  // Estates and saved places are matched alongside roads. Again once the
+  // places file is in: the starter estates it already has are left out.
   useEffect(() => {
     if (data.status === "ready") {
       data.index.setPlaces([...savedPlaces.map(toPlace), ...starterEstatePlaces(data.index)]);
     }
-  }, [data, savedPlaces]);
+  }, [data, savedPlaces, places]);
 
   // A road or place just over the line from a chosen borough counts too:
   // officers are often told the wrong borough for roads near a boundary.
@@ -164,18 +170,22 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     setSavedPlaces(store.listPlaces());
   }, []);
 
+  // Off with the Places switch: no block or estate names on any map (search still finds them).
   const blockLabels = useMemo(
-    () => (data.status === "ready" && places.status === "ready" ? namedPoints(data.index.allHousing()) : null),
-    [data, places],
+    () =>
+      blockNamesOnMap && data.status === "ready" && places.status === "ready"
+        ? namedPoints(data.index.allHousing(), (p) => ({ estate: isEstateLabel(p) }))
+        : null,
+    [data, places, blockNamesOnMap],
   );
 
   // Police stations, custody, fire, ambulance, A&E, courts, prisons: on every map.
   const services = useMemo(
     () =>
       data.status === "ready" && places.status === "ready"
-        ? servicePoints(data.index.pointsOfInterestOfType(SERVICE_SOURCE_TYPES))
+        ? withoutPolice(servicePoints(data.index.pointsOfInterestOfType(SERVICE_SOURCE_TYPES)), !policeOnMap)
         : null,
-    [data, places],
+    [data, places, policeOnMap],
   );
 
   const value = useMemo(
@@ -189,4 +199,10 @@ export function useSearch(): SearchContextValue {
   const ctx = useContext(SearchContext);
   if (!ctx) throw new Error("useSearch must be used inside SearchProvider");
   return ctx;
+}
+
+/** The service badges without police stations and custody, when the Places switch has them off. */
+function withoutPolice(fc: GeoJSON.FeatureCollection, drop: boolean): GeoJSON.FeatureCollection {
+  if (!drop) return fc;
+  return { ...fc, features: fc.features.filter((f) => f.properties?.kind !== "police" && f.properties?.kind !== "custody") };
 }

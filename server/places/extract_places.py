@@ -27,6 +27,7 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon, shape
 from shapely.prepared import prep
 
 from categories import classify
+from extra_places import Address, with_extras
 
 BOROUGHS = [
     "Barking and Dagenham", "Barnet", "Bexley", "Brent", "Bromley", "Camden", "City of London",
@@ -67,8 +68,13 @@ class BoroughFinder:
                 raise ValueError(f"Unexpected borough in boundaries: {name}")
             self.names.append(name)
             geoms.append(shape(f["geometry"]))
+        self.geoms = geoms
         self.prepared = [prep(g) for g in geoms]
         self.tree = STRtree(geoms)
+
+    def bounds(self, name: str) -> tuple[float, float, float, float]:
+        """(west, south, east, north) of one borough."""
+        return self.geoms[self.names.index(name)].bounds
 
     def index_of(self, lng: float, lat: float) -> int | None:
         p = Point(lng, lat)
@@ -118,10 +124,13 @@ def metres(lng: float, lat: float) -> tuple[float, float]:
 
 
 class PlaceCollector(osmium.SimpleHandler):
-    def __init__(self, boroughs: BoroughFinder):
+    def __init__(self, boroughs: BoroughFinder, address_box: tuple[float, float, float, float] | None = None):
         super().__init__()
         self.boroughs = boroughs
         self.places = []
+        # OSM address points inside this box (Barnet), to place the council's block names (extra_places.py).
+        self.address_box = address_box
+        self.addresses: list[Address] = []
         # Named roads as lines in metres, for the street a place is on.
         self.road_lines: list[LineString] = []
         self.road_names: list[str] = []
@@ -160,12 +169,33 @@ class PlaceCollector(osmium.SimpleHandler):
             (name, other_names(tags, name), kind[0], kind[1], borough, round(lat * 1e5), round(lng * 1e5), address_of(tags))
         )
 
+    def wants_address(self, tags, lng: float, lat: float) -> bool:
+        if not self.address_box or "addr:housenumber" not in tags or "addr:street" not in tags:
+            return False
+        west, south, east, north = self.address_box
+        return west <= lng <= east and south <= lat <= north
+
+    def add_address(self, tags, lng: float, lat: float):
+        self.addresses.append(
+            Address(clean(tags.get("addr:housenumber")), clean(tags.get("addr:street")), clean(tags.get("addr:postcode")), lat, lng)
+        )
+
     def node(self, n):
+        if self.wants_address(n.tags, n.location.lon, n.location.lat):
+            self.add_address(n.tags, n.location.lon, n.location.lat)
         if "name" in n.tags or ("building" in n.tags and "addr:housename" in n.tags) or n.tags.get("emergency") == "emergency_ward_entrance":
             self.add(n.tags, n.location.lon, n.location.lat)
 
     def area(self, a):
-        if "name" not in a.tags and not ("building" in a.tags and "addr:housename" in a.tags):
+        named = "name" in a.tags or ("building" in a.tags and "addr:housename" in a.tags)
+        addressed = False
+        if self.address_box and "building" in a.tags and "addr:housenumber" in a.tags and "addr:street" in a.tags:
+            try:
+                first = next(iter(next(iter(a.outer_rings()))))
+                addressed = self.wants_address(a.tags, first.lon, first.lat)
+            except (StopIteration, osmium.InvalidLocationError):
+                addressed = False
+        if not named and not addressed:
             return
         try:
             polys = []
@@ -181,7 +211,10 @@ class PlaceCollector(osmium.SimpleHandler):
             p = geom.representative_point()
         except Exception:
             return  # broken geometry in OSM; skip rather than guess
-        self.add(a.tags, p.x, p.y)
+        if addressed:
+            self.add_address(a.tags, p.x, p.y)
+        if named:
+            self.add(a.tags, p.x, p.y)
 
 
 POSTCODE = re.compile(r"^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$", re.I)
@@ -231,9 +264,14 @@ def dedupe(places):
 
 
 def main(pbf: str, out: str):
-    collector = PlaceCollector(BoroughFinder(BOUNDARIES))
+    boroughs = BoroughFinder(BOUNDARIES)
+    collector = PlaceCollector(boroughs, address_box=boroughs.bounds("Barnet"))
     collector.apply_file(pbf, locations=True, idx="flex_mem")
     places = with_streets(dedupe(sorted(collector.places)), collector.road_lines, collector.road_names)
+    # Councils' estate and block names (Open Government Licence v3.0): extra/README.md.
+    places, extra = with_extras(places, collector.addresses, boroughs.index_of)
+    for source, st in extra.items():
+        print(f"{source}: {st.added} added, {st.duplicates} already in OSM, {st.unplaced} not placed")
     tmp = Path(out + ".tmp")
     with gzip.open(tmp, "wt", encoding="utf-8") as f:
         f.write(f"#blueroute-places v1 {datetime.date.today().isoformat()} {len(places)}\n")

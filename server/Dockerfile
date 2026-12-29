@@ -16,6 +16,8 @@ COPY package.json ./
 COPY places/london-boroughs.geojson places/kent-districts.geojson places/essex-districts.geojson ./places/
 # Usage counts live here, on a Docker volume the node user can write.
 RUN mkdir -p /data/usage && chown node:node /data/usage
+# Live teams (sealed blobs only), saved so a deploy doesn't lose them.
+RUN mkdir -p /data/teams && chown node:node /data/teams && chmod 700 /data/teams
 USER node
 EXPOSE 3000
 CMD ["node", "dist/server.js"]

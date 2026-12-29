@@ -7,11 +7,21 @@ const OUTWARD_CODE = /^[A-Z]{1,2}\d[A-Z\d]?$/;
 // The number after the street, as some write it: "Smith Street 21", "Smith Street, 21a, N7".
 const TRAILING_NUMBER = /^([^,]*[a-z][^,]*?)[\s,]+(\d+[a-z]?(?:\s*[-–]\s*\d+[a-z]?)?)(?=\s*(?:,|$))/i;
 
+/** The last word of a road's name ("Holloway Road", "Upper St"). */
+export const ROAD_ENDING =
+  /^(road|rd|street|st|lane|ln|avenue|ave|way|grove|gr|place|pl|hill|terrace|gardens|gdns|crescent|close|square|sq|parade|row|walk|mews|drive|dr|green|rise|broadway|park|vale|wharf|yard|court|ct)$/i;
+
 export interface ParsedQuery {
   /** "Flat 3" etc., tidied. */
   flat?: string;
   /** House number or range: "54", "54A", "54-56". */
   number?: string;
+  /**
+   * A leading number kept with the name, when what follows doesn't end like a
+   * road: "58-66 George Downing Estate" is a block's own name, not number
+   * 58-66 on a road. Searched as a name as well as number + road.
+   */
+  numberedName?: string;
   /** Remaining comma-separated parts, e.g. ["Smith House", "Holloway Road"]. */
   parts: string[];
   /** Postcode at the end of a longer address, e.g. "N7 8LA". */
@@ -41,6 +51,7 @@ export function parseQuery(raw: string): ParsedQuery {
     q = q.slice(flat[0].length);
   }
   const num = q.match(/^(\d+[a-z]?(?:\s*[-–]\s*\d+[a-z]?)?)\s*,?\s+/i);
+  const numberText = num?.[1];
   if (num) {
     out.number = num[1]!.replace(/\s/g, "").replace("–", "-").toUpperCase();
     q = q.slice(num[0].length);
@@ -59,5 +70,9 @@ export function parseQuery(raw: string): ParsedQuery {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  const first = out.parts[0];
+  if (numberText && first && !ROAD_ENDING.test(first.split(/\s+/).at(-1) ?? "")) {
+    out.numberedName = `${numberText.replace(/\s/g, "")} ${first}`;
+  }
   return out;
 }

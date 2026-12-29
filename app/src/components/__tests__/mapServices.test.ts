@@ -41,13 +41,13 @@ describe("services on the map", () => {
     const fire = poi("Margate Fire Station", "Fire station", "Thanet");
     const [a, b, c] = servicePoints([btp, brewery, fire]).features.map((f) => f.properties!);
     expect(a).toMatchObject({ type: "BTP station", borough: "Camden" });
-    expect(a.notes).toContain("British Transport Police");
-    expect(a.notes).toContain("No custody suite here.");
+    expect(a?.notes).toContain("British Transport Police");
+    expect(a?.notes).toContain("No custody suite here.");
     // Brewery Lane is BTP's 24/7 suite (London's list).
-    expect(b.type).toBe("BTP station · custody");
-    expect(b.notes).toContain("24/7 custody suite (British Transport Police)");
+    expect(b?.type).toBe("BTP station · custody");
+    expect(b?.notes).toContain("24/7 custody suite (British Transport Police)");
     expect(c).toMatchObject({ type: "Fire station" });
-    expect(c.notes).toBe("Kent Fire and Rescue Service");
+    expect(c?.notes).toBe("Kent Fire and Rescue Service");
   });
 
   it("says on Ealing Hospital's card that it has no children's A&E", () => {
@@ -55,8 +55,8 @@ describe("services on the map", () => {
       poi("Ealing Hospital", "Hospital with A&E", "Ealing"),
       poi("Royal Free Hospital", "Hospital with A&E", "Camden"),
     ]).features.map((f) => f.properties!);
-    expect(ealing.notes).toContain("Adults only: no children's A&E here.");
-    expect(royalFree.notes).not.toContain("children");
+    expect(ealing?.notes).toContain("Adults only: no children's A&E here.");
+    expect(royalFree?.notes).not.toContain("children");
   });
 
   it("leaves out what isn't police, and marks bases with no counter", () => {

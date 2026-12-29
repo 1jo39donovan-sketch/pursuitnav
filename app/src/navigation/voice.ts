@@ -2,7 +2,8 @@
 // the road. Each turn is called once on the approach and once just before
 // it; arrival once. Pure: the screen speaks what this returns.
 import type { Maneuver } from "../api/routes";
-import { upcomingInstruction, type Progress } from "./progress";
+import { upcomingInstruction, VERB, type Progress } from "./progress";
+import { approachClips, nowClips } from "./directionClips";
 import { speakable, startPrompt } from "./spokenText";
 
 /**
@@ -44,6 +45,12 @@ export interface Callout {
   /** Other calls this one covers, so they aren't said straight after it. */
   covers?: string[];
   text: string;
+  /**
+   * The same call from the recorded voice's phrases, without road names
+   * ("In 200 yards" + "turn right"): played when every one is recorded,
+   * else the phone's voice says `text`. Null: no recorded form.
+   */
+  clips?: string[] | null;
   /** "urgent" (turn now, arrived) may cut in; the rest wait their turn. */
   priority: "urgent" | "normal";
 }
@@ -60,6 +67,49 @@ export function spokenDistance(metres: number): string {
   const yards = Math.max(50, Math.round((metres * 1.0936) / 50) * 50);
   return `${yards} yards`;
 }
+
+/**
+ * Two turns closer than this are called together on the approach: "In 300
+ * yards, turn left onto Clapham Road, then turn right." The second would
+ * otherwise get no warning of its own.
+ */
+export const CHAIN_WITHIN_M = 150;
+
+/** Valhalla's slip-road manoeuvres (right, left): "Take the slip road on the right". */
+const SLIP_ROAD = new Set([18, 19]);
+
+/**
+ * The "now" call for a manoeuvre, from the manoeuvre-type table, without the
+ * road name (already said on the approach): "Turn left now.", "Keep right
+ * now.", "Make a U-turn now.". Null where the full instruction says more
+ * (roundabouts, merges, straight on, arrival): those keep it.
+ */
+export function nowPhrase(m: Pick<Maneuver, "type">): string | null {
+  const way = VERB[m.type];
+  if (!way || way === "straight on") return null;
+  const side = way.split(" ").at(-1)!;
+  if (SLIP_ROAD.has(m.type)) return `Take the slip road on the ${side} now.`;
+  if (way === "U-turn") return "Make a U-turn now.";
+  if (way.startsWith("keep ")) return `Keep ${side} now.`;
+  if (way.startsWith("exit ")) return `Take the exit on the ${side} now.`;
+  if (way.startsWith("slight ")) return `Bear ${side} now.`;
+  if (way.startsWith("sharp ")) return `Turn sharp ${side} now.`;
+  return `Turn ${side} now.`;
+}
+
+/**
+ * The second of two close turns, as it's chained on, naming its road where
+ * it has one: "turn right onto Union Road" (named: true). A turn with no road
+ * named is just "turn right" (named: false), and its own "now" call then
+ * keeps the full instruction. Only turns with a short "now" phrase chain.
+ */
+function thenPhrase(m: Maneuver): { text: string; named: boolean } | null {
+  const now = nowPhrase(m);
+  if (!now) return null;
+  if (m.streetNames.length) return { text: continuingLower(speakable(upcomingInstruction(m)).replace(/\.$/, "")), named: true };
+  return { text: continuingLower(now.replace(/ now\.$/, "")), named: false };
+}
+const continuingLower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** Lower-case the first letter so it reads on after "In 300 yards, ". */
 const continuing = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -102,6 +152,7 @@ export function nextCallout(
     return {
       key: "arrived",
       text: speakable(`You have arrived${place ? ` at ${place}` : ""}${side ? `. It's on the ${side}` : ""}.`),
+      clips: ["you-have-arrived", ...(side ? [`its-on-the-${side}`] : [])],
       priority: "urgent",
     };
   }
@@ -116,29 +167,46 @@ export function nextCallout(
     // by the turn 50 m on, which then interrupted it.
     if (next && (opts.rerouted || d < earlyMinM)) {
       const turn = d <= nowM ? text : `In ${spokenDistance(d)}, ${continuing(text)}`;
+      const turnClips = d <= nowM ? nowClips(next) : approachClips(d, next);
       return {
         key: "start",
         covers: d <= nowM ? [`${id}:now`, `${id}:early`] : [`${id}:early`],
         text: `${opts.rerouted ? "New route. " : ""}${turn}`.replace(/\.?$/, "."),
+        clips: turnClips ? [...(opts.rerouted ? ["new-route"] : []), ...turnClips] : null,
         priority: d <= nowM ? "urgent" : "normal",
       };
     }
     return {
       key: "start",
       text: startPrompt(progress.current.streetNames, progress.current.instruction, opts.towards),
+      clips: [...(opts.rerouted ? ["new-route"] : []), "follow-the-route"],
       priority: "normal",
     };
   }
   if (!next) return null;
   if (d <= nowM) {
-    return said.has(`${id}:now`)
-      ? null
-      : { key: `${id}:now`, text: `${text}.`.replace(/\.\.$/, "."), priority: "urgent" };
+    if (said.has(`${id}:now`)) return null;
+    // The road was named on the approach: now just the manoeuvre ("Turn left
+    // now."). Not when the only mention was a nameless "then turn right".
+    const short = said.has(`${id}:early`) && !said.has(`${id}:unnamed`) ? nowPhrase(next) : null;
+    return {
+      key: `${id}:now`,
+      text: short ?? `${text}.`.replace(/\.\.$/, "."),
+      clips: nowClips(next),
+      priority: "urgent",
+    };
   }
   if (d <= earlyMaxM && d >= earlyMinM && !said.has(`${id}:early`)) {
+    // A second turn close behind is chained on, so it isn't a surprise.
+    const after = progress.after;
+    const then = after && next.lengthM <= CHAIN_WITHIN_M ? thenPhrase(after) : null;
+    const base = `In ${spokenDistance(d)}, ${continuing(text)}`.replace(/\.$/, "");
+    const afterId = after ? `turn:${after.beginShapeIndex}` : "";
     return {
       key: `${id}:early`,
-      text: `In ${spokenDistance(d)}, ${continuing(text)}`.replace(/\.?$/, "."),
+      ...(then ? { covers: then.named ? [`${afterId}:early`] : [`${afterId}:early`, `${afterId}:unnamed`] } : {}),
+      text: `${base}${then ? `, then ${then.text}` : ""}.`,
+      clips: approachClips(d, next, then ? after : null),
       priority: "normal",
     };
   }

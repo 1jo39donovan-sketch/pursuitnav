@@ -28,7 +28,8 @@ import {
   type LastReroute,
   type RerouteFailure,
 } from "../navigation/reroute";
-import { hush, onSpeech, say } from "../navigation/speaker";
+import { actionClips } from "../navigation/directionClips";
+import { clearRoutine, hush, onSpeech, say, setVoiceOnline } from "../navigation/speaker";
 import { speakable } from "../navigation/spokenText";
 import { arrivalSide, instructionWithPlace, nextCallout } from "../navigation/voice";
 import { noteTurnCard } from "../navigation/timings";
@@ -50,6 +51,7 @@ import {
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
 import { useTeam } from "../team/TeamProvider";
+import { DestinationCautions } from "../components/DestinationCautions";
 import {
   maneuverArrow,
   comingUp,
@@ -78,6 +80,10 @@ import { routeToMessage } from "../team/routeToMessage";
 import { useStopped } from "../navigation/stopped";
 import { doorNumberOf } from "../components/mapShared";
 
+/** A second END press sooner than this after arming is the same tap arriving twice. */
+const SAME_TAP_MS = 350;
+/** How long a tap takes to finish: END waits this long so the tap doesn't land on the screen behind. */
+const TAP_DONE_MS = 400;
 const DEMO_GRACE_MS = 5000;
 const ARRIVAL_GRACE_MS = 10_000;
 
@@ -188,12 +194,14 @@ export default function NavigateScreen() {
 
   // The demo drive follows the route being navigated, from its first point,
   // and goes back on patrol afterwards.
+  // A resumed route carries on from where the car would have got to.
   const shape = active?.route.shape;
+  const routeAt = active?.routeAt;
   useEffect(() => {
     if (!simulated || !shape) return;
-    setDemoPath(shape);
+    setDemoPath(shape, Date.now(), routeAt);
     return () => setDemoPath(null);
-  }, [simulated, shape]);
+  }, [simulated, shape, routeAt]);
 
   // Progress along the route, updated once per GPS fix. The last segment
   // carries forward so a route doubling back on itself snaps to the right leg.
@@ -239,6 +247,8 @@ export default function NavigateScreen() {
   // re-routes need it. When it comes back: re-route at once if off the line,
   // otherwise make the refresh that failed, quietly (navigation/connectivity.ts).
   const [linkState, setLinkState] = useState<LinkState>(ONLINE);
+  // With no signal, the voice comes from those on the phone (Android's network voices can't speak).
+  useEffect(() => setVoiceOnline(linkState.link === "online"), [linkState.link]);
   const linkRef = useRef(linkState);
   const onLink = useCallback((event: LinkEvent) => {
     linkRef.current = nextLink(linkRef.current, event);
@@ -454,10 +464,25 @@ export default function NavigateScreen() {
     say(
       next ? speakable(instructionWithPlace(next, active?.destination.title)).replace(/\.?$/, ".") : "Voice on.",
       "urgent",
+      next ? actionClips(next) : ["voice-on"],
     );
   };
   // Calls come earlier when faster. Changes with each fix, as progress does.
   const speedMs = lastFix?.speed ?? null;
+  // Every GO starts clean: anything still queued or being said from before (a
+  // route popup, the last route) is dropped first. Declared before the
+  // callouts' effect so it runs first: run after, it cancelled the opening
+  // prompt and first turn it had just started (review, 27 Dec 2026). An EMER
+  // that's sounding is left to finish. The recorder hears what the phone
+  // actually did with each prompt.
+  useEffect(() => {
+    clearRoutine();
+    onSpeech((state, text, by) => recorder.event({ type: "speech-state", state, text, path: by.path, voice: by.voice }));
+    return () => {
+      onSpeech(null);
+      clearRoutine();
+    };
+  }, []);
   const said = useRef<{ route: unknown; keys: Set<string>; routes: number }>({
     route: null,
     keys: new Set(),
@@ -484,21 +509,10 @@ export default function NavigateScreen() {
     said.current.keys.add(callout.key);
     callout.covers?.forEach((k) => said.current.keys.add(k));
     if (voiceOn) {
-      say(callout.text, callout.priority);
+      say(callout.text, callout.priority, callout.clips);
       recorder.event({ type: "speech", text: callout.text });
     }
   }, [progress, prepared, offRoute, voiceOn, active?.destination.title, speedMs]);
-  // Every GO starts silent and clean: anything still queued or being said
-  // from before (a route popup, the last route) is dropped first. And the
-  // recorder hears what the phone actually did with each prompt.
-  useEffect(() => {
-    hush();
-    onSpeech((state, text) => recorder.event({ type: "speech-state", state, text }));
-    return () => {
-      onSpeech(null);
-      hush();
-    };
-  }, []);
 
   // The next turn repeated under the map for the first seconds after GO (and
   // close to each turn), in case a notification covers the card at the top.
@@ -515,7 +529,31 @@ export default function NavigateScreen() {
 
   // Ending takes a second tap, so a bump on the way doesn't drop the route.
   const [confirmEnd, setConfirmEnd] = useState(false);
+  // When END was armed, read by the tap itself. On the live app at an
+  // iPhone-sized screen one tap could arrive twice (26 Nov store-screenshot
+  // runs): a second press this soon after arming is that same tap, ignored,
+  // so it takes two real taps; any later press within the 5 s ends the route.
+  const armedAt = useRef<number | null>(null);
+  const ending = useRef(false);
+  const touching = useRef(false);
+  /** One END tap: the first arms it, a second (not the same tap arriving twice) ends the route. */
+  const endTap = () => {
+    const later = () => {
+      if (ending.current) return;
+      // Once this tap is over: ended at once, the rest of the tap landed on
+      // what was under the finger next, the Pursuit tab.
+      ending.current = true;
+      setTimeout(end, TAP_DONE_MS);
+    };
+    if (progress?.arrived) return later();
+    const since = armedAt.current === null ? null : Date.now() - armedAt.current;
+    if (since === null) {
+      armedAt.current = Date.now();
+      setConfirmEnd(true);
+    } else if (since >= SAME_TAP_MS) later();
+  };
   useEffect(() => {
+    if (!confirmEnd) armedAt.current = null;
     if (!confirmEnd) return;
     // Long enough to look back at the road and still tap again (30 Oct test).
     const t = setTimeout(() => setConfirmEnd(false), 5000);
@@ -544,9 +582,9 @@ export default function NavigateScreen() {
         <Pressable
           accessibilityRole="button"
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/search"))}
-          style={styles.endButton}
+          style={styles.backButton}
         >
-          <Text style={styles.endText}>Back</Text>
+          <Text style={styles.backText}>Back</Text>
         </Pressable>
       </View>
     );
@@ -633,6 +671,7 @@ export default function NavigateScreen() {
         </>
       )}
       {active.note && <Text style={styles.note}>{active.note}</Text>}
+      <DestinationCautions point={active.destination} />
       {active.destination.teamNote && (
         <Text style={styles.teamNote} numberOfLines={2} accessibilityLabel={`Team message: ${active.destination.teamNote}`}>
           ✉ {active.destination.teamNote}
@@ -748,7 +787,23 @@ export default function NavigateScreen() {
           accessibilityRole="button"
           accessibilityLabel={confirmEnd ? "Tap again to end navigation" : "End navigation"}
           accessibilityHint="Tap twice to end navigation"
-          onPress={() => (confirmEnd || progress?.arrived ? end() : setConfirmEnd(true))}
+          // On touch-down, not release: on the live app a press was lost when the
+          // screen redrew or re-routed before the finger lifted, so END's second
+          // tap often did nothing (store-screenshot runs, 26 Nov).
+          onPressIn={() => {
+            touching.current = true;
+            endTap();
+          }}
+          onPressOut={() => {
+            // After this touch's own onPress, which comes straight after.
+            setTimeout(() => (touching.current = false), 0);
+          }}
+          // A screen reader activates with onPress alone (no touch-down): the
+          // same. A touch's own release never counts: held over a second, it
+          // used to be taken as the confirming tap (review, 27 Dec 2026).
+          onPress={() => {
+            if (!touching.current) endTap();
+          }}
           style={[styles.endButton, confirmEnd && styles.endConfirm]}
         >
           <Text style={styles.endText}>{confirmEnd ? "Tap to end" : "End"}</Text>
@@ -1025,6 +1080,18 @@ const baseStyles = StyleSheet.create({
     marginHorizontal: 24,
   },
   resumeText: { color: "#1a1200", fontFamily: fonts.displayBold, fontSize: 20, textAlign: "center" },
+  // Not END's style: in this column END's flex: 1 drew a tall, thin red bar (PM, 28 Nov).
+  backButton: {
+    borderColor: colors.muted,
+    borderWidth: 1,
+    borderRadius: 10,
+    minHeight: 52,
+    minWidth: 160,
+    paddingHorizontal: 24,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  backText: { color: colors.fg, fontFamily: fonts.displayBold, fontSize: 18, letterSpacing: 1, textTransform: "uppercase" },
   row: { flex: 1, flexDirection: "row" },
   landscapeSide: { width: "42%", borderRightColor: colors.line, borderRightWidth: StyleSheet.hairlineWidth },
   map: { flex: 1 },

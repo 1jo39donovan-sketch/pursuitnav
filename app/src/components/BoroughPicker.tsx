@@ -8,7 +8,14 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { boroughAt } from "../area/area";
 import { useLocation } from "../location/LocationProvider";
-import { BIG_AREAS, BOROUGH_GROUPS, ESSEX_GROUPS, KENT_GROUPS, areaSummary, type BoroughGroup } from "../search/boroughGroups";
+import {
+  BIG_AREAS,
+  BOROUGH_GROUPS,
+  ESSEX_GROUPS,
+  KENT_GROUPS,
+  areaSummary,
+  type BoroughGroup,
+} from "../search/boroughGroups";
 import { AREA_REGIONS, BOROUGHS, type Borough, type RegionId } from "../search/boroughs";
 import { useSession } from "../session/SessionProvider";
 import { colors, fonts } from "../theme";
@@ -28,6 +35,21 @@ export function BoroughPicker() {
   const here = fix ? boroughAt(fix.lat, fix.lng) : null;
   // Keep the order of the full list whatever order they were tapped in.
   const inOrder = BOROUGHS.filter((b) => chosen.has(b));
+
+  // Regions and BCUs fold away, so the list isn't one long page (4 Dec). At
+  // first: the regions with something picked, else the one you're in.
+  const [regionsOpen, setRegionsOpen] = useState<ReadonlySet<RegionId>>(() => {
+    const withPicks = AREA_REGIONS.filter((r) => r.areas.some((a) => chosen.has(a))).map((r) => r.id);
+    const mine = AREA_REGIONS.find((r) => here && r.areas.includes(here))?.id;
+    return new Set(withPicks.length ? withPicks : mine ? [mine] : []);
+  });
+  const [groupsOpen, setGroupsOpen] = useState<ReadonlySet<string>>(new Set());
+  const flip = <T,>(set: ReadonlySet<T>, v: T) => {
+    const next = new Set(set);
+    if (next.has(v)) next.delete(v);
+    else next.add(v);
+    return next;
+  };
 
   const setGroup = (group: Borough[], on: boolean) =>
     setBoroughs(on ? [...new Set([...boroughs, ...group])] : boroughs.filter((b) => !group.includes(b)));
@@ -70,7 +92,21 @@ export function BoroughPicker() {
             </Text>
           )}
         </Pressable>
-        {g.boroughs.length > 1 && <View style={[styles.chips, styles.indent]}>{g.boroughs.map(chip)}</View>}
+        {g.boroughs.length > 1 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: groupsOpen.has(g.name) }}
+            accessibilityLabel={`${g.name}: ${groupsOpen.has(g.name) ? "hide" : "show"} its areas`}
+            onPress={() => setGroupsOpen((s) => flip(s, g.name))}
+            style={styles.groupMore}
+            hitSlop={6}
+          >
+            <Text style={styles.groupMoreText}>{groupsOpen.has(g.name) ? "Hide areas ▴" : "Pick single areas ▾"}</Text>
+          </Pressable>
+        )}
+        {g.boroughs.length > 1 && groupsOpen.has(g.name) && (
+          <View style={[styles.chips, styles.indent]}>{g.boroughs.map(chip)}</View>
+        )}
       </View>
     );
   };
@@ -79,7 +115,11 @@ export function BoroughPicker() {
     <View style={styles.field}>
       <View style={styles.headRow}>
         <Text style={styles.label}>Operating area</Text>
-        <Button label={open ? "Done" : "Change"} variant={open ? "primary" : "secondary"} onPress={() => setOpen(!open)} />
+        <Button
+          label={open ? "Done" : "Change"}
+          variant={open ? "primary" : "secondary"}
+          onPress={() => setOpen(!open)}
+        />
       </View>
       <Text style={[styles.summary, !inOrder.length && styles.summaryEmpty]}>{areaSummary(inOrder)}</Text>
 
@@ -87,26 +127,46 @@ export function BoroughPicker() {
         <View style={styles.list}>
           {(here && !chosen.has(here)) || inOrder.length > 0 ? (
             <View style={styles.quickRow}>
-              {here && !chosen.has(here) && <Button label={`+ Where I am (${here})`} onPress={() => toggleBorough(here)} />}
+              {here && !chosen.has(here) && (
+                <Button label={`+ Where I am (${here})`} onPress={() => toggleBorough(here)} />
+              )}
               {inOrder.length > 0 && <Button label="Clear all" variant="danger" onPress={() => setBoroughs([])} />}
             </View>
           ) : null}
-          {AREA_REGIONS.map((r) => (
-            <View key={r.id} style={styles.region}>
-              <Text style={styles.regionName}>{r.name}</Text>
-              <Text style={styles.subLabel}>Big areas (replace what’s picked)</Text>
-              <View style={styles.quickRow}>
-                <Button label={`All ${r.name}`} variant="primary" onPress={() => setBoroughs([...r.areas])} />
-                {BIG_AREAS[r.id].map((a) => (
-                  <Button key={a.name} label={a.name} onPress={() => setBoroughs(a.boroughs)} />
-                ))}
+          {AREA_REGIONS.map((r) => {
+            const picked = r.areas.filter((a) => chosen.has(a)).length;
+            const isOpen = regionsOpen.has(r.id);
+            return (
+              <View key={r.id} style={styles.region}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: isOpen }}
+                  accessibilityLabel={`${r.name}: ${picked ? `${picked} picked` : "none picked"}`}
+                  onPress={() => setRegionsOpen((s) => flip(s, r.id))}
+                  style={styles.regionHead}
+                >
+                  <Text style={styles.regionName}>{r.name}</Text>
+                  <Text style={styles.count}>{picked ? `${picked} picked` : ""}</Text>
+                  <Text style={styles.chevron}>{isOpen ? "▾" : "▸"}</Text>
+                </Pressable>
+                {isOpen && (
+                  <>
+                    <Text style={styles.subLabel}>Big areas (replace what’s picked)</Text>
+                    <View style={styles.quickRow}>
+                      <Button label={`All ${r.name}`} variant="primary" onPress={() => setBoroughs([...r.areas])} />
+                      {BIG_AREAS[r.id].map((a) => (
+                        <Button key={a.name} label={a.name} onPress={() => setBoroughs(a.boroughs)} />
+                      ))}
+                    </View>
+                    <Text style={styles.subLabel}>
+                      {byGroup && r.id === "london" ? "Or by BCU and borough" : `Or by ${r.unit}`}
+                    </Text>
+                    {byGroup ? GROUPS[r.id].map(group) : <View style={styles.chips}>{r.areas.map(chip)}</View>}
+                  </>
+                )}
               </View>
-              <Text style={styles.subLabel}>
-                {byGroup && r.id === "london" ? "Or by BCU and borough" : `Or by ${r.unit}`}
-              </Text>
-              {byGroup ? GROUPS[r.id].map(group) : <View style={styles.chips}>{r.areas.map(chip)}</View>}
-            </View>
-          ))}
+            );
+          })}
         </View>
       )}
     </View>
@@ -156,7 +216,21 @@ const baseStyles = StyleSheet.create({
   groupName: { flex: 1, color: colors.fg, fontFamily: fonts.displaySemiBold, fontSize: 18 },
   count: { color: colors.muted, fontFamily: fonts.mono, fontSize: 13 },
   region: { gap: 8, marginTop: 8 },
-  regionName: { color: colors.fg, fontFamily: fonts.displaySemiBold, fontSize: 20 },
+  regionName: { flex: 1, color: colors.fg, fontFamily: fonts.displaySemiBold, fontSize: 20 },
+  regionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 52,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.panel,
+  },
+  chevron: { color: colors.muted, fontSize: 20 },
+  groupMore: { alignSelf: "flex-start", paddingVertical: 6, paddingHorizontal: 4 },
+  groupMoreText: { color: colors.blue, fontFamily: fonts.bodyMedium, fontSize: 14 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   indent: { paddingLeft: 34 },
   chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },

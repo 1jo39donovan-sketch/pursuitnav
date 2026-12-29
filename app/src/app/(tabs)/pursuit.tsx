@@ -1,20 +1,23 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { Tabs, useIsFocused } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchPursuitInfo } from "../../api/pursuit";
 import { boroughAt, cardinal, generallyTowards } from "../../area/area";
+import { closestLandmark, LANDMARK_TYPES, landmarkName } from "../../area/closest";
 import { GpsStatus } from "../../components/GpsStatus";
 import { LiveMap } from "../../components/LiveMap";
 import { formatDistance } from "../../format";
-import { useDrivingService } from "../../location/drivingService";
+import { onDrivingFix, useDrivingService } from "../../location/drivingService";
+import { pursuitRecorder } from "../../pursuit/instance";
 import { TeamMessageCard } from "../../components/TeamMessageCard";
 import { usePrecise } from "../../location/precision";
 import { recentFixes, useLocation, type Fix } from "../../location/LocationProvider";
 import { notePursuit, pursuitOpened } from "../../navigation/timings";
 import { EMPTY_FEED, feedNote, nextFeed, shownInfo } from "../../navigation/serverFeed";
+import { fixState, usableForMatching } from "../../location/fixAge";
 import { COVERED_NAME } from "../../search/boroughs";
 import { useSearch } from "../../search/SearchProvider";
 import { useSession } from "../../session/SessionProvider";
@@ -27,6 +30,8 @@ import type { ErrorBoundaryProps } from "expo-router";
 import { ScreenError } from "../../components/ScreenError";
 
 const POLL_MS = 1000;
+/** Room under the map for Start pursuit, so Recentre and the credits sit above it. */
+const START_ROOM = 60;
 /** Below this (m/s, about 10 mph), the road changes slowly: ask the server every 2 s instead (PM, item 13). */
 const SLOW_MS = 4.5;
 const SLOW_POLL_MS = 2000;
@@ -66,9 +71,28 @@ export default function PursuitScreen() {
     };
   }, [focused]);
   const { fix, simulated } = useLocation();
-  useDrivingService("pursuit", focused && !simulated);
-  usePrecise("pursuit", focused && !simulated);
+  // The screen-off service (Android) runs only once a pursuit is started, and
+  // stops when it's ended: opening this tab alone doesn't start it (Play review).
+  const [started, setStarted] = useState(false);
+  useDrivingService("pursuit", started && !simulated);
+  const { callsign } = useSession();
+  // Start pursuit also records it (pursuit/record.ts): on the phone only,
+  // for the officer's statement afterwards. Not on a demo drive.
+  const startPursuit = (on: boolean) => {
+    setStarted(on);
+    if (on && !simulated) pursuitRecorder.start(callsign);
+    else pursuitRecorder.end();
+  };
   const { mapView } = useSession();
+  const recording = useSyncExternalStore(
+    (fn) => pursuitRecorder.subscribe(fn),
+    () => pursuitRecorder.recording?.id ?? null,
+  );
+  // On screen, or recording a pursuit from another tab (or from Navigation):
+  // the road and limit keep coming either way, so the record never pairs new
+  // positions with the road from when the tab was left (review, 27 Dec 2026).
+  const live = focused || recording != null;
+  usePrecise("pursuit", live && !simulated);
   const { mapPoints: teamMap } = useTeam();
   const { data, places, blockLabels } = useSearch();
   const { width, height } = useWindowDimensions();
@@ -107,49 +131,86 @@ export default function PursuitScreen() {
     traceRef.current = trace;
   }, [trace]);
   useEffect(() => {
-    if (!focused) return;
+    if (!live) return;
     let busy = false;
+    // A tick that came while an answer was still on its way.
+    let missed = false;
     let lastSent = 0;
+    let lastTick = 0;
     const controller = new AbortController();
     const tick = async () => {
+      lastTick = Date.now();
       setNow(Date.now());
-      const { fixes, course } = traceRef.current;
-      if (busy || !fixes.length) return;
+      // Only fixes that are recent by the real clock and close enough: an old
+      // trace kept being sent after GPS stopped, and each answer looked fresh.
+      const fixes = usableForMatching(traceRef.current.fixes, Date.now(), TRACE_MAX_AGE_MS);
+      const { course } = traceRef.current;
+      if (!fixes.length) return;
+      if (busy) {
+        missed = true;
+        return;
+      }
       const speed = fixes[fixes.length - 1]!.speed;
       const slow = speed == null || speed < SLOW_MS;
       if (slow && Date.now() - lastSent < SLOW_POLL_MS) return;
       busy = true;
+      missed = false;
       lastSent = Date.now();
+      // Straight after opening there may be one fix only: without a heading the
+      // server can't tell which road it's on, so the limit stayed "—" until a
+      // second answer (PM desk test, 28 Nov). The fix's own course will do.
+      const newest = fixes[fixes.length - 1]!;
+      const heading = course ?? (newest.course != null && (newest.speed ?? 0) >= MOVING_MS ? newest.course : null);
       const lookup = await fetchPursuitInfo(
         fixes.map((f) => ({ lat: f.lat, lng: f.lng })),
-        course ?? undefined,
+        heading ?? undefined,
         controller.signal,
       );
       busy = false;
       if (controller.signal.aborted) return;
       if (lookup.status === "ok" && lookup.info.road) notePursuit(Date.now() - openedAt.current);
       setFeed((cur) => nextFeed(cur, lookup, Date.now()));
+      // An answer slower than a second: ask again now, not at the next tick,
+      // so the road keeps up (PM desk test, 28 Nov: about every 1.4 s).
+      if (missed) void tick();
     };
     const timer = setInterval(tick, POLL_MS);
+    // With the screen locked (Android, pursuit started) the timer stops, but
+    // the screen-off service's positions still come: they keep the road and
+    // limit coming for the record.
+    const offFix = onDrivingFix(() => {
+      if (Date.now() - lastTick >= POLL_MS) void tick();
+    });
     // At once, not a second later: the 30 Oct browser test took ~7 s to show the road.
     void tick();
     return () => {
       clearInterval(timer);
+      offFix();
       controller.abort();
     };
     // Again as soon as the first fix arrives.
-  }, [focused, hasFix]);
+  }, [live, hasFix]);
 
   const areas = useMemo(
     () => (data.status === "ready" && places.status === "ready" ? data.index.namedAreas() : []),
     [data, places],
   );
+  // Places anyone on the radio would know, for "Closest".
+  const landmarks = useMemo(
+    () => (data.status === "ready" && places.status === "ready" ? data.index.pointsOfInterestOfType(LANDMARK_TYPES) : []),
+    [data, places],
+  );
 
 
+  // An old or very rough fix shows "—" for everything that depends on where the
+  // car is now, with a warning: never the last known road, limit or speed.
+  const gps = fixState(fix, now);
+  const trusted = gps === "ok";
   // A fix now and then comes without a speed: show the last one for a moment rather than "—".
-  const withSpeed = fix ? [...trace.fixes].reverse().find((f) => f.speed != null && fix.timestamp - f.timestamp <= 3000) : undefined;
+  const withSpeed =
+    fix && trusted ? [...trace.fixes].reverse().find((f) => f.speed != null && fix.timestamp - f.timestamp <= 3000) : undefined;
   const speed = withSpeed?.speed != null ? Math.round(mph(withSpeed.speed)) : null;
-  const pursuit = shownInfo(feed, now);
+  const pursuit = trusted ? shownInfo(feed, now) : null;
   // The nearest door changes every second on the move: shown only when slow,
   // and at most every 5 s (or at once on a new road), so it can be read.
   const [door, setDoor] = useState<{ near: string | null; road: string | null; at: number }>({ near: null, road: null, at: 0 });
@@ -162,9 +223,30 @@ export default function PursuitScreen() {
   const snapTo = fix ? snapToLine(fix, pursuit?.roadShape) : null;
   const limit = pursuit?.speedLimitMph ?? null;
   const over = speed != null && limit != null && speed > limit;
-  const borough = fix ? boroughAt(fix.lat, fix.lng) : null;
-  const heading = trace.course;
-  const towards = fix && heading != null ? generallyTowards(fix.lat, fix.lng, heading, areas) : null;
+  const here = trusted ? fix : null;
+  const borough = here ? boroughAt(here.lat, here.lng) : null;
+  const heading = trusted ? trace.course : null;
+  const towards = here && heading != null ? generallyTowards(here.lat, here.lng, heading, areas) : null;
+  const closest = here ? closestLandmark(landmarks, here, heading) : null;
+
+  // While recording: this moment as the screen shows it (a point every 2 s, pursuit/record.ts).
+  useEffect(() => {
+    if (!recording || !fix) return;
+    pursuitRecorder.add({
+      t: fix.timestamp,
+      lat: fix.lat,
+      lng: fix.lng,
+      acc: fix.accuracy,
+      mph: speed,
+      limit,
+      road: pursuit?.road ?? null,
+      heading: heading != null ? cardinal(heading) : null,
+      borough,
+      junction: pursuit?.nextJunction?.name ?? null,
+    });
+    // Once per GPS fix.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recording, fix?.timestamp]);
 
   const speedCell = (
     <View style={[styles.cell, styles.speedCell]}>
@@ -241,7 +323,30 @@ export default function PursuitScreen() {
       </Text>
     </View>
   );
-  const note = fix ? feedNote(feed, now) : null;
+  const closestCell = (
+    <View style={[styles.cell, styles.grow]}>
+      <Text style={styles.label} numberOfLines={1}>
+        Closest point of interest
+      </Text>
+      <Text style={styles.big} numberOfLines={1}>
+        {closest ? landmarkName(closest) : "—"}
+      </Text>
+      {closest && (
+        <Text style={styles.dist}>
+          {closest.type} · {formatDistance(closest.distanceM)}
+          {closest.side ? ` ${closest.side}` : ""}
+        </Text>
+      )}
+    </View>
+  );
+  const note =
+    gps === "lost"
+      ? { title: "GPS LOST", text: "No up-to-date position: speed, road, limit and junction show “—” until GPS is back." }
+      : gps === "rough"
+        ? { title: "GPS POOR", text: "Position too rough to tell the road: speed, road, limit and junction show “—”." }
+        : fix
+          ? feedNote(feed, now)
+          : null;
   const serverNote =
     note &&
     (note.title ? (
@@ -269,6 +374,7 @@ export default function PursuitScreen() {
         {junctionCell}
         {towardsCell}
       </View>
+      <View style={styles.pair}>{closestCell}</View>
       {serverNote}
     </>
   );
@@ -288,6 +394,7 @@ export default function PursuitScreen() {
         labels={blockLabels}
         followZoom={16}
         compact
+        overlayBottom={!simulated ? START_ROOM : 0}
       />
       {/* GPS warnings float over the map, never pushing the readouts about (PM, item 5). */}
       <View style={styles.gpsFloat} pointerEvents="box-none">
@@ -295,6 +402,24 @@ export default function PursuitScreen() {
         {/* A team message (a caution ahead, a place to go) over the map. */}
         <TeamMessageCard />
       </View>
+      {!simulated && (
+        <View style={styles.startFloat} pointerEvents="box-none">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint={
+              started
+                ? "Stops recording the pursuit"
+                : Platform.OS === "android"
+                  ? "Records the pursuit and keeps GPS going with the screen off"
+                  : "Records the pursuit while BlueRoute is open"
+            }
+            onPress={() => startPursuit(!started)}
+            style={({ pressed }) => [styles.start, started && styles.end, pressed && { opacity: 0.85 }]}
+          >
+            <Text style={[styles.startText, started && styles.endText]}>{started ? "End pursuit" : "Start pursuit"}</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 
@@ -321,6 +446,19 @@ export default function PursuitScreen() {
 
 const baseStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  startFloat: { position: "absolute", left: 8, bottom: 8 },
+
+  start: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: colors.amber,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  end: { backgroundColor: colors.panel, borderWidth: 2, borderColor: colors.warn },
+  startText: { color: "#1a1200", fontFamily: fonts.displaySemiBold, fontSize: 16 },
+  endText: { color: colors.warn },
   row: { flex: 1, flexDirection: "row" },
   side: { flex: 0.9 },
   cells: { padding: 6, gap: 5 },

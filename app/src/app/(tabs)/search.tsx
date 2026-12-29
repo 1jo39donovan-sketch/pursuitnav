@@ -1,6 +1,6 @@
 import type { LngLat } from "@maplibre/maplibre-react-native";
 import { useNetworkState } from "expo-network";
-import { router, Tabs, useLocalSearchParams } from "expo-router";
+import { router, Tabs, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +26,7 @@ import { PlacesControl } from "../../components/PlacesControl";
 import { RoutePanel, type PlanState } from "../../components/RoutePanel";
 import { SearchResultsList } from "../../components/SearchResultsList";
 import { WhereAmI } from "../../components/WhereAmI";
+import { whereStaysOpen } from "../../components/wherePanel";
 import { boroughAt } from "../../area/area";
 import { API_URL, DEMO_MODE } from "../../config";
 import { useLog } from "../../log/LogProvider";
@@ -45,8 +46,7 @@ import { SendToTeam } from "../../components/SendToTeam";
 import { TeamMessageCard } from "../../components/TeamMessageCard";
 import type { MessagePlace } from "../../team/messages";
 import { mergeAddresses } from "../../search/merge";
-import { DEFAULT_MARKER_GROUPS, GROUP_COLOR, MARKER_GROUPS } from "../../search/placeGroups";
-import type { PlaceGroup } from "../../search/places";
+import { GROUP_COLOR } from "../../search/placeGroups";
 import { useSearch } from "../../search/SearchProvider";
 import { useAddressLookup } from "../../search/useAddressLookup";
 import { useSession } from "../../session/SessionProvider";
@@ -55,7 +55,6 @@ import { useFollowIn } from "../../team/useFollowIn";
 import { FlaggedRoutes } from "../../components/FlaggedRoutes";
 import { ago, useNow } from "../../components/TeamSection";
 import { TEAM_COLOR } from "../../components/mapShared";
-import { store } from "../../storage/store";
 import { colors, fonts } from "../../theme";
 import { recordEvent } from "../../usage/usage";
 import { useTextStyles, useColors } from "../../textSize";
@@ -69,6 +68,9 @@ import { loadNotes, noteNear, saveNotes, withNote, type BlockNote } from "../../
 import { BOROUGHS, type Borough } from "../../search/boroughs";
 import type { ErrorBoundaryProps } from "expo-router";
 import { ScreenError } from "../../components/ScreenError";
+
+/** The one kind of place dotted on the map (Places). */
+const POLICE_STATION = "Police station";
 
 const FINDING = "Finding the address…";
 
@@ -101,7 +103,20 @@ export default function SearchScreen() {
   const sideways = screenW > screenH && screenH < 560;
   // Height of the floating search box (and any notes under it), from the top of the screen.
   const [topSpace, setTopSpace] = useState(insets.top + 72);
-  const { boroughs, policeRoutes, vehicle, roads, mapView, services: servicesOn } = useSession();
+  const {
+    boroughs,
+    policeRoutes,
+    vehicle,
+    roads,
+    mapView,
+    services: servicesOn,
+    transport,
+    setTransport,
+    policeOnMap,
+    setPoliceOnMap,
+    blockNamesOnMap,
+    setBlockNamesOnMap,
+  } = useSession();
   const { mapPoints: teamMap, members: teamMembers, code: teamCode } = useTeam();
   // "Send to team": a place picked on the map, or the destination chosen.
   const [sending, setSending] = useState<MessagePlace | null>(null);
@@ -118,13 +133,10 @@ export default function SearchScreen() {
   const request = useRef<AbortController | null>(null);
   // Routes asked for before the tap, for the likely match (navigation/prefetch.ts).
   const prefetch = useRef<Prefetch | null>(null);
-  const [markerGroups, setMarkerGroupsState] = useState<PlaceGroup[]>(() => loadMarkerGroups());
+
   // exact: a door from the map tap, so routing looks for its entrance.
   const [tapped, setTapped] = useState<{ marker: MarkerProperties; point: LngLat; exact?: boolean } | null>(null);
-  const setMarkerGroups = (groups: PlaceGroup[]) => {
-    setMarkerGroupsState(groups);
-    store.setSetting("markerGroups", JSON.stringify(groups));
-  };
+
 
   // Searching 40,000 roads on every keystroke can lag a little; let typing win.
   const deferredQuery = useDeferredValue(query);
@@ -457,16 +469,24 @@ export default function SearchScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigation.ended]);
 
-  // Place markers for the chosen kinds of place, across the selected boroughs.
+  // Police stations in the selected boroughs: dots, where they aren't drawn as
+  // badges already (badges off in Account). The only kind of place dotted
+  // since the 12 Dec field test; everything else is found by search.
+  const policeInArea = useMemo(
+    () =>
+      data.status === "ready" && places.status === "ready"
+        ? data.index.pointsOfInterestIn(area, new Set(["emergency"])).filter((p) => p.type === POLICE_STATION)
+        : [],
+    [data, places, area],
+  );
+  const policeCount = policeInArea.length;
   const markers = useMemo<GeoJSON.FeatureCollection | null>(() => {
-    if (data.status !== "ready" || places.status !== "ready" || !markerGroups.length) return null;
+    if (data.status !== "ready" || places.status !== "ready" || !policeOnMap) return null;
     // Places drawn as badges (police stations, A&E…) when those are on: not a dot over them as well.
     const badged = new Set(
       servicesOn ? (services?.features ?? []).map((f) => badgeKey(f.properties?.name, f.geometry)) : [],
     );
-    const pois = data.index
-      .pointsOfInterestIn(area, new Set(markerGroups))
-      .filter((p) => !badged.has(badgeKey(p.name, { type: "Point", coordinates: [p.lng, p.lat] })));
+    const pois = policeInArea.filter((p) => !badged.has(badgeKey(p.name, { type: "Point", coordinates: [p.lng, p.lat] })));
     return {
       type: "FeatureCollection",
       features: pois.map((p) => ({
@@ -477,11 +497,11 @@ export default function SearchScreen() {
           type: p.type,
           address: p.address,
           borough: p.borough,
-          color: GROUP_COLOR[p.group] ?? GROUP_COLOR.other,
+          color: GROUP_COLOR[p.group] ?? GROUP_COLOR.other ?? "#64748b",
         } satisfies MarkerProperties,
       })),
     };
-  }, [data, places, area, markerGroups, servicesOn, services]);
+  }, [data, places, policeInArea, policeOnMap, servicesOn, services]);
 
   // Blue-light routes only for someone who has said they drive for an emergency service.
   const shown = useMemo<PlanState | null>(
@@ -535,6 +555,15 @@ export default function SearchScreen() {
 
   // "Where am I": the officer's exact position, to read out or share.
   const [whereOpen, setWhereOpen] = useState(false);
+  // Closes itself on leaving Search (another tab, a route) and when results appear.
+  const focused = useIsFocused();
+  const whereWas = useRef({ focused, results: showResults });
+  useEffect(() => {
+    const now = { focused, results: showResults };
+    const was = whereWas.current;
+    whereWas.current = now;
+    setWhereOpen((open) => whereStaysOpen(open, was, now));
+  }, [focused, showResults]);
 
   // A tap on the map: what's there (the door number, road and postcode, from
   // the server), with Route here. A long press still routes straight there.
@@ -664,9 +693,13 @@ export default function SearchScreen() {
         {!showResults && !destination && (
           <View style={[styles.belowBar, { top: topSpace - 4 }]} pointerEvents="box-none">
             <PlacesControl
-              groups={markerGroups}
-              onChange={setMarkerGroups}
-              shownCount={places.status === "ready" ? (markers?.features.length ?? 0) : null}
+              police={policeOnMap}
+              onPolice={setPoliceOnMap}
+              lines={transport}
+              onLines={setTransport}
+              blockNames={blockNamesOnMap}
+              onBlockNames={setBlockNamesOnMap}
+              policeCount={places.status === "ready" ? policeCount : null}
             />
           </View>
         )}
@@ -930,8 +963,8 @@ export default function SearchScreen() {
           // Before anything else: results are sorted by the area being worked.
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Pick the boroughs you're working, on Session"
-            onPress={() => router.navigate("/")}
+            accessibilityLabel="Pick the boroughs you're working, in Account"
+            onPress={() => router.push("/account")}
             style={({ pressed }) => [styles.areaPrompt, pressed && { opacity: 0.85 }]}
           >
             <Text style={styles.areaPromptText}>Pick your area first, so matches where you’re working come first.</Text>
@@ -973,7 +1006,11 @@ export default function SearchScreen() {
               borough: boroughAt(destination.point[1], destination.point[0]),
             })
           }
-          note={destination.note}
+          note={
+            [destination.note, plan?.endsNearby ? "Closed to cars at this hour: the route ends at the nearest open road." : null]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           teamNote={destTeamNote}
           noteKey={`${destination.point[0]},${destination.point[1]}`}
           blockNote={noteNear(notes, { lat: destination.point[1], lng: destination.point[0] })?.note}
@@ -1030,6 +1067,7 @@ export default function SearchScreen() {
           index={data.status === "ready" ? data.index : null}
           onClose={() => setWhereOpen(false)}
           bottomInset={8}
+          topInset={topSpace}
         />
       )}
       {sending && <SendToTeam place={sending} onClose={() => setSending(null)} />}
@@ -1201,14 +1239,3 @@ const baseStyles = StyleSheet.create({
   recentText: { flex: 1, color: colors.fg, fontFamily: fonts.bodySemiBold, fontSize: 17 },
   recentMeta: { color: colors.muted, fontFamily: fonts.body, fontSize: 13 },
 });
-
-function loadMarkerGroups(): PlaceGroup[] {
-  const saved = store.getSetting("markerGroups");
-  if (saved === null) return DEFAULT_MARKER_GROUPS;
-  try {
-    const known = new Set(MARKER_GROUPS.map((g) => g.key));
-    return (JSON.parse(saved) as PlaceGroup[]).filter((g) => known.has(g));
-  } catch {
-    return DEFAULT_MARKER_GROUPS;
-  }
-}

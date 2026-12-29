@@ -7,13 +7,12 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { API_URL } from "../config";
-import { store } from "../storage/store";
 import { colors, fonts } from "../theme";
 import { useThemed } from "../textSize";
+import { acceptTerms, termsAccepted } from "../legal/termsState";
 
 /** The terms' date (server/src/pages.ts, UPDATED): a new date asks again. */
-export const TERMS_VERSION = "16 November 2026";
-const KEY = "termsAccepted";
+export { TERMS_VERSION } from "../legal/termsState";
 
 const POINTS = [
   "BlueRoute is an independent navigation aid. It is not made or approved by any police, ambulance or fire service, and doesn’t replace your training, control room, radio or your service’s policies.",
@@ -21,16 +20,17 @@ const POINTS = [
   "Blue-light routes are only for drivers legally entitled to use them, on an authorised call. Whether a route or manoeuvre is lawful and safe is your decision.",
   "Addresses, routes, speed limits, closures and everything else in the app can be wrong or out of date. Confirm the address with control, and follow the road, not the app.",
   "Team messages: you alone are responsible for what you send. Only send what your service allows on this app. Everyone with the team code can read them, and they're not for anything urgent: use your radio.",
+  "EMER, Locate and area searches are in development. EMER is not an emergency service and doesn't replace your radio's emergency button: it only reaches team phones with BlueRoute open, and can be late. Use your radio first.",
 ];
 
 export function TermsGate() {
   const styles = useThemed(baseStyles);
   const insets = useSafeAreaInsets();
-  const [accepted, setAccepted] = useState(() => store.getSetting(KEY) === TERMS_VERSION);
+  const [accepted, setAccepted] = useState(termsAccepted);
   if (accepted) return null;
 
   const agree = () => {
-    store.setSetting(KEY, TERMS_VERSION);
+    acceptTerms();
     setAccepted(true);
   };
 

@@ -2,6 +2,7 @@
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
 
 import type { TripEvent, TripRecord } from "../fieldtest/trip";
+import type { PursuitRecord } from "../pursuit/record";
 import type { LogEntry, LoggedRoute, SavedPlace, Store } from "./types";
 
 // Each entry upgrades the database by one version. Append; never edit.
@@ -35,6 +36,8 @@ const MIGRATIONS = [
      data TEXT NOT NULL
    );
    CREATE INDEX trip_events_trip ON trip_events (trip_id, seq);`,
+  // Pursuit records (pursuit/record.ts): on the phone only, deleted after 7 days.
+  `CREATE TABLE pursuits (id TEXT PRIMARY KEY NOT NULL, started_at INTEGER NOT NULL, record TEXT NOT NULL);`,
 ];
 
 function migrate(db: SQLiteDatabase) {
@@ -153,5 +156,21 @@ export const store: Store = {
     const trips = d.getFirstSync<{ n: number; b: number }>("SELECT count(*) AS n, coalesce(sum(length(record)), 0) AS b FROM trips")!;
     const events = d.getFirstSync<{ b: number }>("SELECT coalesce(sum(length(data)), 0) AS b FROM trip_events")!;
     return { trips: trips.n, bytes: trips.b + events.b };
+  },
+  savePursuit(r) {
+    open().runSync(
+      "INSERT INTO pursuits (id, started_at, record) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET record = excluded.record",
+      r.id,
+      r.startedAt,
+      JSON.stringify(r),
+    );
+  },
+  listPursuits() {
+    return open()
+      .getAllSync<{ record: string }>("SELECT record FROM pursuits ORDER BY started_at DESC")
+      .flatMap((r) => parsed<PursuitRecord>(r.record));
+  },
+  deletePursuit(id) {
+    open().runSync("DELETE FROM pursuits WHERE id = ?", id);
   },
 };

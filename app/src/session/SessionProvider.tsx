@@ -43,6 +43,12 @@ interface Session {
   /** Police stations, custody, fire, ambulance, A&E, courts and prisons on every map (on unless turned off). */
   services: boolean;
   setServices: (on: boolean) => void;
+  /** Police stations (and custody) on the maps, as badges or dots: the Places switch (on unless turned off). */
+  policeOnMap: boolean;
+  setPoliceOnMap: (on: boolean) => void;
+  /** Block and estate names on the maps: the Places switch (on unless turned off). */
+  blockNamesOnMap: boolean;
+  setBlockNamesOnMap: (on: boolean) => void;
   /** How the navigation and pursuit maps turn: north up, direction of travel up, or tilted 3D. */
   mapView: MapView;
   setMapView: (v: MapView) => void;
@@ -182,6 +188,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [servicesSetting, setServicesSetting] = useSetting<"1" | "0">("services", ["1", "0"], "1");
   const services = servicesSetting === "1";
   const setServices = useCallback((on: boolean) => setServicesSetting(on ? "1" : "0"), [setServicesSetting]);
+  const [policeSetting, setPoliceSetting] = useSetting<"1" | "0">("policeOnMap", ["1", "0"], "1");
+  const policeOnMap = policeSetting === "1";
+  const setPoliceOnMap = useCallback((on: boolean) => setPoliceSetting(on ? "1" : "0"), [setPoliceSetting]);
+  const [blockNamesSetting, setBlockNamesSetting] = useSetting<"1" | "0">("blockNamesOnMap", ["1", "0"], "1");
+  const blockNamesOnMap = blockNamesSetting === "1";
+  const setBlockNamesOnMap = useCallback((on: boolean) => setBlockNamesSetting(on ? "1" : "0"), [setBlockNamesSetting]);
   const setShowPursuit = useCallback((on: boolean) => setPursuitSetting(on ? "1" : "0"), [setPursuitSetting]);
   // Sends road times that have waited long enough: at launch, then every half hour.
   useEffect(() => {
@@ -253,6 +265,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setTransport,
       services,
       setServices,
+      policeOnMap,
+      setPoliceOnMap,
+      blockNamesOnMap,
+      setBlockNamesOnMap,
       mapView,
       setMapView,
       voice,
@@ -295,6 +311,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setTransport,
       services,
       setServices,
+      policeOnMap,
+      setPoliceOnMap,
+      blockNamesOnMap,
+      setBlockNamesOnMap,
       mapView,
       setMapView,
       voice,

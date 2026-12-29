@@ -11,6 +11,7 @@
     "@types/geojson": "^7946.0.16",
     "expo": "~57.0.27",
     "expo-asset": "~57.0.19",
+    "expo-audio": "~57.0.5",
     "expo-constants": "~57.0.21",
     "expo-crypto": "~57.0.4",
     "expo-dev-client": "~57.0.19",
@@ -29,7 +30,7 @@
     "expo-system-ui": "~57.0.4",
     "expo-task-manager": "~57.0.21",
     "expo-updates": "~57.0.25",
-    "maplibre-gl": "^5.24.0",
+    "maplibre-gl": "^5.24.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
@@ -44,7 +45,7 @@
     "eslint": "^9.39.5",
     "eslint-config-expo": "~57.0.2",
     "typescript": "~6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "start": "expo start --dev-client",
@@ -53,7 +54,8 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "build:demo": "EXPO_PUBLIC_DEMO=1 expo export --platform web --clear --output-dir dist-demo && node scripts/build-demo-page.mjs dist-demo dist-demo/blue-route-demo.html",
-    "test": "vitest run"
+    "test": "vitest run",
+    "clips": "node scripts/clips-recorded.mjs"
   },
   "private": true,
   "license": "UNLICENSED"

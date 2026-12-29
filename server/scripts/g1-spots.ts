@@ -19,17 +19,38 @@ const PAIRS: Record<string, [LngLat, LngLat]> = {
   "Euston station → Holborn station": [[-0.1337, 51.5282], [-0.1199, 51.5174]],
   "Angel → Highbury Corner": [[-0.1057, 51.5322], [-0.1035, 51.5463]],
   "Camden Town station → King's Cross": [[-0.1426, 51.5392], [-0.1240, 51.5308]],
+  // From where the store screenshots start (Holloway Road by Seven Sisters Road).
+  "Holloway Road → 54 Caledonian Road": [[-0.1154, 51.5532], [-0.12009, 51.53224]],
+  "Holloway Road → King's Cross station": [[-0.1154, 51.5532], [-0.1238, 51.5302]],
+  "Holloway Road → Angel station": [[-0.1154, 51.5532], [-0.1057, 51.5322]],
+  "Holloway Road → Highbury Corner": [[-0.1154, 51.5532], [-0.1035, 51.5463]],
+  "Holloway Road → Camden Town station": [[-0.1154, 51.5532], [-0.1426, 51.5392]],
+  "Holloway Road → Finsbury Park station": [[-0.1154, 51.5532], [-0.1065, 51.5643]],
+  "Holloway Road → Euston station": [[-0.1154, 51.5532], [-0.1337, 51.5282]],
+  "Holloway Road → Whittington Hospital": [[-0.1154, 51.5532], [-0.1383, 51.5658]],
+  // To 54 Caledonian Road (the screenshots' address) from round about.
+  "Angel station → 54 Caledonian Road": [[-0.1057, 51.5322], [-0.12009, 51.53224]],
+  "Highbury Corner → 54 Caledonian Road": [[-0.1035, 51.5463], [-0.12009, 51.53224]],
+  "Old Street station → 54 Caledonian Road": [[-0.0877, 51.5257], [-0.12009, 51.53224]],
+  "Euston station → 54 Caledonian Road": [[-0.1337, 51.5282], [-0.12009, 51.53224]],
+  "Camden Town station → 54 Caledonian Road": [[-0.1426, 51.5392], [-0.12009, 51.53224]],
+  "Russell Square → 54 Caledonian Road": [[-0.1246, 51.5231], [-0.12009, 51.53224]],
+  "Farringdon station → 54 Caledonian Road": [[-0.1053, 51.5203], [-0.12009, 51.53224]],
+  "Caledonian Road station → 54 Caledonian Road": [[-0.1185, 51.5481], [-0.12009, 51.53224]],
 };
 
+// Routes leave "now": what's offered can change with the hour (timed bus lanes, school streets).
+console.log(`Planned at ${new Date().toISOString().slice(11, 16)} UTC on ${new Date().toISOString().slice(0, 10)}`);
 for (const [label, [from, to]] of Object.entries(PAIRS)) {
   try {
     const plan = await planRoutes(valhalla, from, to, opts);
     const std = Math.round(plan.standard.durationS / 60);
+    const near = plan.endsNearby ? " (ends at the nearest road open now)" : "";
     if (!plan.police) {
-      console.log(`\n· ${label}: standard ${std} min; no blue-light route (${plan.noPoliceReason ?? "not faster"})`);
+      console.log(`\n· ${label}: standard ${std} min${near}; no blue-light route (${plan.noPoliceReason ?? "not faster"})`);
       continue;
     }
-    console.log(`\n✓ ${label}: standard ${std} min; blue light saves ${Math.round(plan.police.savingS)} s`);
+    console.log(`\n✓ ${label}: standard ${std} min${near}; blue light saves ${Math.round(plan.police.savingS)} s`);
     for (const r of plan.police.restrictions) console.log(`    ${r.description}  (${r.location.lat.toFixed(5)}, ${r.location.lng.toFixed(5)})`);
   } catch (e) {
     console.log(`\n✗ ${label}: ${(e as Error).message}`);

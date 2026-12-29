@@ -30,3 +30,20 @@ describe("track", () => {
     expect(decodeTrack("nonsense")).toEqual([]);
   });
 });
+
+describe("track times, for area searches", () => {
+  it("go with the points, and are left out for an older app", async () => {
+    const { encodeTimes, withTimes } = await import("../track");
+    const t = 1_800_000_000_000;
+    const track = [
+      { lat: 51.5, lng: -0.1, at: t - 90_000 },
+      { lat: 51.501, lng: -0.1, at: t - 30_400 },
+    ];
+    const tt = encodeTimes(track, t);
+    expect(tt).toEqual([90, 30]);
+    const back = withTimes(decodeTrack(encodeTrack(track)), JSON.parse(JSON.stringify(tt)), t);
+    expect(back?.map((p) => p.at)).toEqual([t - 90_000, t - 30_000]);
+    expect(withTimes(decodeTrack(encodeTrack(track)), undefined, t)).toBeNull();
+    expect(withTimes(decodeTrack(encodeTrack(track)), [1], t)).toBeNull();
+  });
+});

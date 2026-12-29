@@ -1,0 +1,101 @@
+# Emails the week's install counts to support@bluerouteapp.com every Monday
+# at 07:00 UK time, so nobody has to call /stats by hand (DEPLOY.md, section 6).
+#
+# This repository is public, and so are its Actions logs: nothing here prints
+# the counts, the email or a secret. A run that can't read /stats or can't
+# send fails, with a short reason and nothing else, and GitHub emails the repo
+# owner about the failed run. It doesn't retry: run it again from the Actions
+# tab (Run workflow) once the cause is fixed.
+#
+# GitHub runs schedules late at busy times. A late run still reports the last
+# complete week (Monday to Sunday, UTC).
+name: Weekly installs
+
+on:
+  schedule:
+    # 07:00 London is 06:00 UTC in summer time and 07:00 UTC in winter. Both
+    # are scheduled; the first step lets only the right one through.
+    - cron: "0 6 * * 1"
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: weekly-installs
+  cancel-in-progress: false
+
+jobs:
+  email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Only at 07:00 UK time
+        id: when
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          SET_UP: ${{ secrets.STATS_TOKEN != '' || secrets.SMTP_USER != '' || secrets.SMTP_PASSWORD != '' }}
+        run: |
+          # Not set up yet (none of the three secrets added): skip quietly. Once
+          # any is added, a missing one fails the run and says which.
+          if [ "$SET_UP" != true ]; then
+            echo "Not set up: add the secrets in DEPLOY.md, section 6."
+            exit 0
+          fi
+          zone=$(TZ=Europe/London date +%Z)
+          if [ -z "$SCHEDULE" ] ||
+             { [ "$SCHEDULE" = "0 6 * * 1" ] && [ "$zone" = BST ]; } ||
+             { [ "$SCHEDULE" = "0 7 * * 1" ] && [ "$zone" = GMT ]; }; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not 07:00 in London ($zone) for this schedule: nothing to do."
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.when.outputs.go == 'true'
+        with:
+          sparse-checkout: server
+      - uses: actions/setup-node@v6
+        if: steps.when.outputs.go == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install
+        if: steps.when.outputs.go == 'true'
+        working-directory: server
+        run: npm ci --no-audit --no-fund --loglevel=error
+
+      - name: Read /stats and write the email
+        if: steps.when.outputs.go == 'true'
+        working-directory: server
+        env:
+          SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN }}
+          STATS_TOKEN: ${{ secrets.STATS_TOKEN }}
+          REPORT_FROM: ${{ secrets.SMTP_USER }}
+          REPORT_TO: ${{ vars.CONTACT_EMAIL || 'support@bluerouteapp.com' }}
+        run: npx tsx scripts/weekly-installs.ts "$RUNNER_TEMP/email.txt"
+
+      - name: Send it
+        if: steps.when.outputs.go == 'true'
+        env:
+          SMTP_URL: ${{ vars.SMTP_URL || 'smtps://smtp.purelymail.com:465' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          REPORT_TO: ${{ vars.CONTACT_EMAIL || 'support@bluerouteapp.com' }}
+        run: |
+          [ -n "$SMTP_USER" ] && [ -n "$SMTP_PASSWORD" ] || { echo "The SMTP_USER or SMTP_PASSWORD secret is missing."; exit 1; }
+          # The login goes in a file only this run can read, not on curl's command line.
+          umask 077
+          login=$(printf '%s:%s' "$SMTP_USER" "$SMTP_PASSWORD" | sed 's/[\\"]/\\&/g')
+          printf 'user = "%s"\n' "$login" > "$RUNNER_TEMP/curl-login"
+          if ! curl --silent --show-error --max-time 60 --ssl-reqd \
+               --url "$SMTP_URL" --config "$RUNNER_TEMP/curl-login" \
+               --mail-from "$SMTP_USER" --mail-rcpt "$REPORT_TO" \
+               --upload-file "$RUNNER_TEMP/email.txt" > /dev/null 2>&1; then
+            echo "The email couldn't be sent: check the SMTP secrets and the mailbox."
+            rm -f "$RUNNER_TEMP/curl-login" "$RUNNER_TEMP/email.txt"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/curl-login" "$RUNNER_TEMP/email.txt"
+          echo "Sent."

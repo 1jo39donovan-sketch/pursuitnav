@@ -1,6 +1,7 @@
 // Pieces shared by the phone (LiveMap.tsx) and browser (LiveMap.web.tsx) maps.
 import type {
   CircleLayerSpecification,
+  FilterSpecification,
   LineLayerSpecification,
   LngLat,
   SymbolLayerSpecification,
@@ -104,7 +105,7 @@ export function destinationGeoJSON(point: LngLat | null | undefined, number?: st
 /** The door number at the start of an address: "54" from "Flat 3, 54 Caledonian Road" or "54A Caledonian Road". */
 export function doorNumberOf(title: string | null | undefined): string | null {
   const m = /^(?:(?:flat|apartment|unit)\s+\w+,?\s+)?(\d{1,4}[A-Za-z]?)(?:-\d{1,4}[A-Za-z]?)?,?\s+\D/i.exec((title ?? "").trim());
-  return m ? m[1] : null;
+  return m?.[1] ?? null;
 }
 
 /** Glyph font for marker labels; OpenFreeMap's styles serve Noto Sans. */
@@ -114,7 +115,7 @@ export const EMPTY_COLLECTION: GeoJSON.FeatureCollection = { type: "FeatureColle
 
 // Shared layer settings for place markers, so phone and browser look alike.
 /** Place dots from street level: further out, a borough's thousands of them hide the map. */
-export const MARKER_MIN_ZOOM = 13;
+export const MARKER_MIN_ZOOM = 14;
 export const MARKER_CIRCLE_PAINT: CircleLayerSpecification["paint"] = {
   "circle-color": ["get", "color"],
   "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 15, 5, 18, 8],
@@ -331,6 +332,25 @@ export const LABEL_LAYOUT: SymbolLayerSpecification["layout"] = {
   "text-max-width": 8,
   "text-allow-overlap": false,
 };
+/** Block names from here; estates from ESTATE_LABEL_MIN_ZOOM. */
+export const BLOCK_LABEL_MIN_ZOOM = 15;
+/** Estates are labelled from zoom 14, when a crew is still picking out the area (PM, 6 Dec). */
+export const ESTATE_LABEL_MIN_ZOOM = 14;
+export const BLOCK_LABEL_FILTER: FilterSpecification = ["!", ["to-boolean", ["get", "estate"]]];
+export const ESTATE_LABEL_FILTER: FilterSpecification = ["to-boolean", ["get", "estate"]];
+/**
+ * Estate names: a little larger, and in a layer above the block names and
+ * the base map's labels. MapLibre places the top layer's labels first, so a
+ * block or street label that would collide gives way to the estate, never
+ * the other way round. Estates still don't overlap each other, so two side
+ * by side at zoom 14 stay readable (one waits for the next zoom).
+ */
+export const ESTATE_LABEL_LAYOUT: SymbolLayerSpecification["layout"] = {
+  ...LABEL_LAYOUT,
+  "text-size": 15,
+  "text-max-width": 9,
+  "text-allow-overlap": false,
+};
 export function labelPaint(theme: "night" | "day"): SymbolLayerSpecification["paint"] {
   return theme === "night"
     ? { "text-color": "#93c5fd", "text-halo-color": "#0c1220", "text-halo-width": 2 }
@@ -358,19 +378,59 @@ export const TEAM_LABEL_LAYOUT: SymbolLayerSpecification["layout"] = {
   "text-ignore-placement": true,
 };
 export function teamLabelPaint(theme: "night" | "day"): SymbolLayerSpecification["paint"] {
+  // An EMER's label is red.
+  const emer = ["boolean", ["get", "emer"], false] as ["boolean", ["get", string], boolean];
   return theme === "night"
-    ? { "text-color": "#86efac", "text-halo-color": "#0c1220", "text-halo-width": 2 }
-    : { "text-color": "#15803d", "text-halo-color": "#ffffff", "text-halo-width": 2 };
+    ? { "text-color": ["case", emer, "#ff8a8d", "#86efac"], "text-halo-color": "#0c1220", "text-halo-width": 2 }
+    : { "text-color": ["case", emer, "#c62828", "#15803d"], "text-halo-color": "#ffffff", "text-halo-width": 2 };
 }
 
+// The team source also carries lines (an area search's circle and the roads
+// driven in it) and EMERs: each layer takes only its own.
+const isPoint = ["==", ["geometry-type"], "Point"];
+const isEmer = ["boolean", ["get", "emer"], false];
+/** Colleagues and cautions (not EMERs). */
+export const TEAM_DOT_FILTER = ["all", isPoint, ["!", isEmer]] as unknown as FilterSpecification;
+/** Every point's label, EMERs included. */
+export const TEAM_LABEL_FILTER = isPoint as unknown as FilterSpecification;
+export const EMER_FILTER = ["all", isPoint, isEmer] as unknown as FilterSpecification;
+/** An EMER: big, flashing red and white (the map flips `flash` about every 0.7 s). */
+export function emerPaint(flash: boolean): CircleLayerSpecification["paint"] {
+  return {
+    "circle-color": flash ? "#ff2d2d" : "#ffffff",
+    "circle-radius": 13,
+    "circle-stroke-color": flash ? "#ffffff" : "#ff2d2d",
+    "circle-stroke-width": 5,
+  };
+}
+export const FLASH_MS = 700;
+/** An area search's edge: a dashed blue circle. */
+export const SEARCH_EDGE_FILTER = ["==", ["get", "line"], "search"] as unknown as FilterSpecification;
+export const SEARCH_EDGE_PAINT: LineLayerSpecification["paint"] = {
+  "line-color": "#3d8bff",
+  "line-width": 2.5,
+  "line-dasharray": [2, 2],
+};
+/** Roads driven in a search: green in the last 10 min, amber 10–30, brown after. */
+export const SEARCH_COVERED_FILTER = ["in", ["get", "line"], ["literal", ["fresh", "recent", "old"]]] as unknown as FilterSpecification;
+export const SEARCH_COVERED_PAINT: LineLayerSpecification["paint"] = {
+  "line-color": ["match", ["get", "line"], "fresh", "#3ccf8e", "recent", "#ffb627", "#b9822a"],
+  "line-width": 7,
+  "line-opacity": 0.85,
+};
+export const SEARCH_COVERED_LAYOUT: LineLayerSpecification["layout"] = { "line-cap": "round", "line-join": "round" };
+
 /** Points with a name, for the labels prop. */
-export function namedPoints(items: { name: string; lat: number; lng: number }[]): GeoJSON.FeatureCollection {
+export function namedPoints<T extends { name: string; lat: number; lng: number }>(
+  items: T[],
+  extra?: (p: T) => Record<string, unknown>,
+): GeoJSON.FeatureCollection {
   return {
     type: "FeatureCollection",
     features: items.map((p) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-      properties: { name: p.name },
+      properties: { name: p.name, ...extra?.(p) },
     })),
   };
 }
@@ -395,3 +455,42 @@ export const ARROW_LAYOUT: SymbolLayerSpecification["layout"] = {
   "icon-allow-overlap": true,
   "icon-ignore-placement": true,
 };
+
+/**
+ * Places on the maps (police, fire, ambulance and A&E badges, stations, the
+ * Places markers) only show from street level: switched on, they were there
+ * the whole time, cluttering the overview (4 Dec). Lines and roads still show.
+ */
+export const PLACES_MIN_ZOOM = 14;
+
+/** Block and estate labels are kept within this of where the map is looking (labels show from zoom 14, about 2.5 km across on a phone). */
+export const LABELS_NEAR_KM = 3;
+/** The set is worked out again once the map has moved this far. */
+export const LABELS_MOVE_KM = 1;
+
+/**
+ * The labels near a point: the map is given a few hundred, not every block
+ * in the region (tens of thousands). Holding them all made MapLibre's
+ * clean-up time out on a phone short of memory and Android closed the app
+ * ("GeoJsonSource.finalize() timed out", emulator, 6 Dec 2026).
+ */
+export function labelsNear(all: GeoJSON.FeatureCollection, centre: LngLat, km = LABELS_NEAR_KM): GeoJSON.FeatureCollection {
+  const [lng, lat] = centre;
+  const dLat = km / 111.32;
+  const dLng = km / (111.32 * Math.cos((lat * Math.PI) / 180));
+  return {
+    type: "FeatureCollection",
+    features: all.features.filter((f) => {
+      if (f.geometry.type !== "Point") return false;
+      const [x, y] = f.geometry.coordinates as [number, number];
+      return Math.abs(y - lat) <= dLat && Math.abs(x - lng) <= dLng;
+    }),
+  };
+}
+
+/** Roughly how far apart two points are, km (good enough for "has the map moved a kilometre?"). */
+export function kmBetween(a: LngLat, b: LngLat): number {
+  const dLat = (b[1] - a[1]) * 111.32;
+  const dLng = (b[0] - a[0]) * 111.32 * Math.cos((a[1] * Math.PI) / 180);
+  return Math.hypot(dLat, dLng);
+}

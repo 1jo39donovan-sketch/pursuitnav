@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from "react";
+import { DestinationCautions } from "./DestinationCautions";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import type { NoPoliceReason, Route, RoutePlan } from "../api/routes";
@@ -155,6 +156,7 @@ export function RoutePanel({
           {note}
         </Text>
       )}
+      <DestinationCautions point={destination} />
       {teamNote && (
         <Text style={styles.teamNote} accessibilityLabel={`Team message: ${teamNote}`}>
           ✉ {teamNote}
@@ -177,7 +179,7 @@ export function RoutePanel({
               style={({ pressed }) => [styles.demoButton, pressed && { opacity: 0.85 }]}
             >
               <Text style={styles.demoText}>Try it with the demo drive</Text>
-              <Text style={styles.demoMeta}>A pretend drive in London instead of your location. Off again in Session.</Text>
+              <Text style={styles.demoMeta}>A pretend drive in London instead of your location. Off again in Account › Testing.</Text>
             </Pressable>
           )}
           {handOff && <ExternalLinks lat={lat} lng={lng} onOpen={onOpenExternal} prominent />}
@@ -491,6 +493,10 @@ function PoliceRow({
             • {r.description}
           </Text>
         ))}
+      {/* Bus gates and banned turns are exempt only where each road's order says so. */}
+      {expanded && route.restrictions.length > 0 && (
+        <Text style={styles.exemptNote}>Exemptions depend on each road’s local order: the driver decides.</Text>
+      )}
     </View>
   );
 }
@@ -724,6 +730,7 @@ const baseStyles = StyleSheet.create({
   trafficAvoided: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, lineHeight: 17, marginTop: 2 },
   relies: { color: colors.amber, fontFamily: fonts.body, fontSize: 13, lineHeight: 18, paddingVertical: 4 },
   restriction: { color: colors.fg, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
+  exemptNote: { color: colors.muted, fontFamily: fonts.body, fontSize: 12, lineHeight: 17, marginTop: 4 },
   go: {
     borderRadius: 10,
     width: 76,

@@ -14,7 +14,10 @@ describe("privacy and support pages", () => {
       expect(res.statusCode).toBe(200);
       expect(res.headers["content-type"]).toContain("text/html");
       expect(res.body).toContain("BlueRoute");
-      expect(res.body).toContain("an OPSVALE product");
+      expect(res.body).toContain("an OPSVALE LTD product");
+      // The details UK law asks a company's website to show.
+      expect(res.body).toContain("company number 17605107");
+      expect(res.body).toContain("128 City Road, London EC1V 2NX");
     }
   });
 
@@ -38,6 +41,21 @@ describe("privacy and support pages", () => {
     const res = await app().inject({ method: "GET", url: "/privacy" });
     expect(res.body).toContain("only to\ntell you when BlueRoute is in the App Store and Google Play");
     expect(res.body).not.toContain("no tracking");
+  });
+
+  it("says emails are stored in the United States, beside the address and in the policy", async () => {
+    const privacy = (await app("help@example.org").inject({ method: "GET", url: "/privacy" })).body;
+    expect(privacy).toContain('id="emails"');
+    expect(privacy).toContain("isn’t covered by the UK-US data bridge");
+    expect(privacy).toContain("don’t have a UK-approved transfer agreement");
+    for (const url of ["/privacy", "/support"]) {
+      const { body } = await app("help@example.org").inject({ method: "GET", url });
+      expect(body).toContain("Emails to us are stored in the United States");
+      expect(body).toContain('href="/privacy#emails"');
+      // Without an address there's nothing to email.
+      const none = await app().inject({ method: "GET", url });
+      expect(none.body).not.toContain("Emails to us are stored");
+    }
   });
 
   it("puts the responsibility for driving and for blue-light routes on the user", async () => {

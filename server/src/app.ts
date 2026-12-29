@@ -31,6 +31,7 @@ import {
   TeamFullError,
   TeamStore,
   TeamTokenError,
+  WAIT_MAX_MS,
 } from "./teams.js";
 import { APP_EVENTS, type UsageStore } from "./usage.js";
 import { ValhallaError, type Matcher, type Router } from "./valhalla.js";
@@ -148,6 +149,12 @@ export function buildApp(
     logController: new LogController({ disableRequestLogging: true }),
   });
 
+  // Ended teams are deleted on time (12 hours after they start), even with
+  // no requests coming in.
+  const teamSweeper = setInterval(() => teams.sweepNow(), 60_000);
+  teamSweeper.unref();
+  app.addHook("onClose", async () => clearInterval(teamSweeper));
+
   // The phone app doesn't need CORS; the browser preview of the app does.
   // There are no cookies or credentials to protect.
   // The browser asks before each cross-site request with custom headers (a
@@ -173,8 +180,11 @@ export function buildApp(
     const limiter = new RateLimiter(perMinute);
     app.addHook("onRequest", async (req, reply) => {
       if (req.url === "/health" || req.method === "OPTIONS") return;
-      // Behind Cloudflare, the visitor's own address; else the one Caddy saw.
-      const key = (req.headers["cf-connecting-ip"] as string | undefined) ?? req.ip;
+      // The address Caddy saw. Never a header the client sends: Cloudflare
+      // isn't in front (DNS only), so cf-connecting-ip was whatever the caller
+      // chose, a fresh one each request got round the limit (review, 27 Dec
+      // 2026). Caddy also strips it.
+      const key = req.ip;
       if (!limiter.allow(key)) {
         return reply
           .code(429)
@@ -192,20 +202,31 @@ export function buildApp(
   // version; they're counted (hashed, by day) and nothing else about the
   // request is kept. Plans and failures are counted by kind, never by content.
   if (usage) {
+    // Counting must never fail a crew's request: a fault in the usage
+    // database is logged (without the request) and the request goes on.
+    const count = (what: () => void) => {
+      try {
+        what();
+      } catch (err) {
+        app.log.warn(`usage counting failed: ${(err as Error).message}`);
+      }
+    };
     app.addHook("onRequest", async (req) => {
       const id = req.headers["x-install-id"];
       const version = req.headers["x-app-version"];
-      usage.seen(typeof id === "string" ? id : undefined, typeof version === "string" ? version : undefined);
+      count(() => usage.seen(typeof id === "string" ? id : undefined, typeof version === "string" ? version : undefined));
     });
     app.addHook("onResponse", async (req, reply) => {
-      const path = req.routeOptions.url;
-      if (reply.statusCode >= 500 && !notSetUp.has(req)) usage.add("server_errors");
-      if (path !== "/v1/routes" && path !== "/v1/follow") return;
-      if (reply.statusCode === 422) usage.add("route_failures");
-      // The app asks for the standard route alone first, then the full plan: count the plan once.
-      // A plan asked for before the tap is counted by the app only if it's used ("plan" event).
-      const body = req.body as { standardOnly?: boolean; prefetch?: boolean } | undefined;
-      if (reply.statusCode === 200 && body?.standardOnly !== true && body?.prefetch !== true) usage.add("routes_planned");
+      count(() => {
+        const path = req.routeOptions.url;
+        if (reply.statusCode >= 500 && !notSetUp.has(req)) usage.add("server_errors");
+        if (path !== "/v1/routes" && path !== "/v1/follow") return;
+        if (reply.statusCode === 422) usage.add("route_failures");
+        // The app asks for the standard route alone first, then the full plan: count the plan once.
+        // A plan asked for before the tap is counted by the app only if it's used ("plan" event).
+        const body = req.body as { standardOnly?: boolean; prefetch?: boolean } | undefined;
+        if (reply.statusCode === 200 && body?.standardOnly !== true && body?.prefetch !== true) usage.add("routes_planned");
+      });
     });
   }
 
@@ -570,7 +591,8 @@ export function buildApp(
   });
 
   // Team sessions. Blobs are sealed on the phones with a key the server never
-  // sees; the server keeps them in memory only, for at most a week.
+  // sees; the server keeps them in memory, with a saved copy of the same sealed data so a
+  // restart doesn't lose them, for at most 12 hours (a team ends then, saved copy and all).
   app.get<{ Params: { teamId: string } }>(
     "/v1/teams/:teamId",
     { schema: { params: { type: "object", required: ["teamId"], properties: { teamId } } } },
@@ -584,7 +606,10 @@ export function buildApp(
     },
   );
 
-  app.put<{ Params: { teamId: string; memberId: string }; Body: { token: string; blob: string; create?: boolean } }>(
+  app.put<{
+    Params: { teamId: string; memberId: string };
+    Body: { token: string; blob: string; create?: boolean; endsAt?: number };
+  }>(
     "/v1/teams/:teamId/members/:memberId",
     {
       bodyLimit: MAX_BLOB_CHARS + 1000,
@@ -599,13 +624,22 @@ export function buildApp(
             blob: { type: "string", minLength: 1, maxLength: MAX_BLOB_CHARS },
             // Only "Start a team" sends this: joining never makes a team.
             create: { type: "boolean" },
+            // Remaking a team after a server restart: when it was due to end.
+            endsAt: { type: "integer", minimum: 0 },
           },
         },
       },
     },
     async (req, reply) => {
       try {
-        return teams.put(req.params.teamId, req.params.memberId, req.body.token, req.body.blob, req.body.create === true);
+        return teams.put(
+          req.params.teamId,
+          req.params.memberId,
+          req.body.token,
+          req.body.blob,
+          req.body.create === true,
+          req.body.endsAt,
+        );
       } catch (err) {
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-yours", message: err.message });
@@ -634,10 +668,46 @@ export function buildApp(
     },
   );
 
+  // Waits until a message is posted or withdrawn in the team (an EMER, a
+  // note), then answers with the team's version, or after 25 s with nothing
+  // new. Each phone keeps one of these open, so an EMER reaches the team in
+  // about a second instead of at the next 15-second check. Says nothing
+  // about the messages themselves; the phone then loads the team as usual.
+  app.get<{ Params: { teamId: string }; Querystring: { since?: number } }>(
+    "/v1/teams/:teamId/wait",
+    {
+      schema: {
+        params: { type: "object", required: ["teamId"], properties: { teamId } },
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: { since: { type: "integer", minimum: -1, maximum: 1_000_000_000 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      try {
+        let stop: (() => void) | undefined;
+        req.raw.on("close", () => stop?.());
+        const version = await teams.waitForChange(req.params.teamId, req.query.since ?? -1, WAIT_MAX_MS, (s) => {
+          stop = s;
+        });
+        if (version < 0) return reply.code(404).send({ error: "no-team", message: "This team has ended." });
+        return { version };
+      } catch (err) {
+        if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
+        throw err;
+      }
+    },
+  );
+
   // Team messages: sealed on the sender's phone, so the server can't read
   // them; posted only by a member, withdrawn only by its sender, deleted
   // after at most 12 hours. Nothing about them is logged.
-  app.post<{ Params: { teamId: string }; Body: { memberId: string; token: string; blob: string; keepMs?: number } }>(
+  app.post<{
+    Params: { teamId: string };
+    Body: { memberId: string; token: string; blob: string; keepMs?: number; requestId?: string };
+  }>(
     "/v1/teams/:teamId/messages",
     {
       bodyLimit: MAX_MESSAGE_CHARS + 1000,
@@ -652,6 +722,8 @@ export function buildApp(
             token,
             blob: { type: "string", minLength: 1, maxLength: MAX_MESSAGE_CHARS },
             keepMs: { type: "integer", minimum: 60_000, maximum: MESSAGE_MAX_MS },
+            // Made on the phone per action (one EMER hold, one send); a retry reuses it.
+            requestId: { type: "string", pattern: "^[A-Za-z0-9-]{8,64}$" },
           },
         },
       },
@@ -659,7 +731,7 @@ export function buildApp(
     async (req, reply) => {
       try {
         const b = req.body;
-        return teams.postMessage(req.params.teamId, b.memberId, b.token, b.blob, b.keepMs);
+        return teams.postMessage(req.params.teamId, b.memberId, b.token, b.blob, b.keepMs, b.requestId);
       } catch (err) {
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-in-team", message: err.message });

@@ -1,11 +1,19 @@
 // The privacy policy and support pages the app stores ask for. Plain HTML,
 // served by the API so they live at the same address as the server.
 
-/** Who makes BlueRoute, as named on its pages. */
-const MAKER = "OPSVALE";
+/** Who makes BlueRoute, as named on its pages: the company's registered name. */
+const MAKER = "OPSVALE LTD";
+/**
+ * The company details UK law asks a company's website to show (Companies
+ * House, 26 Nov 2026), on every page.
+ */
+const COMPANY =
+  'OPSVALE LTD, registered in England and Wales, company number 17605107. Registered office: 128 City Road, London EC1V 2NX. <a href="https://opsvale.co.uk/">opsvale.co.uk</a>';
 const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
-// Change TERMS_VERSION in app/src/components/TermsGate.tsx with it, so crews agree again.
-const UPDATED = "16 November 2026";
+// The terms' date. Change TERMS_VERSION in app/src/legal/termsState.ts with it, so crews agree again.
+const UPDATED = "4 December 2026";
+/** The privacy policy's own date: it can change without crews agreeing to the terms again. */
+const PRIVACY_UPDATED = "29 December 2026";
 
 function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -15,6 +23,14 @@ function contact(email: string | undefined): string {
   return email
     ? `email <a href="mailto:${escape(email)}">${escape(email)}</a>`
     : `open an issue at <a href="${ISSUES_URL}">${ISSUES_URL}</a> (don’t include addresses or anything identifying)`;
+}
+
+/** Said beside the address, before anyone writes (Josh, 29 Dec 2026). Nothing to say without an address. */
+function emailNotice(email: string | undefined): string {
+  return email
+    ? `\n<p>Emails to us are stored in the United States by our email provider, Purelymail. Please don’t include names,
+addresses or anything about a job. <a href="/privacy#emails">What this means</a>.</p>`
+    : "";
 }
 
 // The logo (brand/logo.svg), inline: no extra request, and it's also the tab icon.
@@ -51,7 +67,7 @@ function page(title: string, body: string): string {
 <div class="brand">${LOGO}<span>Blue<b>Route</b></span></div>
 <h1>${title}</h1>
 ${body}
-<p class="muted">BlueRoute is an ${MAKER} product.</p>
+<p class="muted">BlueRoute is an ${MAKER} product. ${COMPANY}</p>
 </main></body>
 </html>`;
 }
@@ -59,17 +75,22 @@ ${body}
 export function privacyPage(email?: string): string {
   return page(
     "Privacy policy",
-    `<p class="muted">BlueRoute · last updated ${UPDATED}</p>
+    `<p class="muted">BlueRoute · last updated ${PRIVACY_UPDATED}</p>
 
-<p>BlueRoute is a navigation app for police, fire and ambulance crews, made by ${MAKER}. It’s independent: not a police
-force or emergency service system. It has no accounts and no third-party analytics. It counts how much it's used, in the way described
+<p>BlueRoute is a navigation tool for people who work in or respond to emergency situations, made by ${MAKER}.
+It’s independent: it is not made, approved or endorsed by any emergency service or other public body, and isn’t
+their system. It has no accounts and no third-party analytics. It counts how much it's used, in the way described
 under “Usage counts” below.</p>
+<p>${MAKER} is the data controller for the information this policy describes (see “Questions” below to reach us).
+${COMPANY}</p>
 
 <h2>Kept on your phone only</h2>
 <ul>
   <li>Your callsign, the boroughs you pick, and your settings.</li>
   <li>Blocks and estates you save, and your notes for a BCU or borough.</li>
   <li>The log of your searches and the routes you picked.</li>
+  <li>Spots you save from Where am I (the last five): the time, the address and the position. Sent only if you share
+    one yourself.</li>
 </ul>
 <p>None of this is sent anywhere. It stays until you clear the log in the app or uninstall it.</p>
 
@@ -98,29 +119,53 @@ under “Usage counts” below.</p>
 has no database of users. Connections use HTTPS.</p>
 
 <h2>Team sessions (only if you start or join one)</h2>
-<p>In a team, while BlueRoute is open, your phone shares your callsign, position (and how accurate it is) and the way you’ve
+<p>In a team, while BlueRoute is open (on Android, also with the screen locked while you’re signed on: see “Location
+permission”), your phone shares your callsign, position (and how accurate it is) and the way you’ve
 driven in the last two hours with the others in the team, every 15 seconds. It’s encrypted on your phone with a key that’s part of the team
-code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory only (a
-restart forgets it), drops your entry when you leave or a day after you stop sharing, and ends the team after a week.
+code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory, with a copy
+of the same sealed data on its own disk so that restarting the server doesn’t break up the team; the copy is never
+sent anywhere else. It drops your entry when you leave, and ends the team 12 hours after it was started, deleting
+everything shared in it, the saved copy included: positions, drives, messages, Locates, EMERs and area searches. Its code can’t be used again.
 Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
-<p>You choose when it shares (Session → Team): always while BlueRoute is open, only while navigating, or only once
+<p>You choose when it shares (Account → Location sharing): always (while BlueRoute is open, or signed on on Android), only while navigating, or only once
 you’re within 150 m of where you navigated to. Battery saver shares only while navigating, and less often when you’re
-standing still. At a police station (public locations from OpenStreetMap) you’re hidden from the team and your drive
+standing still. <strong>Sign off</strong>, at the top of Session, stops all sharing at once until you sign on again. At a police station (public locations from OpenStreetMap) you’re hidden from the team and your drive
 there isn’t kept, unless you turn on sharing there. When you’re not sharing, your position isn’t sent and you drop off
 the others’ maps and team list. Nothing is shared while BlueRoute isn’t open on screen.</p>
 
 <h2>Team messages (only in a team)</h2>
 <p>Anyone in a team can send a place to go, a caution or a short note to one callsign or to the whole team. A message
 is encrypted on the sender’s phone with the team key, like positions, so the server can’t read it. The server keeps the
-sealed message, the sender’s random member ID (not who they are) and when it was sent, in memory only, and deletes it
+sealed message, the sender’s random member ID (not who they are) and when it was sent, kept like positions (in memory,
+with the saved copy), and deletes it
 within 12 hours, sooner if the sender withdraws it or the team ends. Phones show messages until then and don’t save
 them. Everyone with the team code can read every team message, whoever it’s addressed to. In a team you can also choose
 not to share your position at all (Never (desk)), for example in an office, and still send and receive messages.</p>
+<p><strong>Report</strong> on a message from a colleague opens an email to us in your own mail app, filled in with
+the message’s type, when it was sent and the app version. The message’s text, its place and the sender’s callsign are
+left out unless you tick to include them. You can read and change the email first, and nothing is sent unless you do. <strong>Block sender</strong> hides that sender’s messages on
+your phone until you leave or change team; nothing about it is sent anywhere. EMERs are never hidden.</p>
 <p>Senders decide what goes in a message. Don’t put anything in one that your service doesn’t allow on this app,
 including personal details about members of the public, unless your service has authorised you to.</p>
 
+<h2>Locate, EMER and area searches (only in a team)</h2>
+<p>These go out like team messages: encrypted on the sender’s phone with the team key, kept by the server like team
+messages, and deleted within 4 hours at most (a Locate request within 2 minutes, its answer within 15 minutes, an EMER within
+an hour).</p>
+<p><strong>Locate.</strong> Anyone in your team can ask your phone for its position now, even if you’ve chosen not to
+share it. Your phone answers once, to whoever asked, with your position and the nearest address, and tells you who
+asked. It never answers while you’re signed off or with Locate turned off (Account → Location sharing). At a police
+station, unless you share there, it says only that you’re at a police station.</p>
+<p><strong>EMER.</strong> Anyone in a team can send an emergency location to the whole team: their own position, a
+colleague’s last shared position, or a place. Everyone in the team sees it until someone stands it down or an hour
+passes. EMER is not an emergency service: it only reaches team phones with BlueRoute open, and can be late. Always use
+your radio.</p>
+<p><strong>Area searches.</strong> When you join an area search, your position and the times of the roads you drive
+are shared with the team while you’re in it, whatever you chose for sharing, so everyone can see which roads have been
+searched. Leave the search, or sign off, to stop.</p>
+
 <h2>Helping improve journey times (only if you turn it on)</h2>
-<p>Off unless you turn it on in the Session tab. While you navigate, the phone times each road it drives along and
+<p>Off unless you turn it on in Account → Privacy and data. While you navigate, the phone times each road it drives along and
 keeps only the road’s OpenStreetMap ID, the seconds it took, its length, and whether it was night, rush hour or
 daytime. The first and last 500 m of every drive are left out. These wait on your phone for at least 6 hours and are
 then sent mixed with your other drives, with no position, route, time, callsign or device ID. The server adds them to
@@ -129,7 +174,7 @@ Turning it off deletes anything not yet sent.</p>
 
 <h2>Usage counts</h2>
 <p>So we know how many crews use BlueRoute, every request to the server carries a random install ID, made on your
-phone the first time the app runs, and the app's version number. You can reset the ID in the Session tab, after which
+phone the first time the app runs, and the app's version number. You can reset the ID in Account → Privacy and data, after which
 the app counts as a new install, or switch usage counting off there (Privacy and data → Count my usage): then no
 install ID is sent and the app reports nothing, and the server only adds each route planned to its daily total. The app also reports how many navigation and pursuit sessions were started and how
 many requests got no answer in time, as plain numbers.</p>
@@ -142,14 +187,21 @@ next. Within an hour of a day ending, its totals are saved and its scrambled IDs
 week ends. Nothing more than a week's worth is ever held. No positions, addresses,
 searches, callsigns or IP addresses are kept with these counts, and no third-party analytics service is used.</p>
 
-<h2>Waitlist and emails to us</h2>
+<h2 id="emails">Waitlist and emails to us</h2>
 <p><strong>Report a problem</strong> in the app opens an email in your own mail app, with the app version and a
 summary of the route (length, time, vehicle and how many restrictions it used; no addresses, positions or road names). You can read and change it before you
-send it, and nothing is sent unless you do.</p>
+send it, and nothing is sent unless you do. If a screen fails, <strong>Email support</strong> on it does the same, with
+an error code, the app version, the screen's name and the error message; no location or anything about a job.</p>
 <p>If you email us to join the waitlist, we use your email address (and the service or role, if you give it) only to
 tell you when BlueRoute is in the App Store and Google Play. It isn't used for marketing or anything else, isn't
 shared, and is deleted once we've told you, or sooner if you ask. If you email us for support or about using
 BlueRoute in your service, we use your message only to reply.</p>
+<p><strong>Where emails are stored.</strong> Our email provider, Purelymail, stores every email you send us in the
+United States, on Amazon Web Services in Virginia. It isn’t covered by the UK-US data bridge, which UK law recognises
+for sending personal information to certified US companies, and we don’t have a UK-approved transfer agreement with it.
+This means your email may not have the same legal protection there as it would in the UK, and your rights could be
+harder to enforce. Please don’t email us anything sensitive, such as names, addresses or details of a job. You can use
+BlueRoute without emailing us.</p>
 
 <h2>Other services</h2>
 <ul>
@@ -170,42 +222,60 @@ BlueRoute in your service, we use your message only to reply.</p>
     policies apply.</li>
 </ul>
 
+<h2>Pursuit records (on your phone only)</h2>
+<p>When you tap <strong>Start pursuit</strong>, the app records the pursuit until you tap <strong>End pursuit</strong>:
+about every 2 seconds, the time, your position (and how accurate it is), your speed, the speed limit, the road, your
+direction, the borough and the next junction, as the Pursuit screen shows them. It's there to help you write your
+statement afterwards. It's kept only on your phone, never sent to us, and deleted automatically 7 days after the
+pursuit started (or sooner, if you delete it in Account → Pursuit records). It leaves your phone only if you share it
+yourself (as text or a spreadsheet file) through your phone's share sheet. It's an aide-memoire, not evidence, and may
+be disclosable: follow your organisation's policy on using and keeping it.</p>
+
 <h2>Location permission</h2>
 <p>The app asks for your location only while you’re using it, to give journey times and directions from where you
-are. On Android, while you navigate or have Pursuit open, it keeps directions and voice going if the screen locks or
-you switch app, and shows a “BlueRoute: directions on” notification while it does; that stops when you finish or close
-the app. It never asks for location “all the time”, and doesn’t use location at any other time.</p>
+are. On Android, while directions are on or after you tap Start pursuit, it keeps directions and voice going if the
+screen locks or you switch app, and shows a “BlueRoute: directions on” notification while it does; that stops when you
+finish directions, tap End pursuit or close the app. Opening the Pursuit tab alone doesn’t start it.</p>
+<p><strong>On duty (Android).</strong> While you’re signed on in a team, the app also keeps running with the screen
+locked, and shows a “BlueRoute: on duty” notification all the time it does. While it shows, your phone keeps checking
+the team, so an EMER still sounds and a Locate is still answered, and it shares your position with the team exactly as
+your sharing choice says, with the screen locked too. That’s the same data, sent to the same team, as with the app open:
+nothing more is collected or kept. It stops when you sign off, leave the team, the team ends, or you close the app.
+On iPhone and in a browser, a locked phone shares nothing and doesn’t hear the team.</p>
+<p>On Android 13 and later, the first time the app runs with the screen off it asks to show notifications, so these
+notices can appear. The app never asks for location “all the time”, and doesn’t use location at any other time.</p>
 
 <h2>Children</h2>
-<p>BlueRoute is meant for emergency-service crews and isn’t directed at children.</p>
+<p>BlueRoute is meant for people working in or responding to emergencies and isn’t directed at children.</p>
 
 <h2>Questions</h2>
 <p>To ask about this policy, ${contact(email)}. If this policy changes, the date above changes and the new version is
-published here. Using BlueRoute is also subject to its <a href="/terms">terms of use</a>.</p>`,
+published here. Using BlueRoute is also subject to its <a href="/terms">terms of use</a>.</p>${emailNotice(email)}`,
   );
 }
 
 export function supportPage(email?: string): string {
   return page(
     "Support",
-    `<p>BlueRoute gives emergency-service crews address and place search filtered to the area they're working, a standard
-route and (for emergency-service drivers) a faster blue-light route, sized to their vehicle, turn-by-turn navigation
-with spoken directions, and a pursuit screen. Maps and search cover London, Kent and Essex for now.</p>
+    `<p>BlueRoute is a navigation tool for people who work in or respond to emergency situations. It gives address and
+place search filtered to the area being worked, a standard route and (for drivers legally allowed to use emergency
+exemptions) a faster blue-light route, sized to the vehicle, turn-by-turn navigation with spoken directions, and a
+pursuit screen. Maps and search cover parts of England for now.</p>
 
 <h2>Getting help or reporting a problem</h2>
 <p>${contact(email).replace(/^./, (c) => c.toUpperCase())}. Say what you searched for or tapped, what you expected,
-and what happened, but please don’t send real addresses from jobs.</p>
+and what happened, but please don’t send real addresses from jobs.</p>${emailNotice(email)}
 
 <h2>Common questions</h2>
 <ul>
   <li><strong>No blue-light route showing?</strong> Blue-light routes are on unless you’ve turned them off in the Session tab.
     One is only shown when it’s meaningfully faster than the standard route.</li>
-  <li><strong>Not in London?</strong> Turn on <em>Demo drive</em> in the Session tab to try the app with a simulated
+  <li><strong>Not in London?</strong> Turn on <em>Demo drive</em> in Account to try the app with a simulated
     drive through London.</li>
   <li><strong>Search can’t find a block or estate?</strong> Save it in the Search tab with the road it’s on.</li>
   <li><strong>Team sessions?</strong> Start a team in the Session tab and share the code. You see each other only while
-    BlueRoute is open on both phones, and it needs signal. It doesn’t replace your radio or any force system, and it’s
-    for you to check it fits your force’s policy.</li>
+    BlueRoute is open on both phones, and it needs signal. It doesn’t replace your radio or any official system, and it’s
+    for you to check it fits your organisation’s policy.</li>
   <li><strong>Road closures?</strong> Routes avoid roads TfL lists as fully closed, and motorways and major A-roads
     National Highways lists as closed (Kent and Essex too), updated every 5 minutes. Lane closures, closures on
     council roads outside London, and incidents not listed yet aren’t included.</li>
@@ -296,11 +366,27 @@ don’t agree, don’t use it.</p>
     there later: record what you need in your service’s own systems.</li>
 </ul>
 
-<h2>7. Your service’s rules</h2>
+<h2>7. Locate, EMER and area searches (in development)</h2>
+<ul>
+  <li>These team features are still being developed and tested. They may change, behave unexpectedly or be withdrawn
+    without notice.</li>
+  <li><strong>EMER is not an emergency service, an officer-safety system or a replacement for your radio’s emergency
+    button.</strong> It only reaches team phones that have BlueRoute open, can arrive late or not at all, and its
+    position can be old or wrong. If you or a colleague need urgent help, use your radio and your control room first.
+    Never wait for, or rely on, an EMER or a response to one.</li>
+  <li>Only raise an EMER for a genuine need for urgent assistance, or in a test your team has agreed. Anyone in the team
+    can stand one down.</li>
+  <li>Locate asks a colleague’s phone for its position. Use it only for work, and only where your service’s policy
+    allows it. The person located is always told; they can turn Locate off.</li>
+  <li>Area-search maps show roads driven by units who joined, from their shared positions. They don’t show that a road
+    or place has been properly searched.</li>
+</ul>
+
+<h2>8. Your service’s rules</h2>
 <p>Using BlueRoute for work may be subject to your service’s approval, its policies on personal devices and apps, and
 its rules on outside business interests. Checking and following those is your responsibility.</p>
 
-<h2>8. Liability</h2>
+<h2>9. Liability</h2>
 <ul>
   <li>To the fullest extent the law allows, BlueRoute and the people who make it are not liable for any loss, damage,
     injury, delay, penalty, claim or cost arising from using, or not being able to use, BlueRoute or anything it shows,
@@ -311,15 +397,15 @@ its rules on outside business interests. Checking and following those is your re
     or for anything else that the law does not allow to be excluded or limited, or affects your statutory rights.</li>
 </ul>
 
-<h2>9. Using BlueRoute properly</h2>
+<h2>10. Using BlueRoute properly</h2>
 <p>Don’t misuse BlueRoute: don’t use it to break the law, to impersonate an emergency service, to interfere with the
 service or its server, or to collect other people’s information. We may stop providing BlueRoute to anyone who does.</p>
 
-<h2>10. Other services</h2>
+<h2>11. Other services</h2>
 <p>Map data © OpenStreetMap contributors, and data from Ordnance Survey, TfL, National Highways and others, each under their own terms. Powered by TfL Open Data. Powered by National Highways' Transport Data Feeds.
 “Open in Google Maps” and “Open in Waze” hand over to those apps, whose own terms apply.</p>
 
-<h2>11. Changes and law</h2>
+<h2>12. Changes and law</h2>
 <ul>
   <li>These terms may change. The date above changes when they do, and using BlueRoute after a change means you accept
     the new terms.</li>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { DEMO_MODE } from "../config";
+import { fixState } from "../location/fixAge";
 import { gpsWarning, WARN_OVER_M, WARN_OVER_ON_ROUTE_M } from "../location/gpsWarning";
 import { recentFixes, useLocation } from "../location/LocationProvider";
 import { useSession } from "../session/SessionProvider";
@@ -76,6 +77,15 @@ export function GpsStatus({ onRoute = false }: { onRoute?: boolean } = {}) {
     };
   }, [waiting]);
 
+  // Checked every few seconds even when no new fix comes: that's exactly when
+  // GPS has been lost (a tunnel), and the poor-GPS line used to vanish then.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!fix || simulated) return;
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, [fix, simulated]);
+
   if (status === "needs-permission") {
     return (
       <Banner tone="warn" text="Location is off for BlueRoute. Routes start from your position.">
@@ -143,6 +153,13 @@ export function GpsStatus({ onRoute = false }: { onRoute?: boolean } = {}) {
     ) : (
       <Banner tone="muted" text="Waiting for GPS…" />
     );
+  }
+  // A newer fix than the last tick is fresh by definition.
+  // Only when the phone was moving: outside Navigation and Pursuit a still
+  // phone reports again only once it moves 5 m, so silence there is normal.
+  const moving = fix.speed != null && fix.speed >= 2;
+  if (moving && fixState(fix, Math.max(now, fix.timestamp)) === "lost") {
+    return <Banner tone="warn" text="GPS lost: no up-to-date position. Anything based on where you are may be out of date." />;
   }
   // A good position needs no line on screen: the map's space is worth more.
   // `fix` changing re-renders this, so the recent readings are current.

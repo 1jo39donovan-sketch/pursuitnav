@@ -20,14 +20,33 @@ import { lookToDraw, useMapStyle } from "./mapLooks";
 import { useOfflineMap } from "../offline/OfflineMapProvider";
 import { useLocation } from "../location/LocationProvider";
 import { useSession } from "../session/SessionProvider";
+import { hasEmer, useFlash } from "./useFlash";
+import { useMapData } from "./useMapData";
 import { colors, fonts } from "../theme";
 import {
   ARROW_LAYOUT,
   boundsOf,
   cameraFor,
   LABEL_LAYOUT,
+  labelsNear,
+  kmBetween,
+  LABELS_MOVE_KM,
   labelPaint,
+  BLOCK_LABEL_FILTER,
+  BLOCK_LABEL_MIN_ZOOM,
+  ESTATE_LABEL_FILTER,
+  ESTATE_LABEL_LAYOUT,
+  ESTATE_LABEL_MIN_ZOOM,
   TEAM_CIRCLE_PAINT,
+  TEAM_DOT_FILTER,
+  TEAM_LABEL_FILTER,
+  EMER_FILTER,
+  emerPaint,
+  SEARCH_EDGE_FILTER,
+  SEARCH_EDGE_PAINT,
+  SEARCH_COVERED_FILTER,
+  SEARCH_COVERED_LAYOUT,
+  SEARCH_COVERED_PAINT,
   TEAM_LABEL_LAYOUT,
   teamLabelPaint,
   HOUSE_NUMBER_LAYER,
@@ -52,14 +71,11 @@ import {
   MARKER_MIN_ZOOM,
   MARKER_LABEL_LAYOUT,
   MARKER_LABEL_PAINT,
-  destinationGeoJSON,
   DESTINATION_NUMBER_LAYOUT,
   DESTINATION_NUMBER_PAINT,
-  pointsGeoJSON,
   RESTRICTION_CIRCLE_PAINT,
   RESTRICTION_LABEL_LAYOUT,
   RESTRICTION_LABEL_PAINT,
-  routesGeoJSON,
   type LiveMapProps,
   type MarkerProperties,
   VEHICLE_IMAGE,
@@ -106,6 +122,10 @@ export function LiveMap({
   const styles = useThemed(baseStyles);
   const { fix, facing } = useLocation();
   const { mapTheme, mapLook, transport, services: servicesOn } = useSession();
+  // An EMER flashes red and white.
+  const flash = useFlash(hasEmer(team));
+  // Rebuilt only when what they show changes, not on every GPS fix (4 Dec).
+  const { routesData, destinationData, restrictionsData } = useMapData(routes, destination, destinationNumber, restrictions);
   const { services } = useSearch();
   // The map kept on the phone, once downloaded: draws with no signal.
   const offlineStyles = useOfflineMap().styles;
@@ -146,6 +166,9 @@ export function LiveMap({
     setLastFitTo(fitTo);
     if (fitTo?.length) setFollowing(false);
   }
+  // Bumped each time the map's style finishes loading: a fit asked for before
+  // then is lost (a pursuit record opened straight away showed all of London).
+  const [styleLoads, setStyleLoads] = useState(0);
   useEffect(() => {
     if (!fitTo?.length) return;
     // Wait for the layout to settle (the route panel opening shrinks the map).
@@ -154,8 +177,16 @@ export function LiveMap({
       FIT_DELAY_MS,
     );
     return () => clearTimeout(timer);
-  }, [fitTo, overlayTop, overlayBottom]);
+  }, [fitTo, overlayTop, overlayBottom, styleLoads]);
   const [mapFailed, setMapFailed] = useState(false);
+  // Only the block and estate labels near where the map is looking (labelsNear).
+  const [labelCentre, setLabelCentre] = useState<LngLat | null>(null);
+  // Until the map reports where it is, the officer's position.
+  if (!labelCentre && fix) setLabelCentre([fix.lng, fix.lat]);
+  const nearLabels = useMemo(
+    () => (labels && labelCentre ? labelsNear(labels, labelCentre) : EMPTY_COLLECTION),
+    [labels, labelCentre],
+  );
 
   // Where the vehicle is drawn: on the route while navigating (snapTo), else the
   // GPS fix; gliding from one to the next rather than jumping once a second.
@@ -200,7 +231,10 @@ export function LiveMap({
         attributionPosition={{ bottom: 8 + overlayBottom, left: 8 }}
         touchRotate={view === "north"}
         onDidFailLoadingMap={() => setMapFailed(true)}
-        onDidFinishLoadingStyle={() => setMapFailed(false)}
+        onDidFinishLoadingStyle={() => {
+          setMapFailed(false);
+          setStyleLoads((n) => n + 1);
+        }}
         onLongPress={(e) => onLongPress?.(e.nativeEvent.lngLat)}
         onPress={(e) => {
           // A tap on a place marker has its own card: wait a moment to see if it was one.
@@ -246,7 +280,11 @@ export function LiveMap({
           if (e.nativeEvent.userInteraction) setFollowing(false);
         }}
         onRegionIsChanging={(e) => setBearing(e.nativeEvent.bearing)}
-        onRegionDidChange={(e) => setBearing(e.nativeEvent.bearing)}
+        onRegionDidChange={(e) => {
+          setBearing(e.nativeEvent.bearing);
+          const c = e.nativeEvent.center as unknown as LngLat | undefined;
+          if (c && (!labelCentre || kmBetween(labelCentre, c) >= LABELS_MOVE_KM)) setLabelCentre([c[0], c[1]]);
+        }}
       >
         <Camera
           ref={camera}
@@ -275,7 +313,7 @@ export function LiveMap({
             paint={MARKER_LABEL_PAINT}
           />
         </GeoJSONSource>
-        <GeoJSONSource id="routes" data={routesGeoJSON(routes)}>
+        <GeoJSONSource id="routes" data={routesData}>
           {/* A white edge, so the line stands out on the day map and the night one. */}
           <Layer
             type="line"
@@ -321,8 +359,24 @@ export function LiveMap({
             paint={roadNamePaint(mapTheme)}
           />
         )}
-        <GeoJSONSource id="labels" data={labels ?? EMPTY_COLLECTION}>
-          <Layer type="symbol" id="block-labels" minzoom={15} layout={LABEL_LAYOUT} paint={labelPaint(mapTheme)} />
+        <GeoJSONSource id="labels" data={nearLabels}>
+          <Layer
+            type="symbol"
+            id="block-labels"
+            minzoom={BLOCK_LABEL_MIN_ZOOM}
+            filter={BLOCK_LABEL_FILTER}
+            layout={LABEL_LAYOUT}
+            paint={labelPaint(mapTheme)}
+          />
+          {/* Above the blocks, so an estate's name is placed first and wins. */}
+          <Layer
+            type="symbol"
+            id="estate-labels"
+            minzoom={ESTATE_LABEL_MIN_ZOOM}
+            filter={ESTATE_LABEL_FILTER}
+            layout={ESTATE_LABEL_LAYOUT}
+            paint={labelPaint(mapTheme)}
+          />
         </GeoJSONSource>
         <GeoJSONSource
           id="team"
@@ -335,10 +389,25 @@ export function LiveMap({
             onTeamPress(id);
           }}
         >
-          <Layer type="circle" id="team-dot" paint={TEAM_CIRCLE_PAINT} />
-          <Layer type="symbol" id="team-label" layout={TEAM_LABEL_LAYOUT} paint={teamLabelPaint(mapTheme)} />
+          <Layer type="line" id="team-search-edge" filter={SEARCH_EDGE_FILTER} paint={SEARCH_EDGE_PAINT} />
+          <Layer
+            type="line"
+            id="team-search-covered"
+            filter={SEARCH_COVERED_FILTER}
+            layout={SEARCH_COVERED_LAYOUT}
+            paint={SEARCH_COVERED_PAINT}
+          />
+          <Layer type="circle" id="team-dot" filter={TEAM_DOT_FILTER} paint={TEAM_CIRCLE_PAINT} />
+          <Layer type="circle" id="team-emer" filter={EMER_FILTER} paint={emerPaint(flash)} />
+          <Layer
+            type="symbol"
+            id="team-label"
+            filter={TEAM_LABEL_FILTER}
+            layout={TEAM_LABEL_LAYOUT}
+            paint={teamLabelPaint(mapTheme)}
+          />
         </GeoJSONSource>
-        <GeoJSONSource id="restrictions" data={pointsGeoJSON(restrictions)}>
+        <GeoJSONSource id="restrictions" data={restrictionsData}>
           <Layer type="circle" id="restriction-dot" paint={RESTRICTION_CIRCLE_PAINT} />
           <Layer
             type="symbol"
@@ -347,7 +416,7 @@ export function LiveMap({
             paint={RESTRICTION_LABEL_PAINT}
           />
         </GeoJSONSource>
-        <GeoJSONSource id="destination" data={destinationGeoJSON(destination, destinationNumber)}>
+        <GeoJSONSource id="destination" data={destinationData}>
           <Layer
             type="circle"
             id="destination-dot"
@@ -395,6 +464,7 @@ export function LiveMap({
       <MapButtons
         showView={viewControl}
         top={overlayTop + (compact ? 12 : 56)}
+        room={height ? height - overlayTop - (compact ? 12 : 56) - 16 - overlayBottom : null}
         bearing={bearing}
         onWhereAmI={onWhereAmI}
         onNorth={() => void camera.current?.setStop({ bearing: 0, pitch: 0, duration: 400 })}
@@ -417,7 +487,8 @@ const baseStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg, overflow: "hidden" },
   recentre: {
     position: "absolute",
-    right: 12,
+    // Left of the button column, so it never covers Where (PM, 28 Nov).
+    right: 74,
     bottom: 16,
     backgroundColor: colors.amber,
     borderRadius: 8,

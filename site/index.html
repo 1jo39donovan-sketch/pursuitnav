@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>BlueRoute: navigation for emergency crews</title>
-    <meta name="description" content="Navigation for emergency crews: address search the way control gives it, a standard and a blue-light route side by side, turn-by-turn and a pursuit screen. Independent; no accounts, no third-party analytics." />
+    <title>BlueRoute: navigation for people who work in or respond to emergency situations</title>
+    <meta name="description" content="A navigation tool for people who work in or respond to emergency situations: address search the way jobs are given, a standard and a blue-light route side by side, turn-by-turn and a pursuit screen. Independent; no accounts, no third-party analytics." />
     <meta name="theme-color" content="#0c1220" />
     <link rel="icon" href="/icon.png" />
     <link rel="apple-touch-icon" href="/icon.png" />
     <!-- The card shown when the link is shared (messages, social). -->
     <meta property="og:title" content="BlueRoute" />
-    <meta property="og:description" content="Navigation for emergency crews: police, ambulance and fire." />
+    <meta property="og:description" content="A navigation tool for people who work in or respond to emergency situations." />
     <meta property="og:image" content="https://__WEB_DOMAIN__/share.png" />
     <meta property="og:url" content="https://__WEB_DOMAIN__/" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -78,6 +78,11 @@
         border-radius: 12px;
       }
       .button.quiet { background: transparent; border: 1.5px solid var(--line); color: var(--fg); }
+      .button.online { background: var(--amber); color: #1a1200; font-size: 19px; padding: 15px 26px; }
+      .online-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 18px 0 6px; }
+      .online-row p { margin: 0; color: var(--muted); font-size: 15px; max-width: 34rem; }
+      .steps { margin: 8px 0 14px; padding-left: 20px; }
+      .steps li { margin: 6px 0; }
       .small { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
       .safety {
         background: rgba(255, 182, 39, 0.08);
@@ -108,32 +113,56 @@
 
       <h1>Get to the call <em>quickly and safely.</em></h1>
       <p class="lead">
-        Navigation for emergency crews: police, ambulance and fire. Type the address the way control gives it, compare
-        a standard route with a blue-light route, and follow big, glanceable directions.
+        BlueRoute is a navigation tool for people who work in or respond to emergency situations. Type the address
+        the way the job is given, compare a standard route with a blue-light route, and follow big, glanceable directions.
       </p>
-      <p class="lead">For crews choosing their own tools, and for service IT teams evaluating them.</p>
+      <p class="lead">For people choosing their own tools, and for the IT teams evaluating them.</p>
       <p class="independent">
-        BlueRoute is an independent app. It is not made, endorsed or supplied by any police, ambulance or fire service.
+        BlueRoute is an independent app. It is not made, approved or endorsed by any emergency service or other public body.
       </p>
 
+      <div class="online-row">
+        <a class="button online" href="/app/">Use online</a>
+        <p>
+          Open BlueRoute in your browser: on a desk PC to start or join a team session and send places to crews, or on a
+          phone before the app is in the stores.
+        </p>
+      </div>
+
       <div class="ctas">
+        <div class="cta">
+          <h3>For desks and control rooms</h3>
+          <p>Run the team session from a PC: no app to install.</p>
+          <ol class="steps">
+            <li><a href="/app/">Use online</a>, agree to the terms and set up (pick your area and a callsign).</li>
+            <li>Session → <b>Team</b> → <b>Start a team</b>, and share the code with the crews. Or <b>Join with a code</b> a crew has shared.</li>
+            <li>Under <b>Share my position</b>, choose <b>Never (desk)</b>.</li>
+            <li>Search an address, then <b>Send this place to the team</b>: <b>Go here</b> or <b>Caution here</b>, to a callsign or everyone.</li>
+          </ol>
+          <a class="button" href="/app/">Use online</a>
+        </div>
         <div class="cta">
           <h3>For crews</h3>
           <p>Free, with no account. Coming to iPhone and Android.</p>
           <div class="stores">__STORES__</div>
-          <a class="button" href="mailto:hello@__WEB_DOMAIN__?subject=BlueRoute%20waitlist&amp;body=Please%20tell%20me%20when%20BlueRoute%20is%20in%20the%20stores.%0A%0AService%20or%20role%20(optional)%3A%20">Join the waitlist by email</a>
+          <a class="button" href="mailto:support@__WEB_DOMAIN__?subject=BlueRoute%20waitlist&amp;body=Please%20tell%20me%20when%20BlueRoute%20is%20in%20the%20stores.%0A%0AService%20or%20role%20(optional)%3A%20">Join the waitlist by email</a>
           <p class="small">
             We'll use your email only to tell you when BlueRoute is in the stores, then delete it.
-            <a href="/privacy">Privacy</a>
+            Emails to us are stored in the United States by our email provider.
+            <a href="/privacy#emails">Privacy</a>
           </p>
         </div>
         <div class="cta">
-          <h3>For services and IT teams</h3>
+          <h3>For organisations and IT teams</h3>
           <p>Evaluating BlueRoute for your crews? We can walk you through how it works and how it handles data.</p>
-          <a class="button quiet" href="mailto:hello@__WEB_DOMAIN__?subject=BlueRoute%20evaluation">Contact us about an evaluation</a>
+          <a class="button quiet" href="mailto:support@__WEB_DOMAIN__?subject=BlueRoute%20evaluation">Contact us about an evaluation</a>
           <p class="small">
-            Independent app. Use by a service is subject to its own approval, and serving staff should follow their
-            service's rules on outside interests.
+            Emails to us are stored in the United States by our email provider. Please don't include anything sensitive.
+            <a href="/privacy#emails">Privacy</a>
+          </p>
+          <p class="small">
+            Independent app. Use by an organisation is subject to its own approval, and staff should follow their
+            organisation's rules on outside interests.
           </p>
         </div>
       </div>
@@ -153,7 +182,7 @@
         </div>
         <div class="card">
           <h3>Blue-light routes</h3>
-          <p>A faster route using bus lanes and bus gates, shown beside the standard route. Never the wrong way down a one-way street, and every restriction it uses is listed. You choose.</p>
+          <p>For drivers legally allowed to use emergency exemptions: a faster route using bus lanes and bus gates, shown beside the standard route. Never the wrong way down a one-way street, and every restriction it uses is listed. You choose.</p>
         </div>
         <div class="card">
           <h3>Pursuit mode</h3>
@@ -179,21 +208,25 @@
         <li><strong>Addresses stay on the phone.</strong> The search log is kept on the device until the user clears it.</li>
         <li><strong>The server keeps nothing it's asked.</strong> Routes and searches are answered in memory; no request logs with addresses or positions. HTTPS throughout.</li>
         <li><strong>Usage counts only.</strong> Daily totals from a random, resettable install ID, kept as salted hashes. No third-party analytics.</li>
-        <li><strong>Team sharing is opt-in and end-to-end encrypted.</strong> The server holds only data it can't read, in memory, for at most a week.</li>
+        <li><strong>Team sharing is opt-in and end-to-end encrypted.</strong> The server holds only data it can't read (in memory, with a saved copy so a restart doesn't break up a team), and a team and everything in it is deleted 12 hours after it starts.</li>
         <li><strong>Blue-light routes are offered, never chosen for you.</strong> Always shown beside a legal route, every restriction listed, and they can be switched off.</li>
       </ul>
       <p class="small">Full detail is in the <a href="/privacy">privacy policy</a>. BlueRoute doesn't hold Cyber Essentials, G-Cloud or any service contracts.</p>
 
       <footer>
         <nav>
+          <a href="/app/">Use online</a>
           <a href="/privacy">Privacy</a>
           <a href="/support">Support</a>
           <a href="/terms">Terms of use</a>
-          <a href="mailto:hello@__WEB_DOMAIN__">hello@__WEB_DOMAIN__</a>
+          <a href="mailto:support@__WEB_DOMAIN__">support@__WEB_DOMAIN__</a>
         </nav>
-        BlueRoute is independent and is not affiliated with or endorsed by any police, ambulance or fire service. Blue-light
-        routes are for emergency-service drivers using the exemptions only; following service policy is the driver's
-        responsibility. Maps and search start in London, with more areas to come.
+        BlueRoute is independent. It is not made, approved or endorsed by any emergency service or other public body,
+        and is not affiliated with one. Blue-light routes are only for drivers legally allowed to use emergency
+        exemptions; following their organisation's policy and the law is the driver's responsibility. Maps and search
+        cover parts of England for now.
+        <p class="small">BlueRoute is made by OPSVALE LTD, registered in England and Wales, company number 17605107.
+          Registered office: 128 City Road, London EC1V 2NX. <a href="https://opsvale.co.uk/">opsvale.co.uk</a></p>
       </footer>
     </main>
   </body>

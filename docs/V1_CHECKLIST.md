@@ -1,21 +1,21 @@
 # BlueRoute v1 checklist
 
-Every requirement in CLAUDE.md, how it's met, and what's still open. Checked 19 November 2026 against `main` and the live server (first written 25 October).
+Every requirement in the engineering brief, how it's met, and what's still open. Checked 27 November 2026 against `main` and the live server (first written 25 October).
 
 **Key:** ✅ met and tested · 🟡 met, with a limit or still to confirm · ⏳ waiting on something outside the code · ❌ not done
 
 ## Summary
 
-All 8 "must pass" items are met in the code, and 7 have automated tests. The PM's team has run desk tests on the live web app (latest 19 November: every desk item passed or fixed). What hasn't happened is the **in-car test on a real phone**, including gate **G1**: no officer gets a link until Josh has seen a blue-light route work on his own phone. Nothing else stops sign-off.
+All 8 "must pass" items are met in the code, and 7 have automated tests. The PM's team has run desk tests on the live web app (latest 19 November: every desk item passed or fixed). What hasn't happened is the **in-car test on a real phone**, including gate **G1**: no officer gets a link until a blue-light route has been seen working on a real Android phone, checked and signed off by Josh on his own drive (the PM's team can't do street work, so G1 is Josh's field test; step-by-step guide prepared 26 November). Nothing else stops sign-off.
 
 | | |
 |---|---|
 | Must-pass items | 6 ✅, 2 🟡 (54 Caledonian Road is an estimated door without OS Places; the log surviving a restart is still to confirm on a phone) |
-| Launch gate | **G1**: a blue-light route working on Josh's phone. Not yet done |
+| Launch gate | **G1**: a blue-light route working on a real Android phone, on Josh's field test. Not yet done |
 | Spec areas | 14 ✅, 5 🟡 (flats need OS Places; OS Places off; entrances and team sessions to see on the drive; learning off), 0 ❌ |
-| Still to do before calling v1 done | the real drive with G1 (build order step 6); the PM's field-test brief covers it |
+| Still to do before calling v1 done | the real drive with G1 (build order step 6); the PM's field-test brief and Josh's G1 guide cover it |
 | Decisions for OPSVALE | OS Places key (paid), store accounts, turning learning on |
-| Automated tests | app 355, server 196 unit + 43 against a real Valhalla, Python tests for every data extract, plus the live smoke test after every deploy and the Pursuit survey on the published map |
+| Automated tests | app 362, server 201 unit + 43 against a real Valhalla, Python tests for every data extract, plus the live smoke test after every deploy and the Pursuit survey on the published map |
 
 ## Must pass before calling v1 done
 
@@ -25,7 +25,7 @@ All 8 "must pass" items are met in the code, and 7 have automated tests. The PM'
 | 2 | `Bedminton Estate` finds Bemerton Estate | ✅ | Bemerton Estate is in the built-in estates list (on Caledonian Road), and search forgives misspellings. Officers' saved places work the same way | `search.test.ts` ("finds Bemerton Estate from 'Bedminton Estate'") |
 | 3 | `54 Caledonian Road` routes to that door, not the middle of the road | 🟡 | With an OS Places key: OS's exact door. Without one (as now), OpenStreetMap doesn't have number 54, so the server **estimates** the door from numbered doors on the same side and says so: "54 Caledonian Road (estimated between 50 and 62)". With no numbered doors nearby it says "road, not door" rather than guess (10 Holloway Road, checked 19 Nov) | `server/test/unit/nominatim.test.ts`; live smoke test `check_address` after every deploy. **Decision:** accept the estimate for v1, or add OS Places (paid) |
 | 4 | The police route never goes against a one-way street | ✅ | Valhalla `bus` costing with `ignore_oneways: false`; every route is checked | `server/test/integration/routes.test.ts` ("one-way streets", including a contraflow bus lane); live smoke test `check_one_ways` on real London one-ways |
-| 5 | The police route uses a bus gate or ignores a turn restriction where genuinely faster, and lists it | ✅ | Matched against the `auto` route; each restriction listed with its place, merged when repeated, and marked on the map | `routes.test.ts` ("bus gates", also with a van); live smoke test `check_bus_gate`; PM desk test at Bishopsgate: "No right turn: A1202 into A10", 2 min 35 s faster. **G1 on Josh's phone still to do** |
+| 5 | The police route uses a bus gate or ignores a turn restriction where genuinely faster, and lists it | ✅ | Matched against the `auto` route; each restriction listed with its place, merged when repeated, and marked on the map | `routes.test.ts` ("bus gates", also with a van); live smoke test `check_bus_gate`; PM desk test at Bishopsgate: "No right turn: A1202 into A10", 2 min 35 s faster. **G1 on a real phone still to do** |
 | 6 | Journey times are from the phone's current position | ✅ | Every route starts at the latest GPS fix; the ETA counts down from where the phone is | `app/src/api/__tests__/routes.test.ts`; PM QA rounds 2–4 |
 | 7 | Pursuit shows "—" rather than a guess when the limit is unknown | ✅ | Speed limit only from OSM `maxspeed` via map matching | `server/test/integration/pursuit.test.ts` ("shows no speed limit for a road without one") |
 | 8 | Search and route history survive closing and reopening | ✅ / 🟡 | SQLite on the phone (browser storage on the web app); never auto-cleared; "Clear log" asks first | PM checked on the web app. **Confirm on the phone** during the drive |
@@ -51,7 +51,7 @@ All 8 "must pass" items are met in the code, and 7 have automated tests. The PM'
 | **Offline map**: weekly PMTiles, Wi-Fi only unless allowed, used with no signal | ✅ | |
 | **Building entrances** (route to the door of a block) | 🟡 | Built and in the weekly data; A&E entrances also mark hospitals OpenStreetMap doesn't. Still to see on the drive: a route to a block of flats ends at an entrance |
 | **Data handling**: no request logs with addresses or positions, HTTPS, daily usage totals with salted hashes, OTA updates only | ✅ | `usage.test.ts`, privacy policy updated 25 October |
-| **Beyond London**: Kent and Essex pilots | ✅ | Districts on Session, routing, places, custody and closures; no house numbers there yet (as CLAUDE.md says) |
+| **Beyond London**: Kent and Essex pilots | ✅ | Districts on Session, routing, places, custody and closures; no house numbers there yet (as the engineering brief says) |
 | **Learning** (planned) | 🟡 | Built and tested, **switched off** on the server until you decide to turn it on (the store privacy answers change when you do: see STORE.md) |
 
 ## Build order
@@ -67,7 +67,7 @@ All 8 "must pass" items are met in the code, and 7 have automated tests. The PM'
 
 ## Still to do for v1
 
-1. **G1.** Josh sees a blue-light route work on his own Android phone (for example the Bishopsgate right turn the PM's desk test found).
+1. **G1.** Josh sees a blue-light route work on a real Android phone, at a spot where it appears on the current map (Shoreditch High Street station to Bank, or Angel to Highbury Corner; the **Pursuit debug** workflow lists them), and keeps the screenshots as the record (Pursuit debug's **G1 spots** prints the pairs where it shows on the current map).
 2. **Drive it.** The PM's field-test brief (19 November) lists every check. The ones only a phone in a car can answer:
    - GPS, voice (screen locked on Android, silent switch on iPhone) and re-routing in traffic; the screen stays awake
    - Pursuit updates every second; the limit roundel and "—"; the next junction on Holloway Road, City Road to Old Street Roundabout, Crowndale Road and Midland Road
@@ -76,14 +76,26 @@ All 8 "must pass" items are met in the code, and 7 have automated tests. The PM'
    - no signal: navigation carries on along the route (download the offline map on Wi-Fi first)
    - a team session between two phones, team messages (the desk sends **Go here** to a callsign; the crew taps **Route here**) and follow-in
    - after 21:00 in Kent or Essex, a route round an overnight motorway closure
+   - Where am I → **Save spot**: the saved list (last 5, with time) is still there after reopening
    - Field-test recording on, so any problem can be replayed afterwards
 
 ## Decisions for OPSVALE
 
 - **54 Caledonian Road / flats:** accept the estimated door for v1, or pay for OS Places (Premium) for exact doors and flats.
-- **Store accounts:** Apple (£79 a year) and Google ($25 once). The listing and privacy answers are ready in STORE.md.
+- **Store accounts:** OPSVALE LTD is formed (company 17605107, 26 November). Open Apple's and Google's developer accounts as an organisation in its name; Apple needs the free D-U-N-S number first. STORE.md has the steps.
 - **Learning:** leave off for v1, or turn on (update the store privacy answers first).
+- **Uptime monitor:** done 26 November. UptimeRobot (free plan, account under support@bluerouteapp.com) checks `https://api.bluerouteapp.com/health` every 5 minutes for `"ok":true` and emails support@ when it's missing and when it's back. GitHub's own check runs only every few hours.
+- **Making the repository private:** later, once BlueRoute has users and customers: it needs GitHub Pro. PR #136 has the preparation and stays unmerged until then (Josh, 26 November).
 - **Solicitor review** of the terms and privacy policy, if you want one before the public listing.
+
+## Done since 19 November
+
+- Store screenshots retaken 26 November from the current build (16, both stores; blue-light route shown saving 4 min 20 s).
+- Native iPhone app: builds, installs and opens on a simulated iPhone every week (iOS check workflow), with no Apple account needed until the store build.
+- Terms, privacy policy, website and app name OPSVALE LTD (company 17605107) as maker and data controller; one contact address, support@bluerouteapp.com.
+- Desk use: "Use online" on the website and an "At a desk" setup choice (no position shared); Save spot on Where am I; Resume route after the app is closed.
+- Weekly map build hardened against Geofabrik outages (retries, a Monday catch-up, an issue opened if it fails); the 27 November data is published and the server takes it on its 03:15 update.
+- Library updates: maplibre-gl 5.24.1 and vitest 5.1.2 (#159, replacing Dependabot #85).
 
 ## Known small items
 
@@ -91,4 +103,4 @@ All 8 "must pass" items are met in the code, and 7 have automated tests. The PM'
 - Small Android phones (360 × 720): times on the route cards were cut off, the turn card took half the screen and END didn't work on a page opened from its address. Fixed 26 October.
 - Landscape turn list clipped on a phone (PM, round 4): closed 17 November. The Map check workflow photographed it on a small Android sideways (only the distance showed); fixed in #98 and re-checked on the live app: the turn, the "Then" line, the next turn and the arrival time all show.
 - PM desk re-check, 19 November, all closed: duplicate labels by Pentonville and Caledonian Road & Barnsbury (the base map's own labels now hidden where the app draws a badge or station); route lost on reload ("Resume route to …"); Essex custody list (Basildon and Clacton closed, Grays left out until confirmed open); "North Kent (Northfleet)"; Ealing Hospital's card says it has no children's A&E.
-- Street-level live traffic (TomTom or HERE): a later decision, as CLAUDE.md says.
+- Street-level live traffic (TomTom or HERE): a later decision, as the engineering brief says.

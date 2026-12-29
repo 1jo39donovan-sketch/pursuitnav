@@ -23,6 +23,10 @@
 	}
 	handle {
 		encode gzip
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			# Never passed on: the API limits requests by the address Caddy sees,
+			# and a client could set this header to anything.
+			header_up -Cf-Connecting-Ip
+		}
 	}
 }

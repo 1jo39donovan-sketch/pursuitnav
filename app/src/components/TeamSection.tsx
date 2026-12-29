@@ -8,12 +8,15 @@ import { formatDistance } from "../format";
 import { distanceM } from "../geo";
 import { useLocation } from "../location/LocationProvider";
 import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
-import { SHARE_POLICIES } from "../team/sharePolicy";
+import { lockedLine, SHARE_POLICIES } from "../team/sharePolicy";
 import { useFollowIn } from "../team/useFollowIn";
 import { SendToTeam } from "./SendToTeam";
+import { Fold, TeamSafetySection } from "./TeamSafety";
+import { ackState, cautionTagLabel, wantsAck, type TeamMessage } from "../team/messages";
 import { routeToMessage } from "../team/routeToMessage";
 import { colors, fonts } from "../theme";
 import { Button } from "./Button";
+import { MessageReport } from "./MessageReport";
 import { useTextStyles, useColors } from "../textSize";
 
 const STATUS: Record<string, string> = {
@@ -21,7 +24,7 @@ const STATUS: Record<string, string> = {
   live: "Live: sharing every 15 seconds",
   offline: "No signal: will share again when it's back",
   notfound: "Team not found. Check the code with whoever started it: it shows here once they share.",
-  ended: "This team has ended. Leave it and start a new one.",
+  ended: "Couldn't rejoin your team: tap to retry.",
 };
 
 /** The message sent with the code. Pasting all of it into Join works too. */
@@ -76,8 +79,15 @@ export function TeamSection() {
   if (!team.code) {
     return (
       <View style={styles.field}>
+        {team.teamEnded && (
+          <Text style={styles.error}>
+            Your last team ended 12 hours after it started. Everything shared in it has been deleted from this phone and
+            the server. Start or join a new one.
+          </Text>
+        )}
         <Text style={styles.meta}>
           On a job with others? See each other on the map, and follow a colleague’s way in to somewhere hard to find.
+          A team lasts 12 hours from when it’s started.
         </Text>
         {joining ? (
           <View style={styles.joinRow}>
@@ -107,8 +117,11 @@ export function TeamSection() {
           <Text style={styles.error}>No team code found: it’s 24 letters and numbers, in groups of four.</Text>
         )}
         <Text style={styles.small}>
-          Shares only while BlueRoute is open. Positions are encrypted on your phone; the server can’t read them. Not a
-          force system: follow your force’s policy, and use your radio.
+          {Platform.OS === "android"
+            ? "Shares while BlueRoute is open or you’re signed on (on duty, with the screen locked too)."
+            : "Shares only while BlueRoute is open."}{" "}
+          Positions are encrypted on your phone; the server can’t read them. Not an official system: follow your
+          organisation’s policy, and use your radio.
         </Text>
       </View>
     );
@@ -147,6 +160,7 @@ export function TeamSection() {
           ? ` · ends ${new Date(team.expiresAt).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
           : ""}
       </Text>
+      {team.status === "ended" && <Button label="Retry" variant="primary" onPress={team.retry} />}
       <View style={styles.row}>
         <Button label="Share code" variant="primary" onPress={() => void share()} />
         {Platform.OS === "web" && (
@@ -157,7 +171,15 @@ export function TeamSection() {
         )}
         {confirmLeave ? (
           <>
-            <Button label="Yes, leave" variant="danger" onPress={team.leave} />
+            <Button
+              label="Yes, leave"
+              variant="danger"
+              onPress={() => {
+                // Joining again later shouldn't find "Yes, leave" still showing.
+                setConfirmLeave(false);
+                team.leave();
+              }}
+            />
             <Button label="Stay" onPress={() => setConfirmLeave(false)} />
           </>
         ) : (
@@ -165,41 +187,47 @@ export function TeamSection() {
         )}
       </View>
 
-      <ShareSettings />
+      <Text style={[styles.meta, !team.sharing.share && styles.error]}>
+        {team.sharing.share ? "● " : "○ "}
+        {team.sharing.why}. To change it: Account › Location sharing.
+      </Text>
       <TeamMessages />
+      <TeamSafetySection />
       {copied === "copied" && <Text style={styles.meta}>Copied. Paste it in a message to your colleagues.</Text>}
       {copied === "failed" && <Text style={styles.error}>Couldn’t copy: press and hold the code to select it.</Text>}
       {others.length === 0 ? (
         <Text style={styles.meta}>Nobody else yet. Share the code with your colleagues.</Text>
       ) : (
-        others.map((m) => {
-          const borough = boroughAt(m.lat, m.lng);
-          return (
-            <View key={m.memberId} style={styles.member}>
-              <View style={styles.memberText}>
-                <Text style={styles.callsign}>{m.callsign}</Text>
-                <Text style={styles.meta}>
-                  {[borough, fix ? `${formatDistance(distanceM(fix, m))} away` : null, ago(now - m.at)]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-                {m.accuracy != null && (
-                  <Text style={roughFix(m.accuracy) ? styles.error : styles.meta}>
-                    GPS {accuracyText(m.accuracy)}
-                    {roughFix(m.accuracy) ? ": their position may be well off" : ""}
+        <Fold title="Follow in" count={others.length}>
+          {others.map((m) => {
+            const borough = boroughAt(m.lat, m.lng);
+            return (
+              <View key={m.memberId} style={styles.member}>
+                <View style={styles.memberText}>
+                  <Text style={styles.callsign}>{m.callsign}</Text>
+                  <Text style={styles.meta}>
+                    {[borough, fix ? `${formatDistance(distanceM(fix, m))} away` : null, ago(now - m.at)]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </Text>
+                  {m.accuracy != null && (
+                    <Text style={roughFix(m.accuracy) ? styles.error : styles.meta}>
+                      GPS {accuracyText(m.accuracy)}
+                      {roughFix(m.accuracy) ? ": their position may be well off" : ""}
+                    </Text>
+                  )}
+                </View>
+                {following === m.memberId ? (
+                  <ActivityIndicator color={palette.amber} />
+                ) : m.track.length >= 2 ? (
+                  <Button label="Follow in" variant="primary" onPress={() => void follow(m)} />
+                ) : (
+                  <Text style={styles.small}>No drive yet</Text>
                 )}
               </View>
-              {following === m.memberId ? (
-                <ActivityIndicator color={palette.amber} />
-              ) : m.track.length >= 2 ? (
-                <Button label="Follow in" variant="primary" onPress={() => void follow(m)} />
-              ) : (
-                <Text style={styles.small}>No drive yet</Text>
-              )}
-            </View>
-          );
-        })
+            );
+          })}
+        </Fold>
       )}
       {error && <Text style={styles.error}>{error}</Text>}
       <Text style={styles.small}>
@@ -210,7 +238,24 @@ export function TeamSection() {
   );
 }
 
-/** Team messages on this phone, with Send a note, Route here and Withdraw. */
+/**
+ * For the sender of a Go here or Caution: who has said "Received", and a
+ * clear flag when the one callsign it went to hasn't, after ACK_DUE_MS.
+ */
+function ReceivedLine({ m }: { m: TeamMessage }) {
+  const styles = useTextStyles(baseStyles);
+  const team = useTeam();
+  const now = useNow();
+  const state = ackState(m, team.receipts, now);
+  if (!state) return null;
+  if (state.overdue) {
+    return <Text style={styles.error}>{`Not confirmed by ${m.toCs ?? "them"}: check by radio`}</Text>;
+  }
+  if (state.confirmedBy.length) return <Text style={styles.small}>{`Received ✓ ${state.confirmedBy.join(", ")}`}</Text>;
+  return <Text style={styles.small}>{m.to ? `Waiting for ${m.toCs ?? "them"} to confirm` : "No one has confirmed yet"}</Text>;
+}
+
+/** Team messages on this phone, with Send a note, Route here, Withdraw, and Report and Block on colleagues'. */
 function TeamMessages() {
   const styles = useTextStyles(baseStyles);
   const team = useTeam();
@@ -230,15 +275,24 @@ function TeamMessages() {
             <View style={styles.memberText}>
               <Text style={styles.callsign}>
                 {m.kind === "go" ? "Go here" : m.kind === "caution" ? "⚠ Caution" : "Note"}
+                {cautionTagLabel(m.tag) ? ` (${cautionTagLabel(m.tag)})` : ""}
                 {m.place ? `: ${m.place.label}` : ""}
               </Text>
               {m.text ? <Text style={styles.meta}>{m.text}</Text> : null}
               <Text style={styles.small}>
-                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${m.cs}${m.to ? " to you" : ""}`} · {ago(now - m.at)} ·
-                deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
+                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${m.cs}${m.to ? " to you" : ""}`} ·{" "}
+                {ago(now - m.at)} · deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
               </Text>
+              <ReceivedLine m={m} />
+              <MessageReport m={m} />
             </View>
-            {m.mine ? (
+            {!m.mine && wantsAck(m) && !team.receivedByMe(m) ? (
+              <Button
+                label="Received"
+                variant="primary"
+                onPress={() => void team.confirmReceived(m).catch((e: Error) => setError(e.message))}
+              />
+            ) : m.mine ? (
               <Button
                 label="Withdraw"
                 variant="danger"
@@ -258,7 +312,7 @@ function TeamMessages() {
 }
 
 /** What this phone shares, said plainly, and the crew's choices about it. */
-function ShareSettings() {
+export function ShareSettings() {
   const palette = useColors();
   const styles = useTextStyles(baseStyles);
   const team = useTeam();
@@ -289,7 +343,11 @@ function ShareSettings() {
           );
         })}
       </View>
-      {hint && <Text style={styles.meta}>{hint} Only while BlueRoute is open: a locked phone shares nothing.</Text>}
+      {hint && (
+        <Text style={styles.meta}>
+          {hint} {lockedLine(Platform.OS)}
+        </Text>
+      )}
       <View style={styles.toggle}>
         <View style={styles.memberText}>
           <Text style={styles.toggleName} nativeID="battery-label">
@@ -301,6 +359,23 @@ function ShareSettings() {
           accessibilityLabelledBy="battery-label"
           value={team.batterySaver}
           onValueChange={team.setBatterySaver}
+          trackColor={{ false: palette.line, true: palette.amber }}
+        />
+      </View>
+      <View style={styles.toggle}>
+        <View style={styles.memberText}>
+          <Text style={styles.toggleName} nativeID="locate-label">
+            Allow Locate
+          </Text>
+          <Text style={styles.meta}>
+            On: anyone in your team can ask your phone for its position now, whatever you chose above. You’re told each
+            time. Never while you’re signed off; at a police station it says so instead of giving the spot.
+          </Text>
+        </View>
+        <Switch
+          accessibilityLabelledBy="locate-label"
+          value={team.allowLocate}
+          onValueChange={team.setAllowLocate}
           trackColor={{ false: palette.line, true: palette.amber }}
         />
       </View>

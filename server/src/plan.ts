@@ -8,6 +8,7 @@ import {
   type VehicleType,
 } from "./costing.js";
 import { cumulativeDistances, pointAlong, type LngLat } from "./geo.js";
+import { AbandonedError } from "./planContext.js";
 import { detectRestrictions, type Restriction } from "./restrictions.js";
 import {
   ValhallaError,
@@ -47,12 +48,20 @@ export type NoPoliceReason =
   /** Couldn't find a version that avoids limits the vehicle can't take. */
   | "vehicle-limit-unavoidable"
   /** Not looked for: the standard route was asked for on its own. */
-  | "not-checked";
+  | "not-checked"
+  /** The blue-light search failed; the standard route stands. */
+  | "check-failed";
 
 export interface Plan {
   standard: Route;
   police: PoliceRoute | null;
   noPoliceReason?: NoPoliceReason;
+  /**
+   * The destination (or start) is on a road closed to this vehicle at this
+   * hour (Bank junction, buses only on weekdays): the routes end at the
+   * nearest road they can use, up to END_LEEWAY_M away. The app says so.
+   */
+  endsNearby?: boolean;
 }
 
 interface Along {
@@ -238,22 +247,69 @@ export async function planRoutes(
   } catch (err) {
     if (!noWay(err)) throw err;
   }
+  const tries: (() => Promise<Plan>)[] = [];
   // Starting the way the car is facing can leave no way at all (GPS a few
   // metres onto a one-way side street, or on a junction): the crew saw "No
   // route found", then a route on Retry. Try again from the same point in any
   // direction before saying there's no route.
-  if (heading !== undefined) {
+  if (heading !== undefined) tries.push(() => planFrom(router, from, to, opts, undefined, vehicle));
+  // A point inside a park or an estate can snap to a little island of roads
+  // that leads nowhere (Clapham Common, 3 Nov: 422). Snap both ends only to
+  // roads well joined to the rest instead.
+  tries.push(() => planFrom(router, from, to, opts, undefined, vehicle, WELL_JOINED));
+  // Routes leave now, so a road closed at this hour counts as closed: a
+  // search for Bank at midday on a weekday found no route at all (26 Nov).
+  // Let either end be any road close by, so the route stops at the nearest
+  // one open now, and say so.
+  const nearby = async () => ({
+    ...(await planFrom(router, from, to, opts, undefined, vehicle, undefined, [START_LEEWAY_M, END_LEEWAY_M])),
+    endsNearby: true,
+  });
+  // A failed search is the slowest kind (it looks everywhere before giving
+  // up), and Valhalla runs only a couple at once: three of them one after
+  // another took longer than the phone waits ("Bank" area, 18:28 on a weekday,
+  // 30 Nov). When the only thing in the way is a road closed at this hour, go
+  // straight to the nearest open road.
+  if (await closedAtThisHour(router, from, to, heading, vehicle, opts.roads, noWay)) tries.unshift(nearby);
+  else tries.push(nearby);
+  for (const next of tries.slice(0, -1)) {
     try {
-      return await planFrom(router, from, to, opts, undefined, vehicle);
+      return await next();
     } catch (err) {
       if (!noWay(err)) throw err;
     }
   }
-  // A point inside a park or an estate can snap to a little island of roads
-  // that leads nowhere (Clapham Common, 3 Nov: 422). Snap both ends only to
-  // roads well joined to the rest instead.
-  return planFrom(router, from, to, opts, undefined, vehicle, WELL_JOINED);
+  return tries.at(-1)!();
 }
+
+/** There's a way there at some hour, just not now: one quick search with the timed restrictions ignored. */
+async function closedAtThisHour(
+  router: Router,
+  from: LngLat,
+  to: LngLat,
+  heading: number | undefined,
+  vehicle: VehicleType,
+  roads: PlanOptions["roads"],
+  noWay: (err: unknown) => boolean,
+): Promise<boolean> {
+  try {
+    await router.route({
+      costing: standardFor(vehicle, roads),
+      from: { point: from, heading },
+      to: { point: to },
+      distanceOnly: true,
+      anyTime: true,
+    });
+    return true;
+  } catch (err) {
+    if (noWay(err)) return false;
+    throw err;
+  }
+}
+
+/** How far from the car, and from the destination, a route may start or end when the exact point has no way now. */
+const START_LEEWAY_M = 50;
+const END_LEEWAY_M = 150;
 
 /** Junctions a snapped road must reach on the retry: more than any island in a park or estate. */
 const WELL_JOINED = 500;
@@ -266,19 +322,49 @@ async function planFrom(
   heading: number | undefined,
   vehicle: VehicleType,
   reachability?: number,
+  /** Metres of leeway at the start and the end (see START_LEEWAY_M). */
+  leeway?: [number, number],
 ): Promise<Plan> {
   const STANDARD = standardFor(vehicle, opts.roads);
   const POLICE = policeFor(vehicle, opts.roads);
-  const start = { point: from, heading, reachability };
-  const end = { point: to, reachability };
+  const start = { point: from, heading, reachability, ...(leeway ? { radiusM: leeway[0] } : {}) };
+  const end = { point: to, reachability, ...(leeway ? { radiusM: leeway[1] } : {}) };
+  // A failed blue-light search never costs the crew the standard route
+  // (review, 27 Dec 2026): it's reported as a failed check instead.
   const [firstStandard, firstPolice] = await Promise.all([
     router.route({ costing: STANDARD, from: start, to: end }),
-    opts.standardOnly ? null : router.route({ costing: POLICE, from: start, to: end }),
+    opts.standardOnly
+      ? null
+      : router.route({ costing: POLICE, from: start, to: end }).catch((err: unknown) => {
+          if (err instanceof AbandonedError) throw err;
+          return "failed" as const;
+        }),
   ]);
   const safeStandard = await withinLimits(router, STANDARD, vehicle, start, end, [], firstStandard);
   if (!safeStandard) throw new NoSafeRouteError();
   const standard = { ...safeStandard.route, ways: waysOf(safeStandard.edges) };
   if (!firstPolice) return { standard, police: null, noPoliceReason: "not-checked" };
+  if (firstPolice === "failed") return { standard, police: null, noPoliceReason: "check-failed" };
+  try {
+    return await policePlan(router, opts, vehicle, start, end, standard, firstPolice, STANDARD, POLICE);
+  } catch (err) {
+    if (err instanceof AbandonedError || err instanceof NoSafeRouteError) throw err;
+    return { standard, police: null, noPoliceReason: "check-failed" };
+  }
+}
+
+/** The blue-light half of a plan, once the standard route is known. */
+async function policePlan(
+  router: Router,
+  opts: PlanOptions,
+  vehicle: VehicleType,
+  start: Waypoint,
+  end: Waypoint,
+  standard: Plan["standard"],
+  firstPolice: Route,
+  STANDARD: Costing,
+  POLICE: Costing,
+): Promise<Plan> {
 
   const worthIt = (r: Route) => {
     const saving = standard.durationS - r.durationS;

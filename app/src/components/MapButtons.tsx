@@ -3,6 +3,7 @@
 // The View button swaps 3D and flat ahead-up; north up is the compass's job.
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { fitButtons, type MapButton } from "./mapButtonsFit";
 import { useSession } from "../session/SessionProvider";
 import { colors, fonts } from "../theme";
 import { useThemed } from "../textSize";
@@ -20,9 +21,12 @@ export function MapButtons({
   onNorth,
   bearing = 0,
   onWhereAmI,
+  room = null,
 }: {
   showView: boolean;
   top?: number;
+  /** Height the column may take, px: on a small map the least needed buttons are left out. */
+  room?: number | null;
   /** With showView: a compass, which turns the map north up (the map resets its rotation). */
   onNorth?: () => void;
   /** Which way the map is turned, degrees: the compass needle turns with it. */
@@ -35,9 +39,17 @@ export function MapButtons({
   const styles = useThemed(baseStyles);
   const { mapTheme, setMapTheme, mapView, setMapView } = useSession();
   const next = mapView === "3d" ? "heading" : "3d";
+  const wanted: MapButton[] = [
+    ...(showView ? (["view"] as const) : []),
+    ...(showView && onNorth ? (["compass"] as const) : []),
+    "day",
+    ...(onWhereAmI ? (["where"] as const) : []),
+    ...(onZoom ? (["zoom"] as const) : []),
+  ];
+  const fits = fitButtons(wanted, room);
   return (
     <View style={[styles.column, { top }]} pointerEvents="box-none">
-      {showView && (
+      {fits.has("view") && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Map view: ${VIEW_NAME[mapView]}. Tap for ${VIEW_NAME[next]}`}
@@ -50,7 +62,7 @@ export function MapButtons({
           </Text>
         </Pressable>
       )}
-      {showView && onNorth && (
+      {fits.has("compass") && onNorth && (
         // A compass, as in Google Maps: its red end points north as the map turns; a tap puts north up.
         <Pressable
           accessibilityRole="button"
@@ -69,16 +81,18 @@ export function MapButtons({
           </View>
         </Pressable>
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={mapTheme === "night" ? "Switch to day: map and screens" : "Switch to night: map and screens"}
-        onPress={() => setMapTheme(mapTheme === "night" ? "day" : "night")}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
-      >
-        <Text style={styles.label}>{mapTheme === "night" ? "☀" : "☾"}</Text>
-        <Text style={styles.caption}>{mapTheme === "night" ? "Day" : "Night"}</Text>
-      </Pressable>
-      {onWhereAmI && (
+      {fits.has("day") && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={mapTheme === "night" ? "Switch to day: map and screens" : "Switch to night: map and screens"}
+          onPress={() => setMapTheme(mapTheme === "night" ? "day" : "night")}
+          style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+        >
+          <Text style={styles.label}>{mapTheme === "night" ? "☀" : "☾"}</Text>
+          <Text style={styles.caption}>{mapTheme === "night" ? "Day" : "Night"}</Text>
+        </Pressable>
+      )}
+      {fits.has("where") && onWhereAmI && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Where am I: address, postcode, grid reference, share"
@@ -89,7 +103,8 @@ export function MapButtons({
           <Text style={styles.caption}>Where</Text>
         </Pressable>
       )}
-      {onZoom &&
+      {fits.has("zoom") &&
+        onZoom &&
         ([1, -1] as const).map((step) => (
           <Pressable
             key={step}

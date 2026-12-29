@@ -10,6 +10,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { DEMO_MODE, MAP_STYLES, region } from "../config";
 import { useImageryOffered } from "./imagery";
+import { hasEmer, useFlash } from "./useFlash";
+import { hasLayer, sourceOf } from "./mapSafe";
+import { useMapData } from "./useMapData";
 import { useTransportLines } from "./transportLines";
 import { SERVICES_BADGE_LAYER } from "./mapServices";
 import { useSearch } from "../search/SearchProvider";
@@ -26,7 +29,24 @@ import {
   easeBearing,
   LABEL_LAYOUT,
   labelPaint,
+  labelsNear,
+  kmBetween,
+  LABELS_MOVE_KM,
+  BLOCK_LABEL_FILTER,
+  BLOCK_LABEL_MIN_ZOOM,
+  ESTATE_LABEL_FILTER,
+  ESTATE_LABEL_LAYOUT,
+  ESTATE_LABEL_MIN_ZOOM,
   TEAM_CIRCLE_PAINT,
+  TEAM_DOT_FILTER,
+  TEAM_LABEL_FILTER,
+  EMER_FILTER,
+  emerPaint,
+  SEARCH_EDGE_FILTER,
+  SEARCH_EDGE_PAINT,
+  SEARCH_COVERED_FILTER,
+  SEARCH_COVERED_LAYOUT,
+  SEARCH_COVERED_PAINT,
   TEAM_LABEL_LAYOUT,
   teamLabelPaint,
   HOUSE_NUMBER_LAYER,
@@ -49,16 +69,13 @@ import {
   MARKER_MIN_ZOOM,
   MARKER_LABEL_LAYOUT,
   MARKER_LABEL_PAINT,
-  destinationGeoJSON,
   DESTINATION_NUMBER_LAYOUT,
   DESTINATION_NUMBER_PAINT,
-  pointsGeoJSON,
   RESTRICTION_CIRCLE_PAINT,
   RESTRICTION_LABEL_LAYOUT,
   RESTRICTION_LABEL_PAINT,
   ROUTE_CASING_PAINT,
   ROUTE_LINE_PAINT,
-  routesGeoJSON,
   type LiveMapProps,
   type MarkerProperties,
   VEHICLE_IMAGE,
@@ -68,7 +85,6 @@ import { MapButtons } from "./MapButtons";
 import { useThemed } from "../textSize";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
-
 export function LiveMap({
   headingUp = false,
   view: viewProp,
@@ -112,6 +128,8 @@ export function LiveMap({
   const view = viewProp ?? (headingUp ? "heading" : "north");
   // The +/− buttons nudge the following zoom; auto-zoom adds the speed's.
   const [zoomOffset, setZoomOffset] = useState(0);
+  // The map's height: on a small map the least needed buttons are left out.
+  const [boxHeight, setBoxHeight] = useState(0);
   const followAt =
     followZoom + zoomOffset + (autoZoom ? speedZoom(fix?.speed ?? null) : 0);
   const rotates = view !== "north";
@@ -145,6 +163,8 @@ export function LiveMap({
   const map = useRef<maplibregl.Map | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [mapFailed, setMapFailed] = useState(false);
+  // "Retry" on "Map couldn't load" makes the map again.
+  const [mapAttempt, setMapAttempt] = useState(0);
   // The demo map only has borough outlines, which say nothing at street zoom.
   const zoom = DEMO_MODE ? 12 : followAt;
   // Which way the map is turned, for the compass button.
@@ -236,7 +256,7 @@ export function LiveMap({
       });
       // House numbers close in, under the road names so a street name always wins the space.
       // With house numbers off (navigating) they're still added, hidden, for doorNumbers to show.
-      if (m.getSource(ROAD_NAME_SOURCE)) {
+      if (sourceOf(m, ROAD_NAME_SOURCE)) {
         m.addLayer({
           id: HOUSE_NUMBER_LAYER,
           type: "symbol",
@@ -247,7 +267,7 @@ export function LiveMap({
           paint: houseNumberPaint(theme.current),
         });
       }
-      if (roadNames && m.getSource(ROAD_NAME_SOURCE)) {
+      if (roadNames && sourceOf(m, ROAD_NAME_SOURCE)) {
         m.addLayer({
           id: "road-names-bright",
           type: "symbol",
@@ -264,18 +284,40 @@ export function LiveMap({
           id: "block-labels",
           type: "symbol",
           source: "labels",
-          minzoom: 15,
+          minzoom: BLOCK_LABEL_MIN_ZOOM,
+          filter: BLOCK_LABEL_FILTER,
           layout: LABEL_LAYOUT,
+          paint: labelPaint(theme.current),
+        });
+        // Above the blocks, so an estate's name is placed first and wins.
+        m.addLayer({
+          id: "estate-labels",
+          type: "symbol",
+          source: "labels",
+          minzoom: ESTATE_LABEL_MIN_ZOOM,
+          filter: ESTATE_LABEL_FILTER,
+          layout: ESTATE_LABEL_LAYOUT,
           paint: labelPaint(theme.current),
         });
       }
       m.addSource("team", { type: "geojson", data: EMPTY });
-      m.addLayer({ id: "team-dot", type: "circle", source: "team", paint: TEAM_CIRCLE_PAINT });
+      m.addLayer({ id: "team-search-edge", type: "line", source: "team", filter: SEARCH_EDGE_FILTER, paint: SEARCH_EDGE_PAINT });
+      m.addLayer({
+        id: "team-search-covered",
+        type: "line",
+        source: "team",
+        filter: SEARCH_COVERED_FILTER,
+        layout: SEARCH_COVERED_LAYOUT,
+        paint: SEARCH_COVERED_PAINT,
+      });
+      m.addLayer({ id: "team-dot", type: "circle", source: "team", filter: TEAM_DOT_FILTER, paint: TEAM_CIRCLE_PAINT });
+      m.addLayer({ id: "team-emer", type: "circle", source: "team", filter: EMER_FILTER, paint: emerPaint(true) });
       if (!DEMO_MODE) {
         m.addLayer({
           id: "team-label",
           type: "symbol",
           source: "team",
+          filter: TEAM_LABEL_FILTER,
           layout: TEAM_LABEL_LAYOUT,
           paint: teamLabelPaint(theme.current),
         });
@@ -336,7 +378,7 @@ export function LiveMap({
         const arrow = new Image();
         arrow.onload = () => {
           if (!m.hasImage(VEHICLE_IMAGE)) m.addImage(VEHICLE_IMAGE, arrow);
-          if (!m.getLayer("me-arrow")) {
+          if (!hasLayer(m, "me-arrow")) {
             m.addLayer({ id: "me-arrow", type: "symbol", source: "me", filter: ["has", "course"], layout: ARROW_LAYOUT });
           }
         };
@@ -378,13 +420,13 @@ export function LiveMap({
     // A tap on the map, not on a place marker (that has its own card) and not the end of a long press.
     m.on("click", (e) => {
       if (Date.now() - longAt < 800) return;
-      if (m.getLayer("places-dot") && m.queryRenderedFeatures(e.point, { layers: ["places-dot"] }).length) return;
+      if (hasLayer(m, "places-dot") && m.queryRenderedFeatures(e.point, { layers: ["places-dot"] }).length) return;
       // A police, fire or A&E badge: its card, with who runs it and custody.
       const badgeBox: [[number, number], [number, number]] = [
         [e.point.x - 12, e.point.y - 12],
         [e.point.x + 12, e.point.y + 12],
       ];
-      const badge = m.getLayer(SERVICES_BADGE_LAYER)
+      const badge = hasLayer(m, SERVICES_BADGE_LAYER)
         ? m.queryRenderedFeatures(badgeBox, { layers: [SERVICES_BADGE_LAYER] })[0]
         : undefined;
       if (badge?.geometry.type === "Point" && badge.properties && markerPress.current) {
@@ -396,14 +438,14 @@ export function LiveMap({
         [e.point.x - 14, e.point.y - 14],
         [e.point.x + 14, e.point.y + 14],
       ];
-      const mate = m.getLayer("team-dot") ? m.queryRenderedFeatures(near, { layers: ["team-dot"] })[0] : undefined;
+      const mate = hasLayer(m, "team-dot") ? m.queryRenderedFeatures(near, { layers: ["team-dot"] })[0] : undefined;
       if (mate && typeof mate.properties?.id === "string" && teamPress.current) {
         teamPress.current(mate.properties.id);
         return;
       }
       const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
       const r = HOUSE_NUMBER_TAP_PX;
-      const numbers = m.getLayer(HOUSE_NUMBER_LAYER)
+      const numbers = hasLayer(m, HOUSE_NUMBER_LAYER)
         ? m.queryRenderedFeatures(
             [
               [e.point.x - r, e.point.y - r],
@@ -438,7 +480,7 @@ export function LiveMap({
     };
     // Day/night, the view and the labels change the map in place (below):
     // making a new one would jump the camera back to the middle of London.
-  }, [compact, roadNames, houseNumbers, vehicleArrow]);
+  }, [compact, roadNames, houseNumbers, vehicleArrow, mapAttempt]);
 
   // Day or night: the new style, same camera.
   useEffect(() => {
@@ -461,24 +503,66 @@ export function LiveMap({
     }
   }, [rotates, loaded]);
 
+  // Each layer is sent to MapLibre only when its own data changes: sending
+  // them all on every GPS fix made phones lag (4 Dec).
+  const { routesData, destinationData, restrictionsData } = useMapData(routes, destination, destinationNumber, restrictions);
+  const setSource = (id: string, data: GeoJSON.GeoJSON) => {
+    const m = map.current;
+    if (m && loaded) sourceOf<maplibregl.GeoJSONSource>(m, id)?.setData(data);
+  };
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => setSource("routes", routesData), [routesData, loaded, styleVersion]);
+  useEffect(() => setSource("destination", destinationData), [destinationData, loaded, styleVersion]);
+  useEffect(() => setSource("places", markers ?? EMPTY_COLLECTION), [markers, loaded, styleVersion]);
+  useEffect(() => setSource("restrictions", restrictionsData), [restrictionsData, loaded, styleVersion]);
+  // Only the block and estate labels near where the map is looking, worked out
+  // again once it has moved a kilometre (labelsNear). Every label in the
+  // region at once kept Safari too busy to draw the base map while driving
+  // (field test, 12 Dec 2026: a blank map with only the route and block names).
+  const [labelCentre, setLabelCentre] = useState<[number, number] | null>(null);
   useEffect(() => {
     const m = map.current;
     if (!m || !loaded) return;
-    const set = (id: string, data: GeoJSON.GeoJSON) => (m.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
-    set("routes", routesGeoJSON(routes));
-    set("destination", destinationGeoJSON(destination, destinationNumber));
-    set("places", markers ?? EMPTY_COLLECTION);
-    set("restrictions", pointsGeoJSON(restrictions));
-    set("labels", labels ?? EMPTY_COLLECTION);
-    set("team", team ?? EMPTY_COLLECTION);
-  }, [routes, destination, destinationNumber, markers, restrictions, labels, team, loaded, styleVersion]);
+    const moved = () => {
+      const c = m.getCenter();
+      const at: [number, number] = [c.lng, c.lat];
+      setLabelCentre((was: [number, number] | null) => (!was || kmBetween(was, at) >= LABELS_MOVE_KM ? at : was));
+    };
+    moved();
+    m.on("moveend", moved);
+    return () => {
+      m.off("moveend", moved);
+    };
+  }, [loaded]);
+  useEffect(
+    () => setSource("labels", labels && labelCentre ? labelsNear(labels, labelCentre) : EMPTY_COLLECTION),
+    [labels, labelCentre, loaded, styleVersion],
+  );
+  useEffect(() => setSource("team", team ?? EMPTY_COLLECTION), [team, loaded, styleVersion]);
+  /* eslint-enable react-hooks/exhaustive-deps */
+
+  // An EMER flashes red and white.
+  const flash = useFlash(hasEmer(team));
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !loaded || !hasLayer(m, "team-emer")) return;
+    try {
+      for (const [k, v] of Object.entries(emerPaint(flash) ?? {})) m.setPaintProperty("team-emer", k as never, v as never);
+    } catch {
+      // The map is closing.
+    }
+  }, [flash, loaded, styleVersion]);
 
   // Door numbers on and off in place: remaking the map would lose the camera.
   useEffect(() => {
     doorsShown.current = doorNumbers;
     const m = map.current;
-    if (!m || !loaded || houseNumbers || !m.getLayer(HOUSE_NUMBER_LAYER)) return;
-    m.setLayoutProperty(HOUSE_NUMBER_LAYER, "visibility", doorNumbers ? "visible" : "none");
+    if (!m || !loaded || houseNumbers || !hasLayer(m, HOUSE_NUMBER_LAYER)) return;
+    try {
+      m.setLayoutProperty(HOUSE_NUMBER_LAYER, "visibility", doorNumbers ? "visible" : "none");
+    } catch {
+      // The map is closing.
+    }
   }, [doorNumbers, houseNumbers, loaded, styleVersion]);
 
   // The credit's corner sits above a sheet over the bottom of the map.
@@ -521,7 +605,7 @@ export function LiveMap({
     if (!m || !loaded) return;
     const g = glider((p) => {
       shown.current = p;
-      (m.getSource("me") as maplibregl.GeoJSONSource | undefined)?.setData(vehicleFeature(p.lng, p.lat, p.course));
+      sourceOf(m, "me")?.setData(vehicleFeature(p.lng, p.lat, p.course));
       const c = cam.current;
       if (!c.following) return;
       // Zoom eases towards the speed's zoom a little each frame, rather than
@@ -562,20 +646,31 @@ export function LiveMap({
   }, [following, zoom, view, lookAhead, rotates, overlayTop, overlayBottom, loaded]);
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={(e) => setBoxHeight(e.nativeEvent.layout.height)}>
       {/* flex rather than absoluteFill: maplibre-gl's CSS sets position: relative on this element. */}
       <View ref={container} style={styles.map} />
       {mapFailed && (
         // Low on the map, above what floats at the bottom: at the top it covered PLACES (30 Oct).
-        <View style={[styles.failed, { bottom: 16 + overlayBottom }]} pointerEvents="none">
+        <View style={[styles.failed, { bottom: 16 + overlayBottom }]} pointerEvents="box-none">
           <Text style={styles.failedTitle}>Map couldn’t load</Text>
           <Text style={styles.failedBody}>No connection to the map server. GPS is still running.</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setMapFailed(false);
+              setMapAttempt((n) => n + 1);
+            }}
+            style={styles.retry}
+          >
+            <Text style={styles.retryText}>Retry</Text>
+          </Pressable>
         </View>
       )}
       {!DEMO_MODE && (
         <MapButtons
           showView={viewControl}
           top={overlayTop + (compact ? 12 : 56)}
+          room={boxHeight ? boxHeight - overlayTop - (compact ? 12 : 56) - 16 - overlayBottom : null}
           bearing={bearing}
           onWhereAmI={onWhereAmI}
           onNorth={() => map.current?.easeTo({ bearing: 0, pitch: 0, duration: 400 })}
@@ -600,7 +695,8 @@ const baseStyles = StyleSheet.create({
   map: { flex: 1 },
   recentre: {
     position: "absolute",
-    right: 12,
+    // Left of the button column, so it never covers Where (PM, 28 Nov).
+    right: 74,
     bottom: 16,
     backgroundColor: colors.amber,
     borderRadius: 8,
@@ -608,6 +704,16 @@ const baseStyles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   pressed: { opacity: 0.8 },
+  retry: {
+    alignSelf: "flex-start",
+    marginTop: 8,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    backgroundColor: "#ffb627",
+    justifyContent: "center",
+  },
+  retryText: { color: "#1a1200", fontSize: 16, fontWeight: "700" },
   failed: {
     position: "absolute",
     left: 16,

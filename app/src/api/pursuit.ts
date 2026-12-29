@@ -21,7 +21,9 @@ export type PursuitLookup =
   /** Sent, but no answer within the timeout: the server is slow or unreachable. */
   | { status: "no-answer" }
   /** No server in this build, or it answered with an error. */
-  | { status: "unavailable" };
+  | { status: "unavailable" }
+  /** The phone is outside the area BlueRoute has road data for. */
+  | { status: "outside" };
 
 export async function fetchPursuitInfo(
   points: { lat: number; lng: number }[],
@@ -37,6 +39,7 @@ export async function fetchPursuitInfo(
       signal,
     });
     notePursuitServer(serverDuration(res.serverTiming));
+    if (res.status === 422) return { status: "outside" };
     return res.ok && res.body ? { status: "ok", info: res.body } : { status: "unavailable" };
   } catch (err) {
     if (isNoSignal(err)) return { status: "no-signal" };

@@ -11,6 +11,7 @@ import type { StyleSpecification } from "@maplibre/maplibre-react-native";
 
 import type { MapTheme } from "../session/SessionProvider";
 import { hideBaseLabels } from "./baseLabels";
+import { PLACES_MIN_ZOOM } from "./mapShared";
 
 type Layer = StyleSpecification["layers"][number];
 
@@ -200,7 +201,7 @@ export function withTransport(
       type: "circle",
       source,
       "source-layer": "poi",
-      minzoom: 11,
+      minzoom: PLACES_MIN_ZOOM,
       filter: stations as never,
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3.5, 14, 6, 17, 9] as never,
@@ -214,7 +215,7 @@ export function withTransport(
       type: "circle",
       source,
       "source-layer": "poi",
-      minzoom: 12,
+      minzoom: PLACES_MIN_ZOOM,
       filter: busStations as never,
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 5, 15, 8, 17, 10] as never,
@@ -228,7 +229,7 @@ export function withTransport(
       type: "symbol",
       source,
       "source-layer": "poi",
-      minzoom: 14,
+      minzoom: PLACES_MIN_ZOOM + 1,
       filter: busStations as never,
       layout: {
         "text-field": "B",
@@ -244,7 +245,7 @@ export function withTransport(
       type: "symbol",
       source,
       "source-layer": "poi",
-      minzoom: 12,
+      minzoom: PLACES_MIN_ZOOM,
       filter: ["any", stations, busStations] as never,
       layout: {
         "text-field": ["get", "name"] as never,
