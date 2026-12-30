@@ -17,6 +17,8 @@ import {
   toSignal,
   withAddresses,
   withPositions,
+  latePositions,
+  parseWaiting,
   type Signal,
   type SignalBody,
 } from "../signals";
@@ -220,6 +222,22 @@ describe("an EMER sent before the phone had a position", () => {
     expect(live).toHaveLength(1);
     // The same ID, so it isn't announced again, nor lost to anyone who has acknowledged it.
     expect(live[0]!.emer).toMatchObject({ id: a.id, text: "2 suspects", place: { label: "1 Holloway Rd" }, positionId: b.id });
+  });
+
+  it("a position that arrives after its EMER was stood down is taken back, by its sender only", () => {
+    const a = { ...first(), mine: true };
+    const b = { ...second(), mine: true };
+    const end = (at: number) => sig({ sig: "emer-end", ref: a.id }, "ni31", at);
+    expect(latePositions(withPositions([a, b, end(b.at - 1)]))).toEqual([b.id]);
+    expect(latePositions(withPositions([a, b, end(b.at + 1)]))).toEqual([]);
+    expect(latePositions(withPositions([a, b]))).toEqual([]);
+    expect(latePositions(withPositions([{ ...a, mine: false }, { ...b, mine: false }, end(b.at - 1)]))).toEqual([]);
+  });
+
+  it("is still waiting for its position after a restart", () => {
+    const w = { rid: "r1", raisedAt: NOW, text: "2 suspects" };
+    expect(parseWaiting(JSON.stringify(w))).toEqual(w);
+    for (const bad of ["", "null", "{", '{"rid":1}']) expect(parseWaiting(bad)).toBeNull();
   });
 
   it("responding to, or standing down, either one counts for both", () => {

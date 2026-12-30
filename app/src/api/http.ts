@@ -110,6 +110,13 @@ export function serverRequest<T>(
 
     const headers = { ...(hooks.headers?.() ?? {}), ...((init.headers as Record<string, string> | undefined) ?? {}) };
     fetchFn(url, { ...init, headers, signal: controller.signal })
+      .catch((err: unknown) => {
+        // fetch itself failed: nothing was sent, or the connection broke. Not
+        // told by the kind of error: a browser's is a TypeError, but the phone
+        // app's (Expo's fetch) isn't, and an EMER sent with no signal was taken
+        // as refused and never sent again (emulator test, 30 Dec 2026).
+        throw (err as Error)?.name === "AbortError" ? err : new NoSignalError();
+      })
       .then(read)
       .then(
         (value) =>
@@ -119,8 +126,8 @@ export function serverRequest<T>(
           }),
         (err: unknown) =>
           finish(() =>
-            // fetch rejects with a TypeError when the network fails. (An abort
-            // here is ours, from the timer, which has already settled this.)
+            // Reading the answer: a TypeError is the network failing part-way. (An
+            // abort is ours, from the timer, which has already settled this.)
             reject(err instanceof TypeError ? new NoSignalError() : (err as Error)?.name === "AbortError" ? new NoAnswerError() : err),
           ),
       );

@@ -47,7 +47,17 @@ export interface PendingAction {
   sending?: boolean;
   /** It has shown up in the team, and the crew has been told. */
   confirmed?: boolean;
+  /** Tells whoever sent it how it ended (UnconfirmedError.outcome). */
+  ended?: (arrived: boolean) => void;
 }
+
+/** Not confirmed yet, and still being tried: `outcome` says whether it got there in the end. */
+export class UnconfirmedError extends TeamError {
+  constructor(readonly outcome: Promise<boolean>) {
+    super(UNCONFIRMED, true);
+  }
+}
+
 /**
  * After each team check: actions that have shown up are confirmed, ones past
  * their time are reported as not confirmed, and the rest are posted again.
@@ -66,10 +76,12 @@ export function settlePending(
       pending.delete(rid);
       p.confirmed = true;
       notice(`ok:${rid}`, p.ok);
+      p.ended?.(true);
     } else if (now <= p.until) void p.post().catch(() => {});
     else if (!p.sending) {
       pending.delete(rid);
       notice(`failed:${rid}`, p.failed);
+      p.ended?.(false);
     }
   }
 }
@@ -103,14 +115,16 @@ export async function deliverOnce(
     pending.delete(rid);
     throw err;
   }
-  if (outcome === "sent") {
+  // Or a team check found it there meanwhile.
+  if (outcome === "sent" || entry.confirmed) {
     pending.delete(rid);
     return;
   }
   // Urgent ones are there already: their time limit counts from here on.
+  const ended = new Promise<boolean>((done) => (entry.ended = done));
   if (urgent) entry.sending = false;
   else pending.set(rid, { ...entry, until: now() + PENDING_MS });
-  throw new TeamError(UNCONFIRMED, true);
+  throw new UnconfirmedError(ended);
 }
 
 /**
@@ -152,3 +166,5 @@ export function failedText(what: string, err: unknown, again: string): string {
 
 /** What the crew is told while an action is unconfirmed. */
 export const UNCONFIRMED = "Couldn't confirm: checking again.";
+/** An EMER never confirmed, and no longer being tried. */
+export const EMER_UNCONFIRMED = "EMER not confirmed: send it again";

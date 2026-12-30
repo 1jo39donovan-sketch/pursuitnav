@@ -48,11 +48,24 @@ describe("serverRequest", () => {
     expect(await caught).toBeInstanceOf(NoAnswerError);
   });
 
-  it("calls it no signal only when the network fails", async () => {
-    const offline = (async () => {
-      throw new TypeError("Network request failed");
-    }) as unknown as typeof fetch;
-    await expect(serverJson("https://x", {}, { fetchFn: offline })).rejects.toBeInstanceOf(NoSignalError);
+  it("calls it no signal when the network fails, whatever kind of error fetch gives", async () => {
+    // A browser's TypeError, and the plain Error the phone app's fetch gives.
+    for (const failure of [
+      new TypeError("Network request failed"),
+      new Error("fetch failed: java.net.UnknownHostException: Unable to resolve host"),
+    ]) {
+      const offline = (async () => {
+        throw failure;
+      }) as unknown as typeof fetch;
+      await expect(serverJson("https://x", {}, { fetchFn: offline })).rejects.toBeInstanceOf(NoSignalError);
+    }
+  });
+
+  it("passes on an error from reading the answer that isn't the network", async () => {
+    const wrong = new Error("not what was asked for");
+    await expect(
+      serverRequest("https://x", {}, () => Promise.reject(wrong), { fetchFn: answers({}) }),
+    ).rejects.toBe(wrong);
   });
 
   it("says aborted, not no signal, when the caller cancels", async () => {

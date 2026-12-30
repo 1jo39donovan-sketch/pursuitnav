@@ -28,7 +28,7 @@ import type { MessagePlace } from "../team/messages";
 import { placeNow } from "../team/placeNow";
 import { emerBlocked, emerHeadline, emerPlaceText, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
 import { ALREADY_ASKING, locateRow } from "../team/locateRow";
-import { failedText } from "../team/sendOnce";
+import { EMER_UNCONFIRMED, failedText, UnconfirmedError } from "../team/sendOnce";
 import { useSession } from "../session/SessionProvider";
 import { store } from "../storage/store";
 import { useTeam } from "../team/TeamProvider";
@@ -140,7 +140,10 @@ export function EmerButton() {
   const [open, setOpen] = useState(false);
   const { callsign } = useSession();
   const blocked = emerBlocked(!!team.code, callsign);
-  const [quick, setQuick] = useState<string | null>(null);
+  const [said, setSaid] = useState<{ text: string; blocked: string | null } | null>(null);
+  const setQuick = (text: string) => setSaid({ text, blocked });
+  // Gone once it no longer applies: a team joined, say.
+  const quick = said?.blocked === blocked ? said.text : null;
   const noSelect = useNoTextSelect();
   const progress = useState(() => new Animated.Value(0))[0];
   const quickSend = async () => {
@@ -153,7 +156,13 @@ export function EmerButton() {
       await team.raiseEmer({ place: placeNow(fix.lat, fix.lng), lookUp: true, onCs: undefined, fixAt: fix.timestamp });
       setQuick("EMER sent on your position.");
     } catch (e) {
-      setQuick((e as Error).message);
+      const trying = { text: (e as Error).message, blocked };
+      setSaid(trying);
+      // Still being tried: how it ended goes in its place, unless something else has.
+      if (e instanceof UnconfirmedError)
+        void e.outcome.then((arrived) =>
+          setSaid((s) => (s === trying ? { text: arrived ? "EMER sent." : `${EMER_UNCONFIRMED}.`, blocked } : s)),
+        );
     }
   };
   return (
@@ -245,7 +254,12 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
       setState({ status: "sent" });
       setTimeout(onClose, 1500);
     } catch (e) {
-      setState({ status: "error", error: (e as Error).message });
+      const trying = { status: "error" as const, error: (e as Error).message };
+      setState(trying);
+      if (e instanceof UnconfirmedError)
+        void e.outcome.then((arrived) =>
+          setState((s) => (s === trying ? (arrived ? { status: "sent" } : { status: "error", error: `${EMER_UNCONFIRMED}.` }) : s)),
+        );
     }
   };
   const option = (id: On, title: string, meta: string, disabled = false) => (
