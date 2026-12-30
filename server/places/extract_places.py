@@ -26,7 +26,7 @@ from shapely import STRtree
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, shape
 from shapely.prepared import prep
 
-from categories import classify
+from categories import NOT_A_BUILDING_PLACE, classify
 from extra_places import Address, with_extras
 
 BOROUGHS = [
@@ -108,6 +108,30 @@ def other_names(tags, name: str) -> str:
     return ";".join(out)
 
 
+# addr:flats as a plain list of numbers and ranges ("101-148", "1-9;12", "4A-4C").
+# Anything else is left out: crews rely on these numbers, so none is guessed.
+FLAT_RANGE = r"(\d{1,4})[A-Za-z]?(?:\s*[-–]\s*(\d{1,4})[A-Za-z]?)?"
+FLATS = re.compile(rf"{FLAT_RANGE}(?:\s*[;,]\s*{FLAT_RANGE})*")
+FLATS_MAX_CHARS = 24  # longer won't fit on the map
+
+
+def flats_of(tags) -> str:
+    """The flat numbers in a building ("101-148"), or "" if OSM has none we can read."""
+    value = clean(tags.get("addr:flats"))
+    if tags.get("building") in NOT_A_BUILDING_PLACE | {None, "no"}:
+        return ""
+    if len(value) > FLATS_MAX_CHARS or not FLATS.fullmatch(value):
+        return ""
+    if any(hi and int(hi) < int(lo) for lo, hi in re.findall(FLAT_RANGE, value)):
+        return ""
+    return re.sub(r"\s*[;,]\s*", ", ", re.sub(r"\s*[-–]\s*", "-", value))
+
+
+def flats_name(flats: str) -> str:
+    """What a block with no name of its own is called: "Flats 101-148", "Flat 7"."""
+    return f"{'Flat' if flats.isalnum() else 'Flats'} {flats}"
+
+
 # Roads a shop or other place fronts onto (not footpaths or service roads).
 FRONTING_ROADS = {
     "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
@@ -131,6 +155,8 @@ class PlaceCollector(osmium.SimpleHandler):
         # OSM address points inside this box (Barnet), to place the council's block names (extra_places.py).
         self.address_box = address_box
         self.addresses: list[Address] = []
+        # Flat numbers of the buildings that have them, by (name, lat, lng) as in self.places.
+        self.flats: dict[tuple, str] = {}
         # Named roads as lines in metres, for the street a place is on.
         self.road_lines: list[LineString] = []
         self.road_names: list[str] = []
@@ -150,7 +176,11 @@ class PlaceCollector(osmium.SimpleHandler):
             self.road_names.append(name)
 
     def add(self, tags, lng: float, lat: float):
-        kind = classify(tags)
+        flats = flats_of(tags)
+        named = clean(tags.get("name")) or clean(tags.get("addr:housename"))
+        # A block with no name, told apart from its neighbours only by its flat
+        # numbers: Samuel Lewis Buildings is six blocks, all 280 Liverpool Road.
+        kind = ("Block of flats", "housing") if flats and not named else classify(tags)
         if not kind:
             return
         # A&E entrances are rarely named in OSM, but crews need them most.
@@ -159,15 +189,17 @@ class PlaceCollector(osmium.SimpleHandler):
             # Blocks are often named only in their address ("Smith House").
             or (clean(tags.get("addr:housename")) if "building" in tags else "")
             or (kind[0] if kind[0] == "A&E entrance" else "")
+            or (flats_name(flats) if flats else "")
         )
         if not name:
             return
         borough = self.boroughs.index_of(lng, lat)
         if borough is None:
             return
-        self.places.append(
-            (name, other_names(tags, name), kind[0], kind[1], borough, round(lat * 1e5), round(lng * 1e5), address_of(tags))
-        )
+        at = (round(lat * 1e5), round(lng * 1e5))
+        self.places.append((name, other_names(tags, name), kind[0], kind[1], borough, *at, address_of(tags)))
+        if flats and kind[1] == "housing":
+            self.flats[(name, *at)] = flats
 
     def wants_address(self, tags, lng: float, lat: float) -> bool:
         if not self.address_box or "addr:housenumber" not in tags or "addr:street" not in tags:
@@ -187,7 +219,7 @@ class PlaceCollector(osmium.SimpleHandler):
             self.add(n.tags, n.location.lon, n.location.lat)
 
     def area(self, a):
-        named = "name" in a.tags or ("building" in a.tags and "addr:housename" in a.tags)
+        named = "name" in a.tags or ("building" in a.tags and ("addr:housename" in a.tags or "addr:flats" in a.tags))
         addressed = False
         if self.address_box and "building" in a.tags and "addr:housenumber" in a.tags and "addr:street" in a.tags:
             try:
@@ -246,19 +278,47 @@ def with_streets(places, road_lines: list[LineString], road_names: list[str]):
 DUPLICATE_WITHIN_M = 300
 
 
-def dedupe(places):
-    """Same name and type within 300 m (a station's node and its area): keep one.
-    Far enough apart and it's another branch, which stays."""
-    kept: dict[tuple, list[tuple[int, int]]] = {}
+def with_flats(places, flats: dict[tuple, str]):
+    """Neighbouring blocks that share a name get their flat numbers added
+    ("Cluse Court, flats 137-156"), so each is labelled instead of all but one
+    being dropped as duplicates. A block that's the only one of its name nearby
+    keeps its plain name."""
+    by_name: dict[tuple, list] = {}
+    for p in places:
+        if (p[0], p[5], p[6]) in flats:
+            by_name.setdefault((p[0].lower(), p[2], p[4]), []).append(p)
     out = []
     for p in places:
-        key = (p[0].lower(), p[2], p[4])
-        lat, lng = p[5], p[6]
-        # 1e-5 degrees is ~1.1 m north-south and ~0.7 m east-west in London.
-        near = any(((lat - a) * 1.11) ** 2 + ((lng - b) * 0.69) ** 2 < DUPLICATE_WITHIN_M**2 for a, b in kept.get(key, []))
-        if near:
+        mine = flats.get((p[0], p[5], p[6]))
+        shared = mine and p[0] != flats_name(mine) and any(
+            flats[(q[0], q[5], q[6])] != mine and near(p, q) for q in by_name[(p[0].lower(), p[2], p[4])]
+        )
+        if shared:
+            p = (f"{p[0]}, flats {mine}", ";".join(x for x in (p[0], p[1]) if x), *p[2:])
+        out.append(p)
+    return out
+
+
+def near(p, q) -> bool:
+    # 1e-5 degrees is ~1.1 m north-south and ~0.7 m east-west in London.
+    return ((p[5] - q[5]) * 1.11) ** 2 + ((p[6] - q[6]) * 0.69) ** 2 < DUPLICATE_WITHIN_M**2
+
+
+def dedupe(places, flats: dict[tuple, str] | None = None):
+    """Same name and type within 300 m (a station's node and its area): keep one.
+    Far enough apart and it's another branch, which stays. So do blocks called
+    only by their flat numbers: two "Flats 1-9" in one street are two buildings."""
+    kept: dict[tuple, list] = {}
+    out = []
+    for p in places:
+        mine = (flats or {}).get((p[0], p[5], p[6]))
+        if mine and p[0] == flats_name(mine):
+            out.append(p)
             continue
-        kept.setdefault(key, []).append((lat, lng))
+        key = (p[0].lower(), p[2], p[4])
+        if any(near(p, q) for q in kept.get(key, [])):
+            continue
+        kept.setdefault(key, []).append(p)
         out.append(p)
     return out
 
@@ -267,7 +327,8 @@ def main(pbf: str, out: str):
     boroughs = BoroughFinder(BOUNDARIES)
     collector = PlaceCollector(boroughs, address_box=boroughs.bounds("Barnet"))
     collector.apply_file(pbf, locations=True, idx="flex_mem")
-    places = with_streets(dedupe(sorted(collector.places)), collector.road_lines, collector.road_names)
+    places = with_flats(sorted(collector.places), collector.flats)
+    places = with_streets(dedupe(places, collector.flats), collector.road_lines, collector.road_names)
     # Councils' estate and block names (Open Government Licence v3.0): extra/README.md.
     places, extra = with_extras(places, collector.addresses, boroughs.index_of)
     for source, st in extra.items():
