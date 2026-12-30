@@ -633,7 +633,8 @@ function UsageNote() {
       <Text style={styles.label}>Usage data</Text>
       <Text style={styles.placeMeta}>
         To see how many crews use BlueRoute, each request to the server carries a random install ID made on this phone
-        and the app version. The server counts, per day: installs, routes planned, navigation and pursuit sessions, and
+        and the app version, and the app checks in every two minutes while it&apos;s open. The server counts installs
+        using it now and, per day: installs, routes planned, navigation and pursuit sessions, and
         requests that timed out or failed. Nothing else: no positions, addresses, searches or callsign. It keeps only a
         scrambled form of the ID, scrambled differently each day and each week so days can&apos;t be linked, and deletes
         it once the day (or week) is over, keeping just the totals.

@@ -39,7 +39,7 @@ It does **not** ask for background ("all the time") location, contacts, camera, 
 | "Where am I" point, to find the address | BlueRoute server | No |
 | Which part of the map is on screen (map tiles) | OpenFreeMap (tiles.openfreemap.org), a free public map service, directly from the phone. It sees the phone's IP address | Not by us; OpenFreeMap's own terms apply |
 | Satellite or OS map tiles, if chosen | BlueRoute server, which fetches them from Esri or Ordnance Survey itself | No |
-| Random install ID and app version, on each request | BlueRoute server | Only as salted hashes, for daily and weekly unique counts; the salts are deleted when the day or week ends. Can be reset or switched off (Account → Privacy and data) |
+| Random install ID and app version, on each request | BlueRoute server | Only as salted hashes, for daily and weekly unique counts; the salts are deleted when the day or week ends. A separate hash is held in memory for about 5 minutes to count installs in use now; the app checks in every 2 minutes while on screen. Can be reset or switched off (Account → Privacy and data) |
 | Team position and messages (opt-in) | Other team members, through the server | Sealed (unreadable to the server), in memory: messages up to 12 hours, positions and drives until the member leaves, 12 hours at most |
 | Permanent team membership (opt-in) | BlueRoute server | Random member ID, team ID, admin or not, day last used; team name, team key, members' names (can be badge numbers) and phone keys sealed. Until the member leaves or is removed, the team is ended, or 90 days unused |
 | App update check | Expo's update service (u.expo.dev) | Sends the app's runtime version, platform and a random update ID; Expo sees the IP address like any website |

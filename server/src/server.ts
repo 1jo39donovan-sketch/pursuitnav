@@ -50,6 +50,7 @@ setInterval(() => {
     app.log.error(err);
   }
 }, 60 * 60_000).unref();
+setInterval(() => usage?.forgetIdle(), 60_000).unref();
 const nearestDoor = nominatim ? cachedNearestDoor((lat, lng) => nominatim.nearestDoor(lat, lng)) : undefined;
 const whereIs = nominatim ? (lat: number, lng: number) => nominatim.reverse(lat, lng) : undefined;
 // Live teams, saved so a deploy or restart brings them back as they were.

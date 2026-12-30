@@ -18,7 +18,7 @@ import { entranceFinder } from "./entrances.js";
 import { imageryRoutes } from "./imagery.js";
 import { osMapsRoutes } from "./osMaps.js";
 import { offlineMapRoutes } from "./offlineMap.js";
-import { privacyPage, supportPage, termsPage } from "./pages.js";
+import { privacyPage, supportPage, termsPage, usagePage } from "./pages.js";
 import { dataRelease, machineMemory } from "./serverInfo.js";
 import { PlacesError, type PlacesClient } from "./places.js";
 import { FollowWrongWayError, planFollow } from "./follow.js";
@@ -82,6 +82,18 @@ export function bearerMatches(header: string | undefined, token: string): boolea
   // Compared as hashes, so the lengths match and nothing leaks through timing.
   const digest = (v: string) => createHash("sha256").update(v).digest();
   return given.length > 0 && timingSafeEqual(digest(given), digest(token));
+}
+
+/**
+ * The same check for a browser, which asks for a password itself
+ * ("Authorization: Basic <name:password>"): the password is the token, and
+ * any name will do.
+ */
+export function basicMatches(header: string | undefined, token: string): boolean {
+  const given = /^Basic (.+)$/i.exec(header ?? "")?.[1] ?? "";
+  const pair = Buffer.from(given, "base64").toString("utf8");
+  const colon = pair.indexOf(":");
+  return colon >= 0 && bearerMatches(`Bearer ${pair.slice(colon + 1)}`, token);
 }
 
 function routeError(err: unknown, req: FastifyRequest, reply: FastifyReply) {
@@ -633,7 +645,19 @@ export function buildApp(
     if (!bearerMatches(req.headers.authorization, statsToken)) {
       return reply.code(401).header("www-authenticate", "Bearer").send({ error: "unauthorized" });
     }
-    return { ...usage.stats(), server: await machineMemory() };
+    return { ...usage.stats(), activeNow: usage.activeNow(), server: await machineMemory() };
+  });
+  // The same counts as a page, for a browser. It asks for the token as a password.
+  app.get("/usage", async (req, reply) => {
+    if (!statsToken || !usage) return reply.code(404).send({ error: "not-found" });
+    reply.header("cache-control", "no-store").header("x-robots-tag", "noindex");
+    if (!basicMatches(req.headers.authorization, statsToken)) {
+      return reply
+        .code(401)
+        .header("www-authenticate", 'Basic realm="BlueRoute usage", charset="UTF-8"')
+        .send({ error: "unauthorized" });
+    }
+    return reply.type("text/html; charset=utf-8").send(usagePage(usage.stats(14), usage.activeNow()));
   });
 
   // Team sessions. Blobs are sealed on the phones with a key the server never
