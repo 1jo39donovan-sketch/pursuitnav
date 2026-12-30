@@ -15,6 +15,10 @@ on:
         description: "Send the builds to TestFlight / Google Play when they finish"
         type: boolean
         default: true
+      outside_testers:
+        description: "Also give the iPhone build to the outside testers (sent to Apple's beta review, with store/what-to-test.txt)"
+        type: boolean
+        default: true
       android_track:
         description: "Play track: alpha is closed testing (counts towards Google's 14-day test), internal is instant"
         type: choice
@@ -37,6 +41,8 @@ jobs:
     timeout-minutes: 120
     # The keys are in the "release" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
     environment: release
+    outputs:
+      started: ${{ steps.start.outputs.at }}
     defaults:
       run:
         working-directory: app
@@ -58,6 +64,9 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
+
+      - id: start
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Check settings
         env:
@@ -128,9 +137,35 @@ jobs:
             echo "## Store builds finished ($PLATFORM)"
             echo ""
             if [ "$SUBMIT" = "true" ]; then
-              echo "- iOS goes to TestFlight; Apple takes a few minutes to process it, then add testers in App Store Connect."
+              echo "- iOS goes to TestFlight; Apple takes a few minutes to process it, then the next job gives it to the outside testers, if ticked."
               echo "- Android goes to the Play **$TRACK** track as **$RELEASE**."
             else
               echo "- Download the builds from your project on expo.dev."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # So the outside testers get each new iPhone build too, not only the team
+  # (30 Dec 2026). If this fails, the build is still in TestFlight: run this
+  # job again on its own.
+  testers:
+    needs: build
+    if: inputs.submit && inputs.outside_testers && inputs.platform != 'android'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Give the iPhone build to the outside testers
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc.p8
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+          SINCE: ${{ needs.build.outputs.started }}
+        run: |
+          printf '%s\n' "$ASC_API_KEY_P8" > "$ASC_KEY_PATH"
+          node app/scripts/send-to-testers.mjs "BlueRoute External" store/what-to-test.txt "$SINCE"
