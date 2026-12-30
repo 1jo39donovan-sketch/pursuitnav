@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { addDoor, reportDoor, streetsFor } from "../doors/addedDoors";
+import { addDoor, doorCode, reportDoor, saveDoorCode, streetsFor } from "../doors/addedDoors";
 import { doorNumber, type AddedDoor, type MyDoor } from "../doors/doors";
 import { colors, fonts } from "../theme";
 import { useColors, useThemed } from "../textSize";
@@ -27,12 +27,38 @@ export function DoorNumber({ at, added, mine, onTyping }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const number = doorNumber(text);
+  // No code on this phone yet: asked for once, then on to what they tapped.
+  const [codeFor, setCodeFor] = useState<"add" | "wrong" | null>(null);
   // The streets by it. With more than one the officer picks: a terrace can back onto the next street.
   const [streets, setStreets] = useState<string[]>([]);
   const [street, setStreet] = useState<string | null>(null);
   const ready = !!number && !!street && !busy;
 
+  const askCode = (then: "add" | "wrong") => {
+    setNote(null);
+    setText("");
+    setCodeFor(then);
+    onTyping(true);
+  };
+  const cancelCode = () => {
+    setCodeFor(null);
+    setNote(null);
+    onTyping(false);
+  };
+  const saveCode = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const problem = await saveDoorCode(text);
+    setBusy(false);
+    if (problem) return setNote(problem);
+    const then = codeFor;
+    cancelCode();
+    if (then === "add") void start();
+    else void wrong();
+  };
+
   const start = async () => {
+    if (!doorCode()) return askCode("add");
     setNote(null);
     setText("");
     setStreet(null);
@@ -59,11 +85,55 @@ export function DoorNumber({ at, added, mine, onTyping }: Props) {
   };
   const wrong = async () => {
     if (!added || busy) return;
+    if (!doorCode()) return askCode("wrong");
     setBusy(true);
     const problem = await reportDoor(added.id);
     setBusy(false);
     setNote(problem ?? "Taken off the map.");
   };
+
+  if (codeFor)
+    return (
+      <View style={styles.form}>
+        <Text style={styles.note}>Your code for door numbers. You’ll only need it once.</Text>
+        <View style={styles.row}>
+          <TextInput
+            value={text}
+            onChangeText={(t) => {
+              setText(t);
+              setNote(null);
+            }}
+            onSubmitEditing={() => void saveCode()}
+            placeholder="Code"
+            placeholderTextColor={palette.muted}
+            accessibilityLabel="Your code for door numbers"
+            autoFocus
+            autoCorrect={false}
+            autoCapitalize="characters"
+            returnKeyType="done"
+            maxLength={20}
+            style={styles.input}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !text.trim() || busy }}
+            disabled={!text.trim() || busy}
+            onPress={() => void saveCode()}
+            style={[styles.save, (!text.trim() || busy) && { opacity: 0.5 }]}
+          >
+            {busy ? <ActivityIndicator color="#1a1200" /> : <Text style={styles.saveText}>Next</Text>}
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={cancelCode} hitSlop={8} style={styles.link}>
+            <Text style={styles.linkText}>Cancel</Text>
+          </Pressable>
+        </View>
+        {note && (
+          <Text style={[styles.note, styles.warn]} accessibilityRole="alert">
+            {note}
+          </Text>
+        )}
+      </View>
+    );
 
   if (added)
     return (

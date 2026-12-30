@@ -1,16 +1,15 @@
 // The added door numbers on this phone: the confirmed list from the server,
 // kept so it's there with no signal, and the ones this phone has added.
-import { getRandomBytes } from "expo-crypto";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { NoSignalError, serverJson } from "../api/http";
 import { API_URL } from "../config";
+import { getSecret, setSecret } from "../storage/secrets";
 import { store } from "../storage/store";
 import { doorFeatures, parseDoors, stillWaiting, type AddedDoor, type MyDoor } from "./doors";
 
 const LIST_KEY = "addedDoors";
 const MINE_KEY = "myDoors";
-const BY_KEY = "doorKey";
 const FRESH_MS = 10 * 60_000;
 const MAX_MINE = 200;
 
@@ -83,14 +82,29 @@ export function useAddedDoors() {
   return { ...s, features };
 }
 
-/** This phone's random key for door numbers only: tells the server two people apart, never who they are. */
-function myKey(): string {
-  const saved = store.getSetting(BY_KEY);
-  if (saved && /^[0-9a-f]{32}$/.test(saved)) return saved;
-  const key = Array.from(getRandomBytes(16), (b) => b.toString(16).padStart(2, "0")).join("");
-  store.setSetting(BY_KEY, key);
-  return key;
+/** This officer's code for adding numbers; "" before they've typed it. */
+export const doorCode = () => getSecret("doorCode");
+
+/** Checks a typed code and keeps it. Null when it's right, or what went wrong. */
+export async function saveDoorCode(typed: string): Promise<string | null> {
+  try {
+    const res = await post("/v1/doors/code", { code: typed.trim() });
+    if (res.ok) {
+      setSecret("doorCode", typed.trim());
+      return null;
+    }
+    return res.status === 400 ? WRONG_CODE : (res.body?.message ?? "Couldn’t check it. Try again.");
+  } catch (err) {
+    return failed(err);
+  }
 }
+const WRONG_CODE = "That code isn’t right.";
+/** Switched off, or lost with an old server: asked for again. */
+const refused = (status: number) => {
+  if (status !== 403) return false;
+  setSecret("doorCode", "");
+  return true;
+};
 
 const post = (path: string, body: object) =>
   serverJson<{ state?: string; number?: string; message?: string; streets?: unknown }>(`${API_URL}${path}`, {
@@ -118,7 +132,8 @@ export async function streetsFor(at: { lat: number; lng: number }): Promise<{ st
 /** Sends a number for a building; what to tell the officer, and whether it was saved. */
 export async function addDoor(at: { lat: number; lng: number }, number: string, road: string): Promise<{ saved: boolean; text: string }> {
   try {
-    const res = await post("/v1/doors", { lat: at.lat, lng: at.lng, number, road, by: myKey() });
+    const res = await post("/v1/doors", { lat: at.lat, lng: at.lng, number, road, code: doorCode() });
+    if (refused(res.status)) return { saved: false, text: `${WRONG_CODE} Cancel and type it again.` };
     if (res.ok && res.body?.state === "confirmed") {
       void refreshDoors(true);
       return { saved: true, text: `${number} ${road} is now on everyone’s map.` };
@@ -142,7 +157,8 @@ export async function addDoor(at: { lat: number; lng: number }, number: string, 
 /** Takes a wrong number off everyone's map. Null when done, or what went wrong. */
 export async function reportDoor(id: string): Promise<string | null> {
   try {
-    const res = await post("/v1/doors/wrong", { id });
+    const res = await post("/v1/doors/wrong", { id, code: doorCode() });
+    if (refused(res.status)) return WRONG_CODE;
     if (!res.ok) return res.body?.message ?? "Couldn’t remove it. Try again.";
     set({ ...snapshot(), added: snapshot().added.filter((d) => d.id !== id) });
     void refreshDoors(true);

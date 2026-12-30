@@ -119,15 +119,16 @@ ${COMPANY}</p>
 has no database of users. Connections use HTTPS. The one exception is a door number you choose to add (next).</p>
 
 <h2>Door numbers you add (only if you add one)</h2>
-<p>If the map has no number for a building, you can tap it and add the number on the door. Your phone sends the
-building’s position, the number and a random key made on your phone for this alone. The server saves the position, the
-number, the street and the day, and scrambles the key differently each time, so two numbers from one phone can’t be
-linked. It never saves your callsign, team, own position or the time. The scrambled key is there only to check that a
-second, different person has added the same number. Once they have, the key and the day are deleted and the number shows
+<p>Officers we’ve given a code can add door numbers. If the map has no number for a building, you can tap it and add the number on the door. Your phone sends the
+building’s position, the number and your code. The server saves the position, the
+number, the street and the day, and scrambles the code differently each time, so two numbers you add aren’t
+linked in what we keep. Our list of codes is scrambled too, and doesn’t say whose they are. It never saves your callsign, team, own position or the time. The scrambled code is there only to check that a
+second, different person has added the same number. Once they have, the code and the day are deleted and the number shows
 to everyone. If nobody does within 90 days, it’s all deleted.</p>
 <p>Our map comes from OpenStreetMap, whose licence asks us to share numbers that fill its gaps. So confirmed numbers are
 <a href="/v1/doors">free for anyone to download</a>: the number, the street and where the building is. Tap a wrong
-number and choose <strong>Wrong number</strong> to take it off the map.</p>
+number and choose <strong>Wrong number</strong> to take it off the map; we delete it 90 days later. Each day we also save
+a copy of that public list on GitHub, in case the server fails, and delete the copy after 90 days.</p>
 
 <h2>Team sessions (only if you start or join one)</h2>
 <p>In a team, while BlueRoute is open (in the phone apps, also with the screen locked while you’re signed on: see “Location

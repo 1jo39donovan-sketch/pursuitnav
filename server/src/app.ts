@@ -9,7 +9,7 @@ import type { ClosureAwareRoute, ClosureFeed } from "./closures.js";
 import type { ServerConfig } from "./config.js";
 import { doorNumber, streetsAt, type DoorStore } from "./doors.js";
 import { BANDS, type LearningStore, type Sample } from "./learning.js";
-import { RateLimiter } from "./rateLimit.js";
+import { network, RateLimiter } from "./rateLimit.js";
 import { ROAD_CHOICES, VEHICLE_TYPES, type RoadChoice, type VehicleType } from "./costing.js";
 import type { LngLat } from "./geo.js";
 import type { NearestDoor, WhereIs } from "./nominatim.js";
@@ -494,6 +494,9 @@ export function buildApp(
     notSetUp.add(req);
     return reply.code(503).send({ error: "doors-unavailable", message: "Adding door numbers isn't set up on this server." });
   };
+  // Only officers given a code can add or report one.
+  const badCode = (reply: FastifyReply) => reply.code(403).send({ error: "bad-code", message: "That code isn't right." });
+  const code = { type: "string", minLength: 12, maxLength: 20 };
   const tooMany = (reply: FastifyReply) =>
     reply.code(429).header("retry-after", "60").send({ error: "rate-limited", message: "Too many at once. Try again in a minute." });
   app.get("/v1/doors", async (req, reply) => {
@@ -522,26 +525,27 @@ export function buildApp(
     if (map.number) return reply.code(409).send({ error: "already-numbered", number: map.number });
     return { streets: map.streets };
   });
-  app.post<{ Body: { lat: number; lng: number; number: string; road: string; by: string } }>(
+  app.post<{ Body: { lat: number; lng: number; number: string; road: string; code: string } }>(
     "/v1/doors",
     {
       schema: {
         body: {
           ...point,
-          required: ["lat", "lng", "number", "road", "by"],
+          required: ["lat", "lng", "number", "road", "code"],
           properties: {
             ...point.properties,
             number: { type: "string", minLength: 1, maxLength: 16 },
             road: { type: "string", minLength: 1, maxLength: 120 },
-            by: { type: "string", pattern: "^[0-9a-f]{32}$" },
+            code,
           },
         },
       },
     },
     async (req, reply) => {
       if (!doors || !matcher) return doorsOff(req, reply);
-      if (!doorLimiter.allow(req.ip)) return tooMany(reply);
-      const { lat, lng, road, by } = req.body;
+      if (!doorLimiter.allow(network(req.ip))) return tooMany(reply);
+      if (!doors.store.knowsCode(req.body.code)) return badCode(reply);
+      const { lat, lng, road } = req.body;
       if (!inBounds(req.body)) {
         return reply.code(422).send({ error: "outside-area", message: "Outside the area BlueRoute covers." });
       }
@@ -553,27 +557,37 @@ export function buildApp(
       if (map.number) return reply.code(409).send({ error: "already-numbered", number: map.number });
       // One of the streets there, never words of the sender's own.
       if (!map.streets.includes(road)) return reply.code(422).send({ error: "no-road", message: "That street isn't here." });
-      const added = doors.store.add(lat, lng, number, road, by);
+      const added = doors.store.add(lat, lng, number, road, req.body.code);
       if (added.state === "taken") return reply.code(409).send({ error: "already-numbered", number: added.number });
       if (added.state === "full") return reply.code(503).send({ error: "full", message: "Couldn't save it. Try later." });
       return added;
     },
   );
-  app.post<{ Body: { id: string } }>(
+  app.post<{ Body: { code: string } }>(
+    "/v1/doors/code",
+    { schema: { body: { type: "object", required: ["code"], additionalProperties: false, properties: { code } } } },
+    async (req, reply) => {
+      if (!doors) return doorsOff(req, reply);
+      if (!doorLimiter.allow(network(req.ip))) return tooMany(reply);
+      return doors.store.knowsCode(req.body.code) ? { ok: true } : badCode(reply);
+    },
+  );
+  app.post<{ Body: { id: string; code: string } }>(
     "/v1/doors/wrong",
     {
       schema: {
         body: {
           type: "object",
-          required: ["id"],
+          required: ["id", "code"],
           additionalProperties: false,
-          properties: { id: { type: "string", pattern: "^[0-9a-f]{16}$" } },
+          properties: { id: { type: "string", pattern: "^[0-9a-f]{16}$" }, code },
         },
       },
     },
     async (req, reply) => {
       if (!doors) return doorsOff(req, reply);
-      if (!doorLimiter.allow(req.ip)) return tooMany(reply);
+      if (!doorLimiter.allow(network(req.ip))) return tooMany(reply);
+      if (!doors.store.knowsCode(req.body.code)) return badCode(reply);
       return { removed: doors.store.wrong(req.body.id) };
     },
   );

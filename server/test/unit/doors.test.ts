@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import { BoroughLookup } from "../../src/boroughArea.js";
 import type { ServerConfig } from "../../src/config.js";
-import { DoorStore, doorNumber, PENDING_DAYS, streetsAt } from "../../src/doors.js";
+import { DoorStore, doorNumber, GONE_DAYS, PENDING_DAYS, streetsAt } from "../../src/doors.js";
 import { NominatimClient } from "../../src/nominatim.js";
+import { network } from "../../src/rateLimit.js";
 import type { Matcher, Router } from "../../src/valhalla.js";
 
 const A = "a".repeat(32);
@@ -87,10 +88,27 @@ describe("the daily copy", () => {
     expect(s.confirmed()).toEqual([]);
   });
 
+  it("forgets one taken off only after the copies that have it are gone", () => {
+    let now = 1000 * DAY;
+    const s = new DoorStore(":memory:", () => now);
+    for (const by of [A, B]) s.add(AT.lat, AT.lng, "14", "Devonia Road", by);
+    const copy = { doors: s.confirmed() };
+    s.wrong(copy.doors[0]!.id);
+    now += GONE_DAYS * DAY;
+    s.expire();
+    expect(s.restore(copy)).toBe(0);
+    now += DAY;
+    s.expire();
+    expect(s.restore(copy)).toBe(1);
+  });
+
   it("refuses a damaged copy whole", () => {
     const s = new DoorStore();
     expect(() => s.restore({ error: "down" })).toThrow();
     expect(() => s.restore({ doors: [{ id: "0".repeat(16), ...AT, number: "Bob", road: "Devonia Road" }] })).toThrow("damaged");
+    const ok = { id: "0".repeat(16), ...AT, number: "14", road: "Devonia Road" };
+    expect(() => s.restore({ doors: [{ ...ok, lat: 0 }] })).toThrow("damaged");
+    expect(() => s.restore({ doors: [{ ...ok, road: "<b>Devonia</b>" }] })).toThrow("damaged");
     expect(s.confirmed()).toEqual([]);
   });
 });
@@ -98,9 +116,11 @@ describe("the daily copy", () => {
 const config = { bounds: [-0.8, 50.8, 1.6, 52.2] } as unknown as ServerConfig;
 type DoorAt = (lat: number, lng: number) => Promise<{ number: string | null; road: string | null }>;
 const matcher = { locate: async () => [{ names: ["Grantbridge Street"] }, { names: ["A1"] }] } as unknown as Matcher;
+const store = new DoorStore();
+const [A1, B1] = [store.newCode(), store.newCode()];
 const app = (at?: DoorAt) =>
   buildApp(config, {} as Router, undefined, matcher, undefined, undefined, undefined, undefined, undefined, undefined,
-    at && { store: new DoorStore(), at });
+    at && { store, at });
 const post = (a: ReturnType<typeof app>, payload: object, url = "/v1/doors") => a.inject({ method: "POST", url, payload: url === "/v1/doors" ? { road: "Devonia Road", ...payload } : payload });
 
 describe("/v1/doors", () => {
@@ -108,42 +128,72 @@ describe("/v1/doors", () => {
 
   it("adds, confirms, shares and removes a number", async () => {
     const a = app(gap);
-    expect((await post(a, { ...AT, number: "14a", by: A })).json()).toEqual({ state: "pending" });
+    expect((await post(a, { ...AT, number: "14a", code: A1 })).json()).toEqual({ state: "pending" });
     const empty = await a.inject({ url: "/v1/doors" });
     expect(empty.json().doors).toEqual([]);
-    expect((await post(a, { ...AT, number: "14A", by: B })).json()).toEqual({ state: "confirmed" });
+    expect((await post(a, { ...AT, number: "14A", code: B1 })).json()).toEqual({ state: "confirmed" });
     const list = await a.inject({ url: "/v1/doors", headers: { "if-none-match": empty.headers.etag as string } });
     expect(list.json().licence).toContain("ODbL");
     expect(Object.keys(list.json().doors[0]).sort()).toEqual(["id", "lat", "lng", "number", "road"]);
     expect((await a.inject({ url: "/v1/doors", headers: { "if-none-match": list.headers.etag as string } })).statusCode).toBe(304);
-    expect((await post(a, { id: list.json().doors[0].id }, "/v1/doors/wrong")).json()).toEqual({ removed: true });
+    expect((await post(a, { id: list.json().doors[0].id, code: B1 }, "/v1/doors/wrong")).json()).toEqual({ removed: true });
     expect((await a.inject({ url: "/v1/doors" })).json().doors).toEqual([]);
+  });
+
+  it("takes nothing without a code that's been given out", async () => {
+    const a = app(gap);
+    const none = "2222-2222-2222";
+    expect((await post(a, { ...AT, number: "14", code: none })).statusCode).toBe(403);
+    expect((await post(a, { ...AT, number: "14" })).statusCode).toBe(400);
+    expect((await post(a, { id: "0".repeat(16), code: none }, "/v1/doors/wrong")).statusCode).toBe(403);
+    expect((await post(a, { code: none }, "/v1/doors/code")).statusCode).toBe(403);
+    const code = store.newCode();
+    expect(code).toMatch(/^[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}$/);
+    expect((await post(a, { code: ` ${code.toLowerCase().replaceAll("-", " ")} ` }, "/v1/doors/code")).json()).toEqual({ ok: true });
+    expect(store.removeCode(code)).toBe(true);
+    expect((await post(a, { code }, "/v1/doors/code")).statusCode).toBe(403);
+  });
+
+  it("doesn't count one officer's code twice, however it's typed", async () => {
+    const a = app(gap);
+    const at = { lat: AT.lat, lng: AT.lng + 0.01 };
+    for (const code of [A1, A1.toLowerCase(), A1.replaceAll("-", "")])
+      expect((await post(a, { ...at, number: "9", code })).json()).toEqual({ state: "pending" });
+  });
+
+  it("counts one IPv6 network as one address", () => {
+    expect(network("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2");
+    expect(network("2001:db8:1:2::9")).toBe("2001:db8:1:2");
+    expect(network("2001:DB8::9")).toBe("2001:db8:0:0");
+    expect(network("::1")).toBe("0:0:0:0");
+    expect(network("::ffff:1.2.3.4")).toBe("1.2.3.4");
+    expect(network("1.2.3.4")).toBe("1.2.3.4");
   });
 
   it("offers the streets there, and takes no other", async () => {
     const a = app(gap);
     expect((await post(a, AT, "/v1/doors/streets")).json()).toEqual({ streets: ["Devonia Road", "Grantbridge Street"] });
-    expect((await post(a, { ...AT, number: "14", road: "Grantbridge Street", by: A })).json()).toEqual({ state: "pending" });
-    expect((await post(a, { ...AT, number: "14", road: "Bob lives here", by: A })).statusCode).toBe(422);
+    expect((await post(a, { ...AT, number: "14", road: "Grantbridge Street", code: A1 })).json()).toEqual({ state: "pending" });
+    expect((await post(a, { ...AT, number: "14", road: "Bob lives here", code: A1 })).statusCode).toBe(422);
     expect(streetsAt([{ names: ["A1", "Upper Street"] }], null)).toEqual(["Upper Street"]);
     const own = await post(app(async () => ({ number: "12", road: "Devonia Road" })), AT, "/v1/doors/streets");
     expect([own.statusCode, own.json().number]).toEqual([409, "12"]);
   });
 
   it("never replaces the map's own number, and adds nothing it can't check", async () => {
-    const own = await post(app(async () => ({ number: "12", road: "Devonia Road" })), { ...AT, number: "14", by: A });
+    const own = await post(app(async () => ({ number: "12", road: "Devonia Road" })), { ...AT, number: "14", code: A1 });
     expect([own.statusCode, own.json()]).toEqual([409, { error: "already-numbered", number: "12" }]);
     const down = app(async () => { throw new Error("down"); });
-    expect((await post(down, { ...AT, number: "14", by: A })).statusCode).toBe(503);
+    expect((await post(down, { ...AT, number: "14", code: A1 })).statusCode).toBe(503);
   });
 
   it("refuses words, places outside the area, a flood, and everything when it isn't set up", async () => {
     const a = app(gap);
-    expect((await post(a, { ...AT, number: "Bob", by: A })).statusCode).toBe(422);
-    expect((await post(a, { lat: 53.3, lng: -6.2, number: "14", by: A })).statusCode).toBe(422);
-    for (let i = 0; i < 20; i++) await post(a, { ...AT, number: "14", by: A });
-    expect((await post(a, { ...AT, number: "14", by: A })).statusCode).toBe(429);
-    expect((await post(app(), { ...AT, number: "14", by: A })).statusCode).toBe(503);
+    expect((await post(a, { ...AT, number: "Bob", code: A1 })).statusCode).toBe(422);
+    expect((await post(a, { lat: 53.3, lng: -6.2, number: "14", code: A1 })).statusCode).toBe(422);
+    for (let i = 0; i < 20; i++) await post(a, { ...AT, number: "14", code: A1 });
+    expect((await post(a, { ...AT, number: "14", code: A1 })).statusCode).toBe(429);
+    expect((await post(app(), { ...AT, number: "14", code: A1 })).statusCode).toBe(503);
   });
 });
 
