@@ -108,7 +108,8 @@ describe("UsageStore", () => {
     usage.seen(A, "1.0.0");
     usage.close();
     expect(readFileSync(file).includes(Buffer.from(A))).toBe(false);
-  });
+    // Written to disk for real: a busy runner took 6 s once (30 Dec 2026).
+  }, 30_000);
 });
 
 describe("bearerMatches", () => {
