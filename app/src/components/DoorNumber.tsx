@@ -44,13 +44,16 @@ export function DoorNumber({ at, added, onTyping }: Props) {
   };
 
   const close = () => {
-    // Android leaves it up, over the card, once the box it was for has gone.
+    // Before the box goes: once it has, Android leaves the keyboard up, over the card.
     Keyboard.dismiss();
     setOpen(false);
     onTyping(false);
   };
   const save = async () => {
+    // A colleague's number got here while this one was being typed.
+    if (added) return close();
     if (!number || !street || busy) return;
+    Keyboard.dismiss();
     setBusy(true);
     const { saved, text: said } = await addDoor(at, number, street);
     setBusy(false);
@@ -65,7 +68,8 @@ export function DoorNumber({ at, added, onTyping }: Props) {
     setNote(problem ?? "Taken off your team’s map.");
   };
 
-  if (added)
+  // Not while typing: the box has to close first, or its keyboard stays up.
+  if (added && !open)
     return (
       <View style={styles.row}>
         <Text style={styles.note}>{note ?? "Number added by your team"}</Text>
