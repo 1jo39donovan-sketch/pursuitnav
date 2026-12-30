@@ -7,6 +7,7 @@ import { boroughAt } from "../area/area";
 import { formatDistance } from "../format";
 import { distanceM } from "../geo";
 import { useLocation } from "../location/LocationProvider";
+import { MAX_NAME } from "../team/standing";
 import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
 import { lockedLine, SHARE_POLICIES } from "../team/sharePolicy";
 import type { TeamPhone } from "../team/codeChange";
@@ -17,6 +18,7 @@ import { ackState, cautionTagLabel, wantsAck, type TeamMessage } from "../team/m
 import { routeToMessage } from "../team/routeToMessage";
 import { colors, fonts } from "../theme";
 import { Button } from "./Button";
+import { StandingSection } from "./StandingSection";
 import { MessageReport } from "./MessageReport";
 import { useTextStyles, useColors } from "../textSize";
 
@@ -30,7 +32,26 @@ const STATUS: Record<string, string> = {
 
 /** The message sent with the code. Pasting all of it into Join works too. */
 export const shareMessage = (code: string) =>
-  `Join my BlueRoute team: in BlueRoute, go to Session → Team → Join with a code, and paste this message.\n\nCode: ${code}`;
+  `Join my BlueRoute team: in BlueRoute, go to Session → Team → Join, and paste this message.\n\nCode: ${code}`;
+
+/** Opens the share sheet; where a browser has none, copies instead. What to tell the crew, if anything. */
+export async function shareText(message: string): Promise<"copied" | "failed" | null> {
+  if (Platform.OS !== "web") {
+    await Share.share({ message });
+    return null;
+  }
+  const nav = navigator as Navigator & { share?: (d: { text: string }) => Promise<void> };
+  if (nav.share) {
+    try {
+      await nav.share({ text: message });
+      return null;
+    } catch (e) {
+      // Closing the share sheet isn't a failure.
+      if ((e as Error).name === "AbortError") return null;
+    }
+  }
+  return (await copy(message)) ? "copied" : "failed";
+}
 
 /** Copies to the clipboard in a browser (the phone app copies from the share sheet). */
 async function copy(text: string): Promise<boolean> {
@@ -66,9 +87,6 @@ export function TeamSection() {
   const { fix } = useLocation();
   const { follow, following, error } = useFollowIn();
   const now = useNow();
-  const [joining, setJoining] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [badCode, setBadCode] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   useEffect(() => {
@@ -77,6 +95,7 @@ export function TeamSection() {
     return () => clearTimeout(t);
   }, [copied]);
 
+  const { standing } = team;
   if (!team.code) {
     return (
       <View style={styles.field}>
@@ -85,36 +104,12 @@ export function TeamSection() {
             Your last team ended after 12 hours, and everything shared in it has been deleted.
           </Text>
         )}
-        <Text style={styles.meta}>
-          See each other on the map, send messages and EMERs, and follow a colleague’s way in. A team lasts 12 hours.
-        </Text>
-        {joining ? (
-          <View style={styles.joinRow}>
-            <TextInput
-              value={typed}
-              onChangeText={(t) => {
-                setTyped(t);
-                setBadCode(false);
-              }}
-              placeholder="Paste the code or the whole message"
-              placeholderTextColor={palette.muted}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              autoFocus
-              style={styles.input}
-            />
-            <Button label="Join" variant="primary" onPress={() => setBadCode(!team.join(typed))} />
-            <Button label="Cancel" onPress={() => setJoining(false)} />
-          </View>
+        {standing ? (
+          <StandingSection />
         ) : (
-          <View style={styles.row}>
-            <Button label="Start a team" variant="primary" onPress={team.create} />
-            <Button label="Join with a code" onPress={() => setJoining(true)} />
-          </View>
+          <Text style={styles.meta}>See each other on the map, send messages and EMERs, and follow a colleague’s way in.</Text>
         )}
-        {badCode && (
-          <Text style={styles.error}>No team code found: it’s 24 letters and numbers, in groups of four.</Text>
-        )}
+        <StartOrJoin />
         <Text style={styles.small}>
           {Platform.OS !== "web"
             ? "Shares while BlueRoute is open, or signed on with the screen locked."
@@ -129,29 +124,28 @@ export function TeamSection() {
   // Three groups of four a line, so the whole code shows on a narrow phone.
   const groups = team.code.split("-");
   const lines = [groups.slice(0, 3).join(" "), groups.slice(3).join(" ")];
-  const share = async () => {
-    const message = shareMessage(team.code!);
-    if (Platform.OS !== "web") return void Share.share({ message });
-    const nav = navigator as Navigator & { share?: (d: { text: string }) => Promise<void> };
-    if (nav.share) {
-      try {
-        return await nav.share({ text: message });
-      } catch (e) {
-        // Closing the share sheet isn't a failure.
-        if ((e as Error).name === "AbortError") return;
-      }
-    }
-    setCopied((await copy(message)) ? "copied" : "failed");
-  };
+  const share = async () => setCopied(await shareText(shareMessage(team.code!)));
+  const lasting = !!standing?.active;
   return (
     <View style={styles.field}>
-      <View style={styles.codeBox} accessible accessibilityLabel={`Team code ${team.code}`}>
-        {lines.map((l) => (
-          <Text key={l} style={styles.code} selectable>
-            {l}
-          </Text>
-        ))}
-      </View>
+      {lasting ? (
+        <StandingSection />
+      ) : (
+        <View style={styles.codeBox} accessible accessibilityLabel={`Team code ${team.code}`}>
+          {lines.map((l) => (
+            <Text key={l} style={styles.code} selectable>
+              {l}
+            </Text>
+          ))}
+        </View>
+      )}
+      {standing && !lasting && (
+        <Text style={styles.meta}>
+          {standing.waiting
+            ? "Waiting to be let into a permanent team."
+            : `You’re out of ${standing.name} until this team ends or you leave it: its EMERs won’t reach you.`}
+        </Text>
+      )}
       <Text style={[styles.meta, (team.status === "ended" || team.status === "notfound") && styles.error]}>
         {STATUS[team.status] ?? ""}
         {team.expiresAt && team.status === "live"
@@ -159,31 +153,33 @@ export function TeamSection() {
           : ""}
       </Text>
       {team.status === "ended" && <Button label="Retry" variant="primary" onPress={team.retry} />}
-      <View style={styles.row}>
-        <Button label="Share code" variant="primary" onPress={() => void share()} />
-        {Platform.OS === "web" && (
-          <Button
-            label={copied === "copied" ? "Copied ✓" : "Copy code"}
-            onPress={() => void copy(team.code!).then((ok) => setCopied(ok ? "copied" : "failed"))}
-          />
-        )}
-        {confirmLeave ? (
-          <>
+      {!lasting && (
+        <View style={styles.row}>
+          <Button label="Share code" variant="primary" onPress={() => void share()} />
+          {Platform.OS === "web" && (
             <Button
-              label="Yes, leave"
-              variant="danger"
-              onPress={() => {
-                // Joining again later shouldn't find "Yes, leave" still showing.
-                setConfirmLeave(false);
-                team.leave();
-              }}
+              label={copied === "copied" ? "Copied ✓" : "Copy code"}
+              onPress={() => void copy(team.code!).then((ok) => setCopied(ok ? "copied" : "failed"))}
             />
-            <Button label="Stay" onPress={() => setConfirmLeave(false)} />
-          </>
-        ) : (
-          <Button label="Leave team" variant="danger" onPress={() => setConfirmLeave(true)} />
-        )}
-      </View>
+          )}
+          {confirmLeave ? (
+            <>
+              <Button
+                label="Yes, leave"
+                variant="danger"
+                onPress={() => {
+                  // Joining again later shouldn't find "Yes, leave" still showing.
+                  setConfirmLeave(false);
+                  team.leave();
+                }}
+              />
+              <Button label="Stay" onPress={() => setConfirmLeave(false)} />
+            </>
+          ) : (
+            <Button label="Leave team" variant="danger" onPress={() => setConfirmLeave(true)} />
+          )}
+        </View>
+      )}
 
       <Text style={[styles.meta, !team.sharing.share && styles.error]}>
         {team.sharing.share ? "● " : "○ "}
@@ -191,11 +187,13 @@ export function TeamSection() {
       </Text>
       <TeamMessages />
       <TeamSafetySection />
-      <TeamPhones />
+      {!lasting && <TeamPhones />}
       {copied === "copied" && <Text style={styles.meta}>Copied. Paste it in a message to your colleagues.</Text>}
       {copied === "failed" && <Text style={styles.error}>Couldn’t copy: press and hold the code to select it.</Text>}
       {others.length === 0 ? (
-        <Text style={styles.meta}>Nobody else yet. Share the code with your colleagues.</Text>
+        <Text style={styles.meta}>
+          {lasting ? "Nobody else on the map." : "Nobody else yet. Share the code with your colleagues."}
+        </Text>
       ) : (
         <Fold title="Follow in" count={others.length}>
           {others.map((m) => {
@@ -233,6 +231,113 @@ export function TeamSection() {
         Follow in takes you along the way they came. It may use bus lanes or banned turns as they did: each is listed.
         Never the wrong way down a one-way street.
       </Text>
+      {lasting && (
+        <OneJob name={standing.name} />
+      )}
+    </View>
+  );
+}
+
+/** From a permanent team, into a 12-hour one for a job with other people. */
+function OneJob({ name }: { name: string }) {
+  const styles = useTextStyles(baseStyles);
+  const [open, setOpen] = useState(false);
+  if (!open) return <Button label="12-hour team for one job" onPress={() => setOpen(true)} />;
+  return (
+    <View style={styles.settings}>
+      <Text style={styles.error}>Until you leave it, you’re out of {name}: its EMERs won’t reach you.</Text>
+      <StartOrJoin />
+      <Button label={`Stay in ${name}`} onPress={() => setOpen(false)} />
+    </View>
+  );
+}
+
+/** Start a permanent or a 12-hour team, or join either with what a colleague sent. */
+function StartOrJoin() {
+  const palette = useColors();
+  const styles = useTextStyles(baseStyles);
+  const team = useTeam();
+  const [open, setOpen] = useState<"start" | "join" | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const show = (what: "start" | "join" | null) => {
+    setOpen(what);
+    setTyped("");
+    setError(null);
+  };
+  const run = async (what: () => Promise<string | null>) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const wrong = await what();
+      if (wrong) setError(wrong);
+      else show(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <View style={styles.row}>
+        <Button label="Start a team" variant={team.standing ? "secondary" : "primary"} onPress={() => show("start")} />
+        <Button label="Join" onPress={() => show("join")} />
+      </View>
+    );
+  const input = (placeholder: string, label: string, caps: "characters" | "words", maxLength?: number) => (
+    <TextInput
+      accessibilityLabel={label}
+      value={typed}
+      onChangeText={(t) => {
+        setTyped(t);
+        setError(null);
+      }}
+      placeholder={placeholder}
+      placeholderTextColor={palette.muted}
+      autoCapitalize={caps}
+      autoCorrect={false}
+      maxLength={maxLength}
+      style={styles.input}
+    />
+  );
+  return (
+    <View style={styles.settings}>
+      {open === "join" ? (
+        <>
+          <View style={styles.joinRow}>{input("Paste the code, invite or whole message", "Code or invite", "characters")}</View>
+          <View style={styles.row}>
+            <Button
+              label={busy ? "Joining…" : "Join"}
+              variant="primary"
+              onPress={() => void run(async () => ((await team.join(typed)) ? null : "No team code or invite found in that."))}
+            />
+            <Button label="Cancel" onPress={() => show(null)} />
+          </View>
+        </>
+      ) : (
+        <>
+          {!team.standing && (
+            <>
+              <Text style={styles.label}>Permanent</Text>
+              <Text style={styles.meta}>Join once, then sign on and off. You let people in.</Text>
+              <View style={styles.joinRow}>{input("Team name", "Team name", "words", MAX_NAME)}</View>
+              <Button
+                label={busy ? "Starting…" : "Start permanent team"}
+                variant="primary"
+                onPress={() => void run(() => team.createStanding(typed).then(() => null))}
+              />
+            </>
+          )}
+          <Text style={styles.label}>One job</Text>
+          <Text style={styles.meta}>Anyone with the code can join. Ends after 12 hours.</Text>
+          <Button label="Start 12-hour team" onPress={team.create} />
+          <Button label="Cancel" onPress={() => show(null)} />
+        </>
+      )}
+      {error && <Text style={styles.error}>{error}</Text>}
     </View>
   );
 }

@@ -6,8 +6,8 @@
 // when the app is deleted, but an iPhone keeps Keychain items, so an item with
 // no note is from an earlier install: it's emptied, never used.
 
-/** The team's code, the codes it had before, this phone's token in it, and an EMER waiting for its position. */
-export type SecretKey = "teamCode" | "teamToken" | "teamEarlierCodes" | "teamEmerWaiting";
+/** The team's code, the codes it had before, this phone's token in it, an EMER waiting for its position, and its permanent team (team/standing.ts). */
+export type SecretKey = "standingTeam" | "teamCode" | "teamToken" | "teamEarlierCodes" | "teamEmerWaiting";
 
 interface Settings {
   getSetting(key: string): string | null;

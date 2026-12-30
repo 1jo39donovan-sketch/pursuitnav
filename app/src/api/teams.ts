@@ -99,6 +99,8 @@ export interface SealedTeam {
   /** Sealed: the codes the team had before, and (once it has moved) its new one (team/codeChange.ts). */
   before?: string;
   moved?: string;
+  /** A permanent team's: goes up when its members change. */
+  standing?: number;
 }
 
 export async function getMembers(teamId: string, me: TeamMe, signal?: AbortSignal): Promise<SealedTeam> {
