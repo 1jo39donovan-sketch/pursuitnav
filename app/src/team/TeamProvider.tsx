@@ -33,7 +33,7 @@ import {
 import { keepLinked } from "./instantLink";
 import { useDutyService } from "../location/drivingService";
 import { everyWithFixes, onTick, pauseWithFixes, stayAwake } from "../location/fixClock";
-import { deliverOnce, failedText, newRequestId, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
+import { deliverOnce, EMER_UNCONFIRMED, failedText, newRequestId, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
 import { ageText, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
@@ -243,7 +243,7 @@ const SHARE_EVERY_MS = 15_000;
 const SIGNAL_WORDS: Record<SignalKind, { ok: string; failed: string }> = {
   locate: { ok: "Locate sent", failed: "Locate not confirmed" },
   located: { ok: "Position sent", failed: "Position not confirmed" },
-  emer: { ok: "EMER sent", failed: "EMER not confirmed: use your radio" },
+  emer: { ok: "EMER sent", failed: EMER_UNCONFIRMED },
   "emer-end": { ok: "EMER stood down", failed: "Stand-down not confirmed: try again" },
   responding: { ok: "Marked as responding", failed: "Responding not confirmed" },
   "emer-seen": { ok: "Marked as seen", failed: "Seen not confirmed" },

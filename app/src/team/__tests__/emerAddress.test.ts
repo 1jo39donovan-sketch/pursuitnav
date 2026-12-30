@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { TeamError } from "../../api/teams";
 import { newCodeFor, openMessage } from "../codeChange";
 import { newTeamCode, normaliseCode, seal, teamKeys } from "../crypto";
-import { deliverOnce, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "../sendOnce";
+import { deliverOnce, PENDING_MS, sendThenAddress, settlePending, UnconfirmedError, type PendingAction } from "../sendOnce";
 import { addressKeepMs, SIGNAL_KEEP_MS, liveEmers, liveSearches, toSignal, withAddresses, type Signal, type SignalBody } from "../signals";
 
 vi.mock("../../config", () => ({ API_URL: "https://example.test" }));
@@ -16,7 +16,7 @@ vi.mock("../../config", () => ({ API_URL: "https://example.test" }));
 const settle = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
-const words = { ok: "EMER sent", failed: "EMER not confirmed: use your radio" };
+const words = { ok: "EMER sent", failed: "EMER not confirmed: send it again" };
 const never = () => new Promise<never>(() => {});
 
 describe("on a locked phone with no positions coming", () => {
@@ -119,6 +119,25 @@ describe("the retry list", () => {
     check();
     check();
     expect(notices).toEqual([words.ok]);
+  });
+
+  it("tells whoever sent it how it ended, so 'checking again' doesn't stay up", async () => {
+    for (const arrived of [true, false]) {
+      const pending = new Map<string, PendingAction>();
+      const err = await deliverOnce(pending, "r1", words, unsure, async () => false, true, () => 0).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(UnconfirmedError);
+      settlePending(pending, new Set(arrived ? ["r1"] : []), () => {}, PENDING_MS + 1);
+      expect(await (err as UnconfirmedError).outcome).toBe(arrived);
+    }
+  });
+
+  it("says it went if a team check confirmed it while its own send was failing", async () => {
+    const pending = new Map<string, PendingAction>();
+    const confirmedMeanwhile = async () => {
+      settlePending(pending, new Set(["r1"]), () => {});
+      return false;
+    };
+    await expect(deliverOnce(pending, "r1", words, unsure, confirmedMeanwhile, true)).resolves.toBeUndefined();
   });
 
   it("doesn't bring back an EMER already reported as not confirmed", async () => {
