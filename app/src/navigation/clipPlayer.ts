@@ -86,16 +86,16 @@ function clipFiles(): Record<RecordedVoice, Record<string, number>> {
 }
 
 /**
- * How clips play: on silent or not. On Android, also with the screen locked:
- * without it a clip playing as the phone locked was paused, then finished
- * when it was unlocked, long out of date (review, 27 Dec 2026). The "directions
- * on" or "on duty" notice (location/drivingService.ts) keeps the app going, so
+ * How every clip plays in the phone apps: whatever the silent switch or ringer
+ * is set to, as the phone's own voice does. On iPhone directions used to
+ * follow the switch: with it on, the ones from clips went unheard while those
+ * with a road name, said by the phone's voice, played (30 Dec 2026). Muting
+ * the voice in BlueRoute stops them. Android: with the screen locked too
+ * (React Native's timers are off then, so the clip's own events move it on);
  * no media service or lock screen player is needed.
  */
-function audioMode(silent: boolean) {
-  return platformOs === "android"
-    ? { playsInSilentMode: silent, shouldPlayInBackground: true }
-    : { playsInSilentMode: silent };
+function audioMode() {
+  return platformOs === "android" ? { playsInSilentMode: true, shouldPlayInBackground: true } : { playsInSilentMode: true };
 }
 
 const players = new Map<string, AudioPlayer>();
@@ -419,7 +419,7 @@ function playJoined(
     });
   }
   try {
-    void audioModule().setAudioModeAsync(audioMode(silent));
+    void audioModule().setAudioModeAsync(audioMode());
   } catch {
     return null;
   }
@@ -540,11 +540,7 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
   if (!key) return false;
   if (web && !audioFaked) return runPrompt([key], voice, done, failed);
   try {
-    // iPhone: routine prompts follow the silent switch; only EMER plays on silent.
-    // Android: always, as the phone's own voice does. With it off, Android
-    // refused the clip on vibrate or silent, and each direction came 3 s late
-    // from the fallback voice (review, 27 Dec 2026).
-    void audioModule().setAudioModeAsync(audioMode(platformOs === "android"));
+    void audioModule().setAudioModeAsync(audioMode());
   } catch {
     return false;
   }
