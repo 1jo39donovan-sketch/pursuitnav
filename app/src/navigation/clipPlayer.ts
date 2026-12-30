@@ -8,7 +8,7 @@
 // says everything; a web clip that hasn't started within WEB_START_MS
 // counts as blocked, and the web app uses the voice from then on.
 import { Platform } from "react-native";
-import type { AudioPlayer, AudioStatus } from "expo-audio";
+import type { AudioPlayer, AudioPlaylist, AudioPlaylistStatus, AudioStatus } from "expo-audio";
 
 import { later, timersStopped } from "../location/fixClock";
 import { store } from "../storage/store";
@@ -67,7 +67,8 @@ function webClipsModule(): typeof import("./webClips") | null {
 }
 
 /** The audio module, loaded only when a clip is played (so nothing else, nor the tests, loads audio). */
-type AudioModule = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
+type AudioModule = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync"> &
+  Partial<Pick<typeof import("expo-audio"), "createAudioPlaylist">>;
 let audio: AudioModule | null = null;
 /** Tests gave a stand-in audio module: the clips play through it, the web included. */
 let audioFaked = false;
@@ -377,6 +378,76 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
 }
 
 /**
+ * Android with the screen locked: the phone's own player goes through the
+ * whole list, so the app being busy can't hold up the next word. Started one
+ * by one, each word waited while a position was dealt with, and an EMER took
+ * 18 s instead of 5 (Android emulator, 30 Dec 2026). Null if it can't start.
+ */
+function playList(sources: number[], samples: (number | undefined)[], maxMs: number): Promise<JoinResult> | null {
+  let list: AudioPlaylist;
+  try {
+    const made = audioModule().createAudioPlaylist?.({ sources });
+    if (!made) return null;
+    list = made;
+  } catch {
+    return null;
+  }
+  return new Promise<JoinResult>((resolve) => {
+    let over = false;
+    let sub: { remove: () => void } | undefined;
+    let cancelLimit = () => {};
+    const finish = (r: JoinResult) => {
+      if (over) return;
+      over = true;
+      cancelLimit();
+      playing.delete(entry);
+      try {
+        sub?.remove();
+        list.pause();
+        list.destroy();
+        list.release();
+      } catch {
+        // Already gone.
+      }
+      resolve(r);
+    };
+    const entry = { stop: (cancelled: boolean) => finish(cancelled ? "cancelled" : "failed") };
+    playing.add(entry);
+    // Each word's file, its silence included, and one word's limit for starting.
+    const wholeS = samples.reduce<number>((sum, n) => sum + Math.max(n ?? 0, CLIP_MIN_SAMPLES), 0) / CLIP_SAMPLE_RATE;
+    cancelLimit = later(() => finish("failed"), wholeS * 1000 + maxMs);
+    try {
+      // Android reports an error here too, though the types leave it out.
+      sub = list.addListener("playlistStatusUpdate", (s: AudioPlaylistStatus & { error?: unknown }) => {
+        if (s.error) finish("failed");
+        else if (s.didJustFinish) finish("played");
+      });
+      list.play();
+    } catch {
+      finish("failed");
+    }
+  });
+}
+
+/**
+ * An EMER's beeps and words as one list, on Android with the screen locked, so
+ * nothing the app does can come between them. Null anywhere else, or if it
+ * can't start: the beeps, then playEmerClips.
+ */
+export function playEmerInOne(beeps: number, keys: readonly string[]): Promise<EmerClipsResult> | null {
+  if (platformOs !== "android" || !timersStopped() || !naturalPromptsOn() || !keys.length) return null;
+  const voice = recordedVoice();
+  const sources = keys.map((k) => clipFiles()[voice]?.[k]);
+  if (sources.some((s) => s == null)) return null;
+  try {
+    void audioModule().setAudioModeAsync(AUDIO_MODE);
+  } catch {
+    return null;
+  }
+  return playList([beeps, ...(sources as number[])], [undefined, ...keys.map((k) => CLIP_SAMPLES[voice]?.[k])], EMER_CLIP_MAX_MS);
+}
+
+/**
  * Plays clips as one sentence, the words joined with no gap (PM, 5 Dec:
  * crackles and breaks at the joins). Null if they can't start (a clip with
  * no file). Stopped by stopClips(): "cancelled", faded over 5 ms.
@@ -390,9 +461,9 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
  *   being heard, the rest each follow the one before finishing.
  * - Android with the screen locked: those timers have stopped, bar the odd
  *   moment when a position arrives (an EMER's callsign lost words to them on
- *   an emulator, 29 Dec 2026), so they're not used: each word starts when the
- *   one before reports finishing. A slightly longer join, but
- *   the whole prompt is said.
+ *   an emulator, 29 Dec 2026), so they're not used: the words go to the phone
+ *   as one list (playList). If it locks part-way through, each word left
+ *   starts when the one before reports finishing.
  */
 function playJoined(
   keys: readonly string[],
@@ -421,6 +492,10 @@ function playJoined(
     void audioModule().setAudioModeAsync(AUDIO_MODE);
   } catch {
     return null;
+  }
+  if (platformOs === "android" && timersStopped()) {
+    const list = playList(sources as number[], samples, maxMs);
+    if (list) return list;
   }
   for (const k of keys) playerFor(k, voice);
   // A word said twice in one prompt ("one one" in CN11E, "then" twice) gets

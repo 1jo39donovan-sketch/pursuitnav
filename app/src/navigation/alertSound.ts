@@ -7,7 +7,7 @@ import { Platform } from "react-native";
 import { later, timersStopped } from "../location/fixClock";
 import { addStopHook } from "./speaker";
 
-const BEEPS = require("../../assets/sounds/emer-beeps.wav");
+export const BEEPS = require("../../assets/sounds/emer-beeps.wav");
 /** How long to wait after the beeps start before the callsign: the three beeps (0.96 s) and a short pause (5 Dec: quicker). */
 export const BEEPS_MS = 1050;
 /** With the screen locked, the callsign follows the beeps finishing, or this long after they start if they never do. */

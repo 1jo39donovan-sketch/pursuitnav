@@ -5,11 +5,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { serverJson, NoAnswerError } from "../../api/http";
-import { positionArrived, setTimersStopped } from "../../location/fixClock";
+import { awaiting, everyWithFixes, onTick, positionArrived, setHoldAwake, setTimersStopped, stayAwake } from "../../location/fixClock";
 import { BEEPS_MS, playEmerBeeps } from "../alertSound";
 import { CLIP_MAX_MS, playEmerClips, playPromptClips, setAudioForTests, setPlatformForTests, stopClips } from "../clipPlayer";
 import { CLIP_SAMPLES } from "../clipLengths";
-import { hush, say } from "../speaker";
+import { announceEmer, hush, say } from "../speaker";
 
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
 const speech = vi.hoisted(() => ({
@@ -342,5 +342,129 @@ describe("requests with the screen locked", () => {
     positionArrived();
     await settle();
     expect(caught.mock.calls[0]![0]).toBeInstanceOf(NoAnswerError);
+  });
+});
+
+describe("an EMER or direction as one list for the phone's own player", () => {
+  type ListStatus = { didJustFinish?: boolean; error?: unknown };
+  const withLists = () => {
+    const audio = fakePlayers();
+    const lists: { sources: number[]; tell: (s: ListStatus) => void; ended: string[] }[] = [];
+    const createAudioPlaylist = vi.fn(({ sources }: { sources: number[] }) => {
+      const list = { sources, tell: (_: ListStatus) => {}, ended: [] as string[] };
+      lists.push(list);
+      return {
+        addListener: (_: string, fn: (s: ListStatus) => void) => ((list.tell = fn), { remove: () => {} }),
+        play: () => {},
+        pause: () => list.ended.push("pause"),
+        destroy: () => list.ended.push("destroy"),
+        release: () => list.ended.push("release"),
+      };
+    });
+    setAudioForTests({ ...audio.module, createAudioPlaylist } as never, SOURCES);
+    return { audio, lists };
+  };
+
+  it("hands over the beeps and every word at once, and is done when the list is", async () => {
+    const { audio, lists } = withLists();
+    const beepsAlone = vi.fn(async () => {});
+    const emer = announceEmer(["then", "turn-left"], "spoken", beepsAlone, 99);
+    await settle();
+    expect(lists.map((l) => l.sources)).toEqual([[99, 3, 2]]);
+    lists[0]!.tell({ didJustFinish: true });
+    await emer;
+    expect(lists[0]!.ended).toEqual(["pause", "destroy", "release"]);
+    expect(beepsAlone).not.toHaveBeenCalled();
+    expect(audio.played).toEqual([]);
+    expect(speech.speak).not.toHaveBeenCalled();
+  });
+
+  it("starts again the usual way if the list fails, or never finishes", async () => {
+    for (const fail of [
+      (l: { tell: (s: ListStatus) => void }) => l.tell({ error: { message: "no" } }),
+      () => {
+        pass(20_000);
+        positionArrived();
+      },
+    ]) {
+      const { lists } = withLists();
+      const beepsAlone = vi.fn(async () => {});
+      void announceEmer(["then"], "spoken", beepsAlone, 99);
+      await settle();
+      fail(lists[0]!);
+      await settle();
+      expect(beepsAlone).toHaveBeenCalledTimes(1);
+      expect(lists[1]!.sources).toEqual([3]);
+      hush();
+    }
+  });
+
+  it("muting stops the list, and says nothing", async () => {
+    const { lists } = withLists();
+    const beepsAlone = vi.fn(async () => {});
+    const emer = announceEmer(["then"], "spoken", beepsAlone, 99);
+    await settle();
+    hush();
+    await emer;
+    expect(lists[0]!.ended).toContain("pause");
+    expect(beepsAlone).not.toHaveBeenCalled();
+    expect(speech.speak).not.toHaveBeenCalled();
+  });
+
+  it("directions go as one list too, and with the screen on nothing does", async () => {
+    const { audio, lists } = withLists();
+    const done = vi.fn();
+    playPromptClips(["in-200-yards", "turn-left"], done, () => {});
+    await settle();
+    expect(lists[0]!.sources).toEqual([1, 2]);
+    lists[0]!.tell({ didJustFinish: true });
+    await settle();
+    expect(done).toHaveBeenCalledTimes(1);
+    setTimersStopped(false);
+    playPromptClips(["in-200-yards", "turn-left"], () => {}, () => {});
+    await settle();
+    expect(lists).toHaveLength(1);
+    expect(audio.played).toEqual([1]);
+  });
+});
+
+describe("a locked phone with no GPS", () => {
+  it("a tick ends a request that hangs, and runs the next check", async () => {
+    const check = vi.fn();
+    const stop = everyWithFixes(15_000, check, onTick);
+    const hung = serverJson("/x", {}, { fetchFn: () => new Promise(() => {}) as never }).catch((e: unknown) => e);
+    pass(8_000);
+    positionArrived();
+    expect(await hung).toBeInstanceOf(NoAnswerError);
+    expect(check).not.toHaveBeenCalled();
+    pass(7_000);
+    positionArrived();
+    expect(check).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("is kept awake for a request or an unconfirmed EMER, only while locked, and never past its time", async () => {
+    const hold = vi.fn();
+    setHoldAwake(hold);
+    let answer = (_: unknown) => {};
+    const req = serverJson("/x", {}, { fetchFn: () => new Promise((r) => (answer = r)) as never });
+    expect(hold).toHaveBeenLastCalledWith(12_000);
+    answer({ ok: true, status: 200, headers: new Headers(), json: async () => ({}), text: async () => "{}" });
+    await req;
+    expect(hold).toHaveBeenLastCalledWith(0);
+    // The open team link waits 30 s at a time, all shift: not for that.
+    hold.mockClear();
+    void serverJson("/x", {}, { timeoutMs: 30_000, fetchFn: () => new Promise(() => {}) as never }).catch(() => {});
+    expect(hold).not.toHaveBeenCalled();
+    // An EMER sent with the screen on, which then locks.
+    setTimersStopped(false);
+    stayAwake(240_000);
+    expect(hold).toHaveBeenLastCalledWith(0);
+    setTimersStopped(true);
+    expect(hold).toHaveBeenLastCalledWith(240_000);
+    expect(awaiting()).toBe(true);
+    pass(240_001);
+    expect(awaiting()).toBe(false);
+    setHoldAwake(() => {});
   });
 });

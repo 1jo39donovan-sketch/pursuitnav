@@ -19,6 +19,8 @@ export interface DrivingService {
    * with the screen locked would mean it couldn't be started again).
    */
   changesInPlace?: boolean;
+  /** A start or stop didn't work: `check` it again later. */
+  failed?(): void;
 }
 
 /** What the service should be doing for these holders: driving beats duty. */
@@ -48,6 +50,7 @@ export function drivingHolds(service: DrivingService) {
       } catch {
         // Not allowed just now (Android won't start one from the background,
         // or location is off): the screen-on lock still holds while open.
+        service.failed?.();
       }
     });
     return queue;

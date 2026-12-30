@@ -240,7 +240,7 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
   - **Signed on in a team** shows "BlueRoute: on duty". It keeps team alerts (EMER), Locate and position sharing going with the screen locked.
   - It stops when the user finishes directions, ends the pursuit, signs off or leaves the team. Opening Pursuit alone doesn't start it.
   - **Video:** recorded 6 December 2026 (Islington, Holloway Road) and kept on the company Google Drive. The link goes only in the Play Console declaration, never in this repository or anywhere public.
-  - **Other permissions:** the app also declares `RECEIVE_BOOT_COMPLETED`, a normal permission users aren't asked for. It's there because the location library schedules each position as a job kept across restarts, and Android refuses that (the app crashed) without it. `POST_NOTIFICATIONS` is asked for, with a one-line reason, the first time the screen-off service starts on Android 13 or later. Exact alarms: not used.
+  - **Other permissions:** the app also declares `RECEIVE_BOOT_COMPLETED`, a normal permission users aren't asked for. It's there because the location library schedules each position as a job kept across restarts, and Android refuses that (the app crashed) without it. `POST_NOTIFICATIONS` is asked for, with a one-line reason, the first time the screen-off service starts on Android 13 or later. `WAKE_LOCK`, also never asked for, keeps the processor from dozing while a request is awaited or an EMER isn't confirmed with the screen locked. Exact alarms: not used.
 
 ### Screenshots
 

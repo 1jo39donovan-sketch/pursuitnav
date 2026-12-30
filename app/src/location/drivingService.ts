@@ -16,7 +16,8 @@ import { AppState, Platform } from "react-native";
 
 import { colors } from "../theme";
 import { drivingHolds, DUTY } from "./drivingHold";
-import { positionArrived, setTimersStopped } from "./fixClock";
+import { awaiting, BEAT_MS, later, positionArrived, setHoldAwake, setTimersStopped } from "./fixClock";
+import { heartbeat } from "./heartbeat";
 import { askNotifications } from "./notifyPermission";
 import type { Fix } from "./LocationProvider";
 import { toFix } from "./locationSource";
@@ -40,8 +41,20 @@ if (onPhone) {
 }
 if (Platform.OS === "android") {
   // Android's timers stop whenever the app isn't on screen. (An iPhone's carry on while the service runs.)
-  setTimersStopped(AppState.currentState === "background");
-  AppState.addEventListener("change", (next) => setTimersStopped(next === "background"));
+  const beat = heartbeat();
+  beat?.addListener("beat", () => {
+    positionArrived();
+    // The service has ended (signed off, say) and nothing's waiting.
+    if (!holds.running && !awaiting()) beat.stop();
+  });
+  setHoldAwake((ms) => beat?.stayAwake(ms));
+  const offScreen = (off: boolean) => {
+    setTimersStopped(off);
+    if (off) beat?.start(BEAT_MS);
+    else beat?.stop();
+  };
+  offScreen(AppState.currentState === "background");
+  AppState.addEventListener("change", (next) => offScreen(next === "background"));
 }
 
 /** What the screen-off notice says, and how often GPS is read, for each mode. */
@@ -60,7 +73,17 @@ export const SERVICE_MODES = {
   },
 } as const;
 
+/** The service couldn't start or stop: tried again this often while BlueRoute is on screen. */
+const SERVICE_RETRY_MS = 15_000;
+let cancelRetry = () => {};
+
 const holds = drivingHolds({
+  failed() {
+    cancelRetry();
+    cancelRetry = later(() => {
+      if (AppState.currentState === "active") void holds.check();
+    }, SERVICE_RETRY_MS);
+  },
   changesInPlace: Platform.OS === "ios",
   async start(mode) {
     // Android 13+: so the notice can show (asked once, with a reason).

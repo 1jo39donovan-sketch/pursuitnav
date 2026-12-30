@@ -31,9 +31,9 @@ import {
   type TeamPhone,
 } from "./codeChange";
 import { keepLinked } from "./instantLink";
-import { onDrivingFix, useDutyService } from "../location/drivingService";
-import { everyWithFixes, pauseWithFixes } from "../location/fixClock";
-import { deliverOnce, newRequestId, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
+import { useDutyService } from "../location/drivingService";
+import { everyWithFixes, onTick, pauseWithFixes, stayAwake } from "../location/fixClock";
+import { deliverOnce, newRequestId, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
 import { ageText, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
@@ -44,7 +44,7 @@ import { noTeamAnswer, REJOIN_TRIES } from "./rejoin";
 import { useLocation } from "../location/LocationProvider";
 import { useNavigation } from "../navigation/NavigationProvider";
 import { announceEmer, say } from "../navigation/speaker";
-import { playEmerBeeps, readyEmerSound } from "../navigation/alertSound";
+import { BEEPS, playEmerBeeps, readyEmerSound } from "../navigation/alertSound";
 import { emerClips } from "../navigation/clips";
 import { recordedVoice } from "../navigation/clipPlayer";
 import { CAUTION_NEAR_CLIPS } from "../navigation/teamClips";
@@ -811,7 +811,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         // else is said in between (speaker.announceEmer).
         const first = freshEmers[0];
         if (seen.current && first)
-          void announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first), playEmerBeeps);
+          void announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first), playEmerBeeps, BEEPS);
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
         for (const s of sigs) if (s.mine && s.rid) seenRids.current.add(s.rid);
@@ -888,10 +888,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     refreshNow.current = check;
     // Every 15 s, carrying on with the screen locked while on duty (Android):
     // the service's positions stand in for the timer, which stops in the background.
-    const stopEvery = everyWithFixes(SHARE_EVERY_MS, () => void check(), onDrivingFix);
+    const stopEvery = everyWithFixes(SHARE_EVERY_MS, () => void check(), onTick);
     // The instant link: an EMER (or any message) posted by a colleague is
     // loaded within a second, not at the next 15-second check.
-    const link = linkWaits((ms) => pauseWithFixes(ms, onDrivingFix));
+    const link = linkWaits((ms) => pauseWithFixes(ms, onTick));
     // The beeps loaded now, so an EMER sounds the moment it arrives.
     readyEmerSound();
     // After the first check, which puts this phone in the team.
@@ -975,7 +975,16 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         await refreshNow.current();
         return seenRids.current.has(rid);
       };
-      await deliverOnce(pending.current, rid, words, post, arrived, urgent);
+      // An EMER on a phone that locks before it's confirmed: kept awake until it is, or given up.
+      const doze = urgent ? stayAwake(2 * PENDING_MS) : undefined;
+      try {
+        await deliverOnce(pending.current, rid, words, post, arrived, urgent);
+        doze?.();
+      } catch (err) {
+        // Not confirmed yet: it's posted again at each check until PENDING_MS is up.
+        if (!pending.current.has(rid)) doze?.();
+        throw err;
+      }
       void refreshNow.current();
     },
     [],
@@ -1216,7 +1225,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           ? "At a police station"
           : (addressOf(
               // The address only if it comes quickly: the answer isn't held up for it (B17).
-              await Promise.race([fetchWhere(f.lat, f.lng), pauseWithFixes(2000, onDrivingFix).then(() => null)]),
+              await Promise.race([fetchWhere(f.lat, f.lng), pauseWithFixes(2000, onTick).then(() => null)]),
             ) ??
             [boroughAt(f.lat, f.lng), `${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}`].filter(Boolean).join(" · "));
         await sendSignal({

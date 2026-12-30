@@ -25,7 +25,7 @@ Whatever the choice, a box at the top of Location sharing (and a line in the Tea
 - Locate is still answered;
 - the position is still shared, exactly as the sharing choice says.
 
-React Native's timers stop in the background on Android, so the service's positions (every 5 s on duty) stand in for them (`location/fixClock.ts`).
+React Native's timers stop in the background on Android, so the service's positions (every 5 s on duty) stand in for them (`location/fixClock.ts`). With no GPS (a tunnel, say) none arrive, so Android also ticks every 2 s by itself while the service runs (`modules/heartbeat`), and the phone is kept from dozing while a request is awaited or an EMER isn't confirmed (4 minutes at most).
 
 It stops when the officer signs off, leaves, the team ends, or the app is closed (swiped away, or the phone restarts) until it's opened again. Directions and a started pursuit switch the service to precise GPS every second, and back to duty after.
 

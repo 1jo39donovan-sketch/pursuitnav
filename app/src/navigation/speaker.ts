@@ -9,6 +9,7 @@ import { later } from "../location/fixClock";
 import { store } from "../storage/store";
 import {
   playEmerClips,
+  playEmerInOne,
   playPromptClip,
   playPromptClips,
   prepareClips,
@@ -383,6 +384,8 @@ export async function announceEmer(
   clips: readonly string[] | null,
   spoken: string,
   beeps: () => Promise<void> = async () => {},
+  /** The beeps' file, to play in one go with the words on a locked Android phone. */
+  beepsFile?: number,
 ) {
   stopAll();
   // From here on, only hush() stops the beeps.
@@ -392,9 +395,15 @@ export async function announceEmer(
   // Loaded while the beeps play, so the callsign follows them without a wait.
   if (clips) prepareClips(clips);
   try {
-    await beeps();
+    const whole = clips && beepsFile != null ? playEmerInOne(beepsFile, clips) : null;
+    if (whole) result = await whole;
     if (run !== emerRun) return;
-    if (clips) result = await playEmerClips(clips);
+    // The usual way, also if that failed part-way: better twice than not at all.
+    if (!whole || result === "failed") {
+      await beeps();
+      if (run !== emerRun) return;
+      if (clips) result = await playEmerClips(clips);
+    }
   } finally {
     if (run === emerRun) emerPlaying = false;
   }

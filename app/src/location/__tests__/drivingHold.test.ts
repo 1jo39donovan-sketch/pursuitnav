@@ -75,8 +75,10 @@ it("a start or stop that failed is put right at the next check", async () => {
     if (!works) throw new Error("not now");
     calls.push(name);
   };
-  const h = drivingHolds({ start: act("start"), stop: act("stop") });
+  let failures = 0;
+  const h = drivingHolds({ start: act("start"), stop: act("stop"), failed: () => void failures++ });
   await h.hold(DUTY);
+  expect(failures).toBe(1);
   expect(h.running).toBe(false);
   works = true;
   await h.check();
