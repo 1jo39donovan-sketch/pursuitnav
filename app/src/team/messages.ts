@@ -174,6 +174,17 @@ export function cautionLine(m: TeamMessage): string {
   return [tag, text].filter(Boolean).join(". ") || m.place?.label || "Caution";
 }
 
+/** Up to this many cautions at a destination are simply listed; more get a count and types first. */
+export const CAUTIONS_WITHOUT_SCROLL = 3;
+
+/** Every type among these cautions, so none goes unseen in a long list: "Weapons, Dangerous dog ×2, 1 other". */
+export function cautionTypes(cautions: readonly TeamMessage[]): string {
+  const count = (tag: CautionTag | undefined) => cautions.filter((m) => m.tag === tag).length;
+  const typed = CAUTION_TAGS.filter((t) => count(t.id) > 0).map((t) => (count(t.id) > 1 ? `${t.label} ×${count(t.id)}` : t.label));
+  const other = count(undefined);
+  return [...typed, ...(other ? [`${other} other`] : [])].join(", ");
+}
+
 /** What's spoken when a message arrives: short, never the whole note at length. */
 export function spokenArrival(m: TeamMessage): string {
   const tag = cautionTagLabel(m.tag);

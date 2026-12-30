@@ -66,7 +66,7 @@ Order matters: move the Expo project to OPSVALE's Expo organisation first, so th
       - Variable `APPLE_TEAM_ID`: from developer.apple.com → Account → Membership.
       - Secret `ASC_API_KEY_P8`: the whole `.p8` file, including the BEGIN and END lines.
 
-After this, **Actions → Store builds** (platform `ios`, send to stores ticked) builds with `eas build -p ios --profile production --auto-submit` and sends it to TestFlight. If a certificate or profile has expired, the key lets Expo repair it in CI; if that fails, run step 4 again.
+After this, **Actions → Store builds** (platform `ios`, send to stores ticked) builds with `eas build -p ios --profile production --auto-submit` and sends it to TestFlight. If a certificate or profile has expired, the key lets Expo repair it in CI; if that fails, run step 4 again. With **outside testers** ticked (it is unless you untick it), the build also goes to the TestFlight group "BlueRoute External": Apple's beta review, if it wants one, then the testers are told. Write what they should try in `store/what-to-test.txt` first.
 
 **Build numbers** are kept by Expo (`appVersionSource: remote`, `autoIncrement`), not by `ios.buildNumber` in app.json. Version stays 1.0.0 until it's changed in app.json.
 
@@ -171,7 +171,7 @@ navigation,satnav,route planner,bus lane,bus gate,postcode,address,callsign,purs
 > Speed, the road's speed limit (or "—" when it isn't known, never a guess), road name, heading, area, next junction and where you're heading, with a heading-up map. It updates every second and keeps the screen awake.
 >
 > TEAM SESSIONS (OPTIONAL)
-> Share a code with your team and see each other on the map while the app is open. Send a colleague or the whole team a place to go, a caution or a short note. Positions and messages are end-to-end encrypted, so the server can't read them, and the team is deleted with everything in it 12 hours after it starts. It doesn't replace your radio or any official system.
+> Join your team once, or share a code for one job, and see each other on the map while the app is open. Send a colleague or the whole team a place to go, a caution or a short note. Positions and messages are end-to-end encrypted, so the server can't read them, and they're deleted within 12 hours. It doesn't replace your radio or any official system.
 >
 > LOG
 > Every search and route you pick stays on your phone until you clear it.
@@ -202,7 +202,7 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
 > The demo drive simulates a drive in north London, so search, routes, turn-by-turn and the Pursuit tab all work. It can also be turned on or off in Account, opened from the Session tab. For example, search "Caledonian Road" or "N7", pick a result and tap Go.
 >
 > TEAM SESSIONS AND MESSAGES (OPTIONAL)
-> On the Session tab, open Team and tap "Start a team". With one device you can try "Send a note" (a callsign is needed to send); it appears in the list there. With a second device, join with the team code: positions show on the map, and a note or a place sent to that device's callsign pops up as a card. Messages are end-to-end encrypted with the team code, and the server deletes them within 12 hours.
+> On the Session tab, open Team and tap "Start a team". Name it and tap "Start permanent team", or "Start 12-hour team" for one joined with a code. With one device you can try "Send a note" (a callsign is needed to send); it appears in the list there. With a second device, join a 12-hour team with its code (or a permanent one with an invite, then tap "Let in" on the first device): positions show on the map, and a note or a place sent to that device's callsign pops up as a card. Messages are end-to-end encrypted, and the server deletes them within 12 hours.
 >
 > LOCATE, EMER AND AREA SEARCHES (IN DEVELOPMENT, OPTIONAL)
 > In a team, Locate asks a colleague's device for its position (they're told, and can turn it off in Account). EMER, on the Session tab, sends an emergency location to the team (it can't be sent until the user has put in a callsign and started or joined a team, and the button says so): tap it for the choices, then hold the red button for 2 seconds. Every team device with BlueRoute open shows a full-screen alert with three beeps and the callsign spoken, and anyone can stand it down. It is marked in the app and the terms as in development, and not an emergency service or a replacement for a radio. An area search draws the roads driven by units who joined. All three work while BlueRoute is open, and while signed on in a team with the screen locked (on Android a "BlueRoute: on duty" notification shows; on iPhone iOS shows that location is in use). There is no "all the time" location. On iPhone an EMER also sends a push notification, if the user allows them: it always says "Team alert: open BlueRoute", and the app works without it.
@@ -214,7 +214,7 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
 > Location is used only while the app is in use (When In Use permission). Turn-by-turn guidance and a started pursuit need the current position; they keep going with the screen locked until you finish (Android shows a notification, iPhone its location indicator). Signed on in a team, the app also keeps team alerts and position sharing going with the screen locked, until the user signs off or leaves the team. That is what the "location" background mode is for; the "audio" background mode plays spoken directions and team alerts while the screen is locked. Nothing is tracked when the app is closed.
 >
 > DATA
-> No accounts, ads or third-party analytics. Route requests are processed and not kept. Search text is held in memory on the server for up to 24 hours to speed up repeat searches, with no ID, IP address or position. Map tiles come from OpenFreeMap, which sees which part of the map is shown. Each request carries a random install ID and the app version, used only to count daily totals; the install ID can be reset, or switched off in Account > Privacy and data ("Count my usage"). Team sessions (positions and team messages) are optional, need a shared team code, and are end-to-end encrypted; the server deletes each team, with everything in it, 12 hours after it starts.
+> No accounts, ads or third-party analytics. Route requests are processed and not kept. Search text is held in memory on the server for up to 24 hours to speed up repeat searches, with no ID, IP address or position. Map tiles come from OpenFreeMap, which sees which part of the map is shown. Each request carries a random install ID and the app version, used only to count daily totals; the install ID can be reset, or switched off in Account > Privacy and data ("Count my usage"). Team sessions (positions and team messages) are optional, are joined by a code or an invite, and are end-to-end encrypted; the server deletes positions and messages within 12 hours. For a permanent team it keeps the membership (random member IDs, with sealed callsigns) until the user leaves or 90 days unused.
 >
 > INDEPENDENCE
 > BlueRoute is independent. It is not made, approved or endorsed by any emergency service or other public body, and is not affiliated with one. Police stations are shown by their own name only.
@@ -226,7 +226,7 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
 
 **Apple**
 
-- **Age rating** (questionnaire): answer **None / No** to every question except messaging. Team messages (16 Nov 2026) let people who share a team code send each other short notes and places, so answer **Yes** to "messaging and chat" (and user-generated content if the form asks it separately). Unrestricted web access: **No**. Check the result Apple shows; it may move above 4+, which is fine for an 18+ audience.
+- **Age rating** (questionnaire): answer **None / No** to every question except messaging. Team messages (16 Nov 2026) let people in the same team send each other short notes and places, so answer **Yes** to "messaging and chat" (and user-generated content if the form asks it separately). Unrestricted web access: **No**. Check the result Apple shows; it may move above 4+, which is fine for an 18+ audience.
 - **Encryption** (export compliance): already answered in the app (`ITSAppUsesNonExemptEncryption: false`), so App Store Connect won't ask. The app uses HTTPS and, for team sessions, standard published ciphers to protect users' own data; nothing proprietary. If Apple does ask, say it uses only standard encryption and no proprietary algorithms.
 - **Content rights**: "Does your app contain, show, or access third-party content?" **Yes**, and confirm you have the rights: OpenStreetMap (ODbL), Ordnance Survey OpenData (Open Government Licence) TfL open data and National Highways' Transport Data Feeds (their terms, based on OGL v2.0; credited in the app).
 - **Advertising identifier (IDFA)**: **No**.
@@ -276,6 +276,8 @@ What leaves the phone, checked against the code on 26 November 2026:
 | Random install ID, app version, counts of routes, sessions, timeouts | BlueRoute server | Daily totals; salted hashes deleted when the day or week ends | **Collected** (Device ID, Product interaction, Diagnostics), not linked |
 | Expo's update check: runtime version, platform, random update ID | Expo (works for us) | Expo's own terms | **Collected** (Device ID), not linked |
 | Team sessions: callsign, position, track | Other team members, through the server | Sealed, in memory, up to 12 hours | Not collected: end-to-end encrypted, the server can't read it |
+| Permanent teams: a random member ID, which team it's in, admin or not, the day last used | BlueRoute server | Until the user leaves, or 90 days unused | **Collected** (User ID), not linked: update Apple's and Google's forms before the release that has it |
+| Permanent teams: the team's name and callsigns | Other team members, through the server | Sealed, as above | Not collected: end-to-end encrypted, the server can't read it |
 | Team messages: a place, a caution, a note | Other team members, through the server | Sealed, in memory, 12 hours at most | Not collected: end-to-end encrypted, the server can't read it |
 | Learning: per-road timings | BlueRoute server | Totals per road | **Not yet**: switched off on the server (`LEARNING` not set). See below |
 | Map tiles: which part of the map is shown (so roughly where), and the phone's IP address | OpenFreeMap, a free public map service (not under contract to us) | OpenFreeMap's own policy | **Shared** (Approximate location), to be safe: see Google below. Not if the map is served from the BlueRoute server instead |

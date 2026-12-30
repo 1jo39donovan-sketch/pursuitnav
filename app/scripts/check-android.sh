@@ -27,7 +27,14 @@ open_app() {
   if grep -q "Process: $app" <<<"$log"; then fail "BlueRoute crashed"; fi
 }
 
-adb root >/dev/null; sleep 3; adb wait-for-device
+# Just after start-up the emulator can drop this connection ("unable to connect
+# for root: closed"), so it's asked again until the shell really is root.
+for _ in 1 2 3 4 5 6; do
+  adb root >/dev/null 2>&1 || true
+  sleep 3; adb wait-for-device
+  [ "$(adb shell id -u 2>/dev/null | tr -d '\r')" = 0 ] && { root=1; break; }
+done
+[ "${root:-}" = 1 ] || fail "Couldn't get root on the emulator"
 # No network: a check mustn't reach the live server, or count as an install.
 adb shell cmd connectivity airplane-mode enable
 for _ in 1 2 3 4 5; do adb shell ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 || { offline=1; break; }; sleep 2; done

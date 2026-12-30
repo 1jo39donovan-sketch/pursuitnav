@@ -5,6 +5,7 @@ import type { AudioPlayer } from "expo-audio";
 import { Platform } from "react-native";
 
 import { later, timersStopped } from "../location/fixClock";
+import { prepareClips } from "./clipPlayer";
 import { addStopHook } from "./speaker";
 
 export const BEEPS = require("../../assets/sounds/emer-beeps.wav");
@@ -37,6 +38,8 @@ export function readyEmerSound() {
   } catch {
     // Loaded when an EMER comes instead.
   }
+  // The voice too, for the callsign after them.
+  if (Platform.OS !== "web") prepareClips([]);
 }
 // The web app: loaded on the first tap, with the voice's clips.
 if (Platform.OS === "web") {

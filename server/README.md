@@ -13,11 +13,13 @@ Each route has `durationS`, `distanceM`, `shape` (`[lng, lat]` points) and turn-
 
 `POST /v1/follow` with `{"from": {...}, "track": [[lng, lat], ...]}` returns `{"route", "joinedAtM"}`: a colleague's way in, from here (team sessions). The route lists restrictions like a blue-light route; a track that goes the wrong way down a one-way street is refused (422 `follow-refused`).
 
-`PUT /v1/teams/:teamId/members/:memberId` `{token, blob}`, `GET /v1/teams/:teamId`, `DELETE …/members/:memberId` `{token}`: team sessions. Blobs are sealed on the phones; the server keeps them (with a saved copy on its own disk) until the team ends, 12 hours after it starts.
+`PUT /v1/teams/:teamId/members/:memberId` `{token, blob}`, `GET /v1/teams/:teamId`, `DELETE …/members/:memberId` `{token}`: team sessions. Blobs are sealed on the phones; the server keeps them (with a saved copy on its own disk) until the team ends, 12 hours after it starts (for a permanent team, below, 12 hours after a phone last used it).
 
 `GET /v1/teams/:teamId` and `GET …/wait` are for the team's members: `Authorization: Bearer <memberId>.<token>`. App versions from before this send no header; while a phone running one is in a team, requests without the header are still answered for that team (`checkReader` in `src/teams.ts`). Once no such versions are in use, that allowance can go.
 
 `POST /v1/teams/:teamId/move` `{memberId, token, to, keep, sealedCode, before}`: changes the team's code, or removes someone. Only for the member that started the team. The team moves to the ID `to` with the members in `keep`; each of them gets `sealedCode` (the new code, sealed with the old one) the next time it loads the old ID. Safe to send twice.
+
+`/v1/standing/:id` (`GET`, `PUT`, `DELETE`) and under it `/invites`, `/asks/:memberId`, `/members/:memberId/admin`, `/members/:memberId/remove` and `/me`, with `/v1/standing-invites` for the person joining: permanent teams. Only the membership is kept (`src/standing.ts`, saved to `STANDING_FILE`): random member IDs with hashed tokens, admins, the day last used, and sealed names, callsigns and keys. What the team shares goes through `/v1/teams` above and is kept 12 hours at most. 30 changes a minute per IP. Details: `docs/TEAM_SHARING.md`.
 
 `POST /v1/teams/:teamId/messages` `{memberId, token, blob, keepMs?}` and `DELETE …/messages/:messageId` `{memberId, token}`: team messages (a place to go, a caution, a note). Sealed on the sender's device like member blobs; only a member can post, only the sender can withdraw; kept in memory for at most 12 hours (`keepMs` is capped) and returned to members in `GET /v1/teams/:teamId` as `messages`.
 

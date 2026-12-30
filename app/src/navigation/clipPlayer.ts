@@ -14,6 +14,7 @@ import { later, timersStopped } from "../location/fixClock";
 import { store } from "../storage/store";
 import { AAC_PRIMING_SAMPLES, CLIP_MIN_SAMPLES, joinStartsMs, STOP_RAMP_S } from "./clipJoin";
 import { CLIP_SAMPLE_RATE, CLIP_SAMPLES } from "./clipLengths";
+import type { JoinedClip } from "./joinedClip";
 import { clipForText, isRecorded, recordedVoiceOf, type RecordedVoice } from "./clips";
 
 /** Session → Account → Map and voice: "Natural recorded prompts" (on unless turned off). */
@@ -102,11 +103,27 @@ const players = new Map<string, AudioPlayer>();
 /** Clips playing now, so they can be stopped (mute, navigation ending, an urgent prompt, an EMER). */
 const playing = new Set<{ stop: (cancelled: boolean) => void }>();
 
-/** For tests: stand-ins for the audio module and the clips' files. */
+/** Makes a prompt's words into one file on the phone (joinedClip.ts). Null on the web, and in tests unless given. */
+type Joiner = typeof import("./joinedClip").joinedClip;
+let joiner: Joiner | null | undefined;
+function wordJoiner(): Joiner | null {
+  if (platformOs === "web") return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    if (joiner === undefined) joiner = (require("./joinedClip") as typeof import("./joinedClip")).joinedClip;
+  } catch {
+    joiner = null;
+  }
+  return joiner ?? null;
+}
+
+/** For tests: stand-ins for the audio module, the clips' files and the joiner. */
 export function setAudioForTests(
   module: AudioModule | null,
   clipSources: Record<RecordedVoice, Record<string, number>> | null,
+  join: Joiner | null = null,
 ) {
+  joiner = module ? join : undefined;
   audio = module;
   audioFaked = module != null;
   files = clipSources;
@@ -117,7 +134,7 @@ export function setAudioForTests(
 
 /** How often an Android player reports how far it has got: often enough to end a word on time with the screen locked. */
 const STATUS_MS = 50;
-function createPlayer(source: number): AudioPlayer {
+function createPlayer(source: number | string): AudioPlayer {
   if (platformOs === "android") return audioModule().createAudioPlayer(source, { updateInterval: STATUS_MS });
   // iPhone: otherwise each word ending switches the phone's sound off 0.1 s
   // later unless another is already heard, which could cut into the next word.
@@ -383,7 +400,7 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
  * by one, each word waited while a position was dealt with, and an EMER took
  * 18 s instead of 5 (Android emulator, 30 Dec 2026). Null if it can't start.
  */
-function playList(sources: number[], samples: (number | undefined)[], maxMs: number): Promise<JoinResult> | null {
+function playList(sources: (number | string)[], samples: (number | undefined)[], maxMs: number): Promise<JoinResult> | null {
   let list: AudioPlaylist;
   try {
     const made = audioModule().createAudioPlaylist?.({ sources });
@@ -429,6 +446,100 @@ function playList(sources: number[], samples: (number | undefined)[], maxMs: num
   });
 }
 
+/** The voice's file is read and the words joined within this, or they're played one by one. */
+const JOIN_MAX_MS = 700;
+
+/** The words as one file, or null if that isn't possible in time. "cancelled" if stopped meanwhile. */
+function joinInTime(join: Joiner, voice: RecordedVoice, keys: readonly string[]): Promise<JoinedClip | null | "cancelled"> {
+  return new Promise((resolve) => {
+    let cancelLimit = () => {};
+    const finish = (r: JoinedClip | null | "cancelled") => {
+      cancelLimit();
+      playing.delete(entry);
+      resolve(r);
+    };
+    const entry = { stop: (cancelled: boolean) => finish(cancelled ? "cancelled" : null) };
+    playing.add(entry);
+    cancelLimit = later(() => finish(null), JOIN_MAX_MS);
+    join(voice, keys).then(finish, () => finish(null));
+  });
+}
+
+/**
+ * Plays a prompt joined into one file: nothing starts between its words, so
+ * they run on as recorded, locked or not. "failed" if it errors or gets no
+ * further for `maxMs`: say it with the voice.
+ */
+function playFile(clip: JoinedClip, maxMs: number): Promise<JoinResult> {
+  return new Promise<JoinResult>((resolve) => {
+    let p: AudioPlayer;
+    try {
+      p = createPlayer(clip.uri);
+    } catch {
+      return resolve("failed");
+    }
+    let over = false;
+    let sub: { remove: () => void } | undefined;
+    let cancelCheck = () => {};
+    const finish = (r: JoinResult) => {
+      if (over) return;
+      over = true;
+      cancelCheck();
+      playing.delete(entry);
+      try {
+        sub?.remove();
+      } catch {
+        // Already gone.
+      }
+      if (r === "cancelled") fadeOutPlayer(p);
+      else if (r === "failed")
+        try {
+          p.pause();
+        } catch {
+          // Already stopped.
+        }
+      // After any 5 ms fade has finished with it.
+      later(() => {
+        try {
+          p.remove();
+        } catch {
+          // Already gone.
+        }
+      }, 50);
+      resolve(r);
+    };
+    const entry = { stop: (cancelled: boolean) => finish(cancelled ? "cancelled" : "failed") };
+    playing.add(entry);
+    const position = () => {
+      try {
+        return p.currentTime || 0;
+      } catch {
+        return 0;
+      }
+    };
+    // Given up on when it gets no further, not after its whole length: an
+    // EMER that never starts must reach the voice quickly.
+    const watch = (from: number) => {
+      cancelCheck = later(() => {
+        const at = position();
+        if (at * 1000 >= clip.ms - 100) finish("played");
+        else if (at <= from) finish("failed");
+        else watch(at);
+      }, maxMs);
+    };
+    try {
+      sub = p.addListener("playbackStatusUpdate", (s: AudioStatus) => {
+        if (s.error) finish("failed");
+        else if (s.didJustFinish) finish("played");
+      });
+      p.play();
+      watch(0);
+    } catch {
+      finish("failed");
+    }
+  });
+}
+
 /**
  * An EMER's beeps and words as one list, on Android with the screen locked, so
  * nothing the app does can come between them. Null anywhere else, or if it
@@ -444,7 +555,17 @@ export function playEmerInOne(beeps: number, keys: readonly string[]): Promise<E
   } catch {
     return null;
   }
-  return playList([beeps, ...(sources as number[])], [undefined, ...keys.map((k) => CLIP_SAMPLES[voice]?.[k])], EMER_CLIP_MAX_MS);
+  const byWord = () =>
+    playList([beeps, ...(sources as number[])], [undefined, ...keys.map((k) => CLIP_SAMPLES[voice]?.[k])], EMER_CLIP_MAX_MS);
+  const join = wordJoiner();
+  if (!join) return byWord();
+  return joinInTime(join, voice, keys).then((clip) => {
+    if (clip === "cancelled") return clip;
+    const run = clip
+      ? playList([beeps, clip.uri], [undefined, (clip.ms / 1000) * CLIP_SAMPLE_RATE], EMER_CLIP_MAX_MS)
+      : byWord();
+    return run ?? "failed";
+  });
 }
 
 /**
@@ -454,6 +575,32 @@ export function playEmerInOne(beeps: number, keys: readonly string[]): Promise<E
  *
  * - Web app: every word scheduled up front, sample-accurate, each cut to its
  *   exact length and overlapping the one before by 5 ms (webClips.ts).
+ * - Phone: the words are joined into one file first (joinedClip.ts), exactly
+ *   as the web app joins them, and played by one player. Only if that can't
+ *   be made: playWords, below.
+ */
+function playJoined(
+  keys: readonly string[],
+  voice: RecordedVoice,
+  maxMs: number,
+  silent: boolean,
+): Promise<JoinResult> | null {
+  const join = wordJoiner();
+  if (!join || !keys.length || keys.some((k) => clipFiles()[voice]?.[k] == null)) return playWords(keys, voice, maxMs, silent);
+  try {
+    void audioModule().setAudioModeAsync(AUDIO_MODE);
+  } catch {
+    return null;
+  }
+  return joinInTime(join, voice, keys).then((clip) => {
+    if (clip === "cancelled") return clip;
+    return clip ? playFile(clip, maxMs) : (playWords(keys, voice, maxMs, silent) ?? "failed");
+  });
+}
+
+/**
+ * The web app's joined words, and the phone's when they couldn't be made one file.
+ *
  * - Phone: each word's player is started on a timer, 5 ms before the one
  *   before ends by its exact length (clipLengths.ts), rather than after it
  *   reports finishing. Close, but not sample-accurate: a phone's timers and
@@ -465,7 +612,7 @@ export function playEmerInOne(beeps: number, keys: readonly string[]): Promise<E
  *   as one list (playList). If it locks part-way through, each word left
  *   starts when the one before reports finishing.
  */
-function playJoined(
+function playWords(
   keys: readonly string[],
   voice: RecordedVoice,
   maxMs: number,
@@ -658,8 +805,8 @@ export function playPromptClips(keys: readonly string[], done: () => void, faile
 }
 
 /**
- * Starts loading clips now, so they play without a wait later: an EMER's
- * callsign is loaded while its beeps play.
+ * Gets clips ready now, so they play without a wait later: an EMER's
+ * callsign is joined while its beeps play. With none, only the voice is loaded.
  */
 export function prepareClips(keys: readonly string[], voice: RecordedVoice = recordedVoice()) {
   if (!naturalPromptsOn()) return;
@@ -669,7 +816,9 @@ export function prepareClips(keys: readonly string[], voice: RecordedVoice = rec
     web.preloadWeb(sources);
     return;
   }
-  for (const k of keys) playerFor(k, voice);
+  const join = wordJoiner();
+  if (join) void join(voice, keys);
+  else for (const k of keys) playerFor(k, voice);
 }
 
 /**

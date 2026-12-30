@@ -13,7 +13,7 @@ For a force's IT security team, data protection officer (DPO) or information man
 | Analytics | No third-party analytics or advertising SDKs. Anonymous daily counts only (see "Usage counts") |
 | Where data lives | Searches, the log, settings and saved spots stay on the phone. The server keeps no positions, addresses or request logs |
 | Server | One virtual server at Hetzner (EU: Germany or Finland), run by OPSVALE LTD. HTTPS only |
-| Team sessions | Opt-in. End-to-end encrypted (XChaCha20-Poly1305) with a key from the team code. The server holds only sealed data, in memory, with a saved copy on its own disk so a restart doesn't break up a team; deleted when the team ends (12 hours at most) |
+| Team sessions | Opt-in. End-to-end encrypted (XChaCha20-Poly1305) with a key from the team code. The server holds only sealed data, in memory, with a saved copy on its own disk so a restart doesn't break up a team; deleted when the team ends (12 hours at most). A permanent team keeps who's in it (random member IDs, sealed names and callsigns) until they leave or 90 days unused; what it shares is still deleted within 12 hours |
 | Background location | No "all the time" permission. While navigating, in a pursuit, or signed on in a team, the phone apps keep using location with the screen locked: Android shows a notification, iPhone its location indicator. It stops when the user finishes, signs off or closes the app |
 | Push notifications | iPhone only, for an EMER while signed on in a team, if the user allows them. Sent through Apple with fixed wording: no callsign, place or team |
 | Platforms | Android app (`com.blueroute.patrol`: a test APK now, Google Play once OPSVALE's developer account exists); iPhone app (same ID: built and checked weekly, App Store once the Apple account exists); web app at https://bluerouteapp.com/app for desks |
@@ -40,7 +40,8 @@ It does **not** ask for background ("all the time") location, contacts, camera, 
 | Which part of the map is on screen (map tiles) | OpenFreeMap (tiles.openfreemap.org), a free public map service, directly from the phone. It sees the phone's IP address | Not by us; OpenFreeMap's own terms apply |
 | Satellite or OS map tiles, if chosen | BlueRoute server, which fetches them from Esri or Ordnance Survey itself | No |
 | Random install ID and app version, on each request | BlueRoute server | Only as salted hashes, for daily and weekly unique counts; the salts are deleted when the day or week ends. Can be reset or switched off (Account → Privacy and data) |
-| Team position and messages (opt-in) | Other team members, through the server | Sealed (unreadable to the server), in memory: messages up to 12 hours, a member's entry until they leave or a day after they stop sharing, the team a week at most |
+| Team position and messages (opt-in) | Other team members, through the server | Sealed (unreadable to the server), in memory: messages up to 12 hours, positions and drives until the member leaves, 12 hours at most |
+| Permanent team membership (opt-in) | BlueRoute server | Random member ID, team ID, admin or not, day last used; team name, team key, callsigns and phone keys sealed. Until the member leaves or is removed, the team is ended, or 90 days unused |
 | App update check | Expo's update service (u.expo.dev) | Sends the app's runtime version, platform and a random update ID; Expo sees the IP address like any website |
 | Journey-time learning | BlueRoute server | **Off** (needs the crew to turn it on; switched off on the server too). If on: road IDs and times only, no positions, held back and mixed |
 
@@ -93,7 +94,7 @@ Points a DPIA will want, with BlueRoute's answers:
 |---|---|
 | Personal data processed by the server | Device position and destination, typed addresses, in memory only to answer the request; a hashed install ID for daily counts. Team data only in sealed form |
 | Special category or criminal offence data | Not collected by design. Typed addresses could relate to an incident; they are not stored server-side (24-hour in-memory cache without any identifier). Team messages could contain such data if a crew types it in; they are end-to-end encrypted and deleted within 12 hours, and the terms tell crews to send only what their service allows |
-| Retention | None for positions and addresses; 24 hours in memory for searches; 12 hours for team messages; a week at most for teams; daily and weekly count hashes deleted when the period ends |
+| Retention | None for positions and addresses; 24 hours in memory for searches; 12 hours for team positions and messages; permanent team membership until the member leaves or 90 days unused; daily and weekly count hashes deleted when the period ends |
 | International transfers | Server in the EU (Hetzner, Germany or Finland), covered by the UK's adequacy regulations for the EU. Map tiles from OpenFreeMap; update checks to Expo (US) |
 | Data subject rights | Nothing on the server is linked to a person. Data on the phone is under the officer's control (clear the log, uninstall) |
 | Security | As above: HTTPS, no request logs, end-to-end encrypted team data, secrets server-side only |

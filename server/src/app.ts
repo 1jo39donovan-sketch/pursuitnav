@@ -24,6 +24,8 @@ import { PlacesError, type PlacesClient } from "./places.js";
 import { FollowWrongWayError, planFollow } from "./follow.js";
 import { NoSafeRouteError, planRoutes } from "./plan.js";
 import { pursuitInfo } from "./pursuit.js";
+import { StandingStore } from "./standing.js";
+import { standingRoutes } from "./standingRoutes.js";
 import {
   MAX_AWAY,
   MAX_BLOB_CHARS,
@@ -159,9 +161,11 @@ export function buildApp(
   nearestDoor?: NearestDoor,
   /** What's at a point (door, road, postcode), for "Where am I"; left out without our own Nominatim. */
   whereIs?: WhereIs,
+  standing: StandingStore = new StandingStore(teams),
   /** Door numbers officers add, and what the map already has at a point; off without them. */
   doors?: { store: DoorStore; at: (lat: number, lng: number) => Promise<{ number: string | null; road: string | null }> },
 ): FastifyInstance {
+  teams.standing = standing;
   // Requests carry officers' positions and control-room addresses, so the
   // API never logs requests or bodies; only failures, without their payloads.
   const app = Fastify({
@@ -174,7 +178,10 @@ export function buildApp(
 
   // Ended teams are deleted on time (12 hours after they start), even with
   // no requests coming in.
-  const teamSweeper = setInterval(() => teams.sweepNow(), 60_000);
+  const teamSweeper = setInterval(() => {
+    teams.sweepNow();
+    standing.sweep();
+  }, 60_000);
   teamSweeper.unref();
   app.addHook("onClose", async () => clearInterval(teamSweeper));
 
@@ -989,6 +996,8 @@ export function buildApp(
       }
     },
   );
+
+  standingRoutes(app, standing, perMinute);
 
   return app;
 }

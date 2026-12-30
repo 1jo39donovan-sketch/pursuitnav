@@ -55,6 +55,8 @@ export interface ServerConfig {
   teamsFile?: string;
   /** SQLite file for door numbers officers add (doors.ts). */
   doorsDb?: string;
+  /** Where permanent teams are saved: who's in them (random IDs) and sealed data, for as long as they're used. */
+  standingFile?: string;
   /** Push alerts to iPhones (push.ts): off unless the key, its ID and the Apple team ID are all set. */
   apns?: { key: string; keyId: string; teamId: string; topic: string };
   /** Bearer token for GET /stats; the endpoint is off without one. */
@@ -123,6 +125,7 @@ export function loadConfig(): ServerConfig {
     usageDb: process.env.USAGE_DB ?? "/data/usage/usage.sqlite",
     teamsFile: process.env.TEAMS_FILE ?? "/data/teams/teams.json",
     doorsDb: process.env.DOORS_DB ?? "/data/doors/doors.sqlite",
+    standingFile: process.env.STANDING_FILE ?? "/data/teams/standing.json",
     apns: apns(),
     statsToken: process.env.STATS_TOKEN || undefined,
     version: process.env.VERSION || undefined,

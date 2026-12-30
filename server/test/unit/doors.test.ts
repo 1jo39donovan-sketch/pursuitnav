@@ -119,7 +119,7 @@ const matcher = { locate: async () => [{ names: ["Grantbridge Street"] }, { name
 const store = new DoorStore();
 const [A1, B1] = [store.newCode(), store.newCode()];
 const app = (at?: DoorAt) =>
-  buildApp(config, {} as Router, undefined, matcher, undefined, undefined, undefined, undefined, undefined, undefined,
+  buildApp(config, {} as Router, undefined, matcher, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     at && { store, at });
 const post = (a: ReturnType<typeof app>, payload: object, url = "/v1/doors") => a.inject({ method: "POST", url, payload: url === "/v1/doors" ? { road: "Devonia Road", ...payload } : payload });
 

@@ -156,7 +156,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
             style={styles.input}
           />
           <Text style={styles.small}>
-            Everyone with the team code can read it. Encrypted, and deleted within 12 hours. Only send what your
+            Everyone in the team can read it. Encrypted, and deleted within 12 hours. Only send what your
             organisation allows. Not for anything urgent: it can be late or not arrive.
           </Text>
           {state.status === "error" && <Text style={styles.error}>{state.error}</Text>}

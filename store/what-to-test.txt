@@ -1,0 +1,3 @@
+The voice should now run smoothly: join a team, get a colleague to send an EMER and a note, and listen with the phone unlocked and locked. Directions too.
+
+Please tell us about anything that sounds wrong or doesn't arrive.

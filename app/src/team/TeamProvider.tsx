@@ -37,7 +37,9 @@ import { deliverOnce, EMER_UNCONFIRMED, failedText, newRequestId, PENDING_MS, se
 import { ageText, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
+import { SIGN_OFF_AFTER_MS, signOffDue, type SavedStanding } from "./standing";
 import { usePushAlerts } from "./usePushAlerts";
+import { useStanding, type StandingActions, type StandingState } from "./useStanding";
 import { onDuty as onDutyNow, signedOffValue, startsSignedOff } from "./duty";
 import { SETUP_DONE_KEY } from "../setup/steps";
 import { noTeamAnswer, REJOIN_TRIES } from "./rejoin";
@@ -138,7 +140,11 @@ export interface TeamContact {
 // never makes a team: only "Start a team" does.
 export type TeamStatus = "off" | "connecting" | "live" | "offline" | "notfound" | "ended";
 
-interface TeamValue {
+interface TeamValue extends StandingActions {
+  /** The permanent team this phone is in, or waiting to be let into. */
+  standing: StandingState | null;
+  /** Members of the permanent team signed on now, by ID. */
+  online: ReadonlySet<string>;
   /** The team code, formatted for sharing; null when not in a team. */
   code: string | null;
   status: TeamStatus;
@@ -232,8 +238,8 @@ interface TeamValue {
   /** Gives the team a new code and moves everyone to it, without `remove` if given. Throws if it isn't done. */
   changeCode: (remove?: TeamPhone) => Promise<void>;
   create: () => void;
-  /** Joins with a code as typed. False if it isn't a team code. */
-  join: (typed: string) => boolean;
+  /** Joins with a code or an invite, as typed or pasted. False if there isn't one in it; throws if it can't be used. */
+  join: (typed: string) => Promise<boolean>;
   leave: () => void;
 }
 
@@ -319,6 +325,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     return off;
   });
   const signedOffRef = useRef(signedOff);
+  // Whether the crew has been told it's about to be signed off, and is in an EMER (so isn't).
+  const signOffSaid = useRef(false);
+  const inEmer = useRef(false);
   useEffect(() => {
     signedOffRef.current = signedOff;
   }, [signedOff]);
@@ -329,7 +338,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, []);
   // Locate, EMER and area searches (team/signals.ts).
   const [signals, setSignals] = useState<Signal[]>([]);
+  const [online, setOnline] = useState<ReadonlySet<string>>(() => new Set());
   const [notices, setNotices] = useState<{ id: string; text: string; at: number; kind?: "located" | "info" }[]>(
+    [],
+  );
+  const notify = useCallback(
+    (text: string) => setNotices((n) => [{ id: `note:${newRequestId()}`, text, at: Date.now(), kind: "info" }, ...n]),
     [],
   );
   // EMER alerts put away, kept on the phone: a reload or restart doesn't sound one again.
@@ -397,7 +411,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!code || !storageFailed()) return;
     const id = "secure-storage";
-    const text = "Couldn't save your team securely on this phone. Keep the team code: you may need it if BlueRoute closes.";
+    const text = "Couldn't save your team securely on this phone. You may need to join again if BlueRoute closes.";
     const t = setTimeout(
       () => setNotices((n) => [{ id, text, at: Date.now(), kind: "info" }, ...n.filter((x) => x.id !== id)]),
       0,
@@ -458,6 +472,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // Whether this phone started the team. Its shares (re)make the team, so
   // the team comes back if the server restarts; nobody else's can.
   const starter = useRef(store.getSetting("teamStarter") === "1");
+  // A permanent team: it has no end time, and the server always has it.
+  const lasting = useRef(store.getSetting("teamLasting") === "1");
+  const loadStanding = useRef<() => Promise<unknown> | void>(() => {});
+  const standingRev = useRef<(rev: number) => void>(() => {});
   // Codes the team had before this one, and their keys: messages sent before a change open with them.
   const [firstEarlier] = useState(() => (code ? parseIds(getSecret("teamEarlierCodes")) : []));
   const earlierCodes = useRef<string[]>(firstEarlier);
@@ -509,17 +527,19 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       });
   }, [code, fix, sharing.share]);
 
-  const enter = useCallback((normalised: string, started: boolean) => {
+  const enter = useCallback((normalised: string, started: boolean, standing?: SavedStanding) => {
+    lasting.current = !!standing;
+    store.setSetting("teamLasting", standing ? "1" : "");
     starter.current = started;
     seen.current = false;
     store.setSetting("teamSeen", "");
     remake.current = false;
     remakeTries.current = 0;
     store.setSetting("teamStarter", started ? "1" : "");
-    me.current = {
-      memberId: randomHex(random, 16),
-      token: randomHex(random, 24),
-    };
+    me.current = standing
+      ? { memberId: standing.memberId, token: standing.token }
+      : { memberId: randomHex(random, 16), token: randomHex(random, 24) };
+    setOnline(new Set());
     setSecret("teamCode", normalised);
     store.setSetting("teamMember", me.current.memberId);
     setSecret("teamToken", me.current.token);
@@ -567,23 +587,47 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     [setEarlier],
   );
 
-  const create = useCallback(() => enter(normaliseCode(newTeamCode(random))!, true), [enter]);
-  const join = useCallback(
-    (typed: string) => {
-      const normalised = codeIn(typed);
-      if (!normalised) return false;
-      if (normalised !== code) enter(normalised, false);
-      return true;
-    },
-    [code, enter],
-  );
+  // Into a 12-hour team from a permanent one: off its map at once, not in 10 minutes.
+  const stepOut = useCallback(() => {
+    if (code && lasting.current) void deleteMember(teamKeys(code).teamId, me.current.memberId, me.current.token);
+  }, [code]);
+  const create = useCallback(() => {
+    stepOut();
+    enter(normaliseCode(newTeamCode(random))!, true);
+  }, [enter, stepOut]);
+
   // Signing off forgets the drive and takes this phone off colleagues' maps
   // straight away, not at the next 15-second share.
   const setSignedOff = useCallback((off: boolean) => {
     setSignedOffState(off);
     store.setSetting("signedOff", signedOffValue(off));
+    store.setSetting("signedOnAt", off ? "" : String(Date.now()));
+    signOffSaid.current = false;
     if (off) track.current = [];
   }, []);
+  /**
+   * A permanent team never ends, so a phone left signed on would show the
+   * drive home: signed off after 12 hours instead. Checked before each share,
+   * so one opened again the next day shares nothing first.
+   */
+  const signOffIfDue = useCallback(() => {
+    if (!lasting.current || signedOffRef.current) return;
+    const now = Date.now();
+    const since = Number(store.getSetting("signedOnAt"));
+    // Signed on before this was kept, or the phone's clock has gone back.
+    if (!since || since > now) return store.setSetting("signedOnAt", String(now));
+    const due = signOffDue({ signedOnAt: since, now, inEmer: inEmer.current });
+    if (due === "soon" && !signOffSaid.current) {
+      signOffSaid.current = true;
+      const at = new Date(since + SIGN_OFF_AFTER_MS).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      notify(`Signing off at ${at}. Still on duty? Sign off, then on again.`);
+    }
+    if (due !== "now") return;
+    setSignedOff(true);
+    signedOffRef.current = true;
+    latest.current = { ...latest.current, share: false };
+    notify("Signed off after 12 hours. Still on duty? Sign on again.");
+  }, [setSignedOff, notify]);
   useEffect(() => {
     latest.current = { ...latest.current, share: sharing.share };
     refreshNow.current();
@@ -613,6 +657,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     store.setSetting("teamMember", "");
     setSecret("teamToken", "");
     store.setSetting("teamStarter", "");
+    lasting.current = false;
+    store.setSetting("teamLasting", "");
+    setOnline(new Set());
     track.current = [];
     answered.current = new Set();
     announced.current = new Set();
@@ -651,6 +698,40 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     wipe();
   }, [code, wipe]);
 
+  const standing = useStanding({
+    code,
+    callsign,
+    earlier: () => (standing.active ? earlierCodes.current : []),
+    enter: (saved) => {
+      // Back from a 12-hour team that has just ended.
+      if (teamEnded) notify(`Your 12-hour team has ended. You're back in ${saved.name}.`);
+      enter(saved.code, false, saved);
+    },
+    follow,
+    gone: (was) => {
+      if (was && getSecret("teamCode") === was) wipe();
+    },
+    notify,
+  });
+  useEffect(() => {
+    loadStanding.current = standing.load;
+    standingRev.current = standing.seenRev;
+  }, [standing.load, standing.seenRev]);
+  const { joinInvite } = standing;
+  const join = useCallback(
+    async (typed: string) => {
+      if (await joinInvite(typed)) return true;
+      const normalised = codeIn(typed);
+      if (!normalised) return false;
+      if (normalised !== code) {
+        stepOut();
+        enter(normalised, false);
+      }
+      return true;
+    },
+    [code, enter, joinInvite, stepOut],
+  );
+
   // 12 hours after it started, the team ends: the server deletes it, and this
   // phone wipes it too, even with no signal.
   useEffect(() => {
@@ -682,6 +763,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       const { signal } = requests;
       const loadFirst = opening;
       opening = false;
+      signOffIfDue();
       const { fix: f, callsign: cs, share, slow, voice: speak } = latest.current;
       const now = Date.now();
       if (forceShare.current) {
@@ -760,10 +842,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           : await getMembers(teamId, me.current, signal);
         if (stopped) return;
         refused.current = 0;
+        const isLasting = team.standing !== undefined;
+        if (isLasting) standingRev.current(team.standing!);
         if (team.moved) {
           const next = openNewCode(key, team.moved);
           if (!next) throw new NoTeamError("This team has ended.");
           follow(next, code);
+          if (lasting.current) return void loadStanding.current();
           setNotices((n) => [
             { id: `code:${next.slice(0, 8)}`, text: "Your team has a new code. You've moved to it.", at: Date.now(), kind: "info" },
             ...n,
@@ -777,7 +862,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         setPhones(inTeam.phones);
         setUnknownPhones(inTeam.unknown);
         setLead(team.lead !== undefined && team.lead === me.current.memberId);
-        setExpiresAt((prev) => (prev ? Math.min(prev, team.expiresAt) : team.expiresAt));
+        setExpiresAt((prev) => (isLasting ? null : prev ? Math.min(prev, team.expiresAt) : team.expiresAt));
         const all = team.members
           .map((m) => toMember(m.memberId, open(key, m.blob), m.memberId === me.current.memberId))
           .filter((m): m is TeamMember => m !== null)
@@ -800,6 +885,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
               : null;
           })
           .filter((c): c is TeamContact & { updatedAt: number; signedOff: boolean } => c !== null);
+        setOnline(new Set(everyone.filter((c) => !c.signedOff).map((c) => c.memberId)));
         setContacts([
           ...everyone.filter((c) => c.me),
           ...onePerPerson(everyone, (c) => c.updatedAt, latest.current.callsign, Date.now()),
@@ -859,7 +945,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         // Dropped because the app was opened: the check that follows says how things are.
         if (stopped || signal.aborted) return;
-        if (err instanceof NotInTeamError) {
+        if (lasting.current && (err instanceof NotInTeamError || err instanceof NoTeamError)) {
+          // Removed, or the team has ended or has a new code: the permanent team says which.
+          setStatus("connecting");
+          forceShare.current = true;
+          void loadStanding.current();
+        } else if (err instanceof NotInTeamError) {
           // Its share puts it in the team: shared again now, not in up to a minute.
           setStatus("connecting");
           forceShare.current = true;
@@ -950,7 +1041,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       stopEvery();
       link.stop();
     };
-  }, [code, follow, setEarlier, letDoze]);
+  }, [code, follow, setEarlier, letDoze, signOffIfDue]);
 
   // A Go here or Caution to one callsign that hasn't been confirmed in time:
   // the sender is told once.
@@ -1175,10 +1266,6 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     },
     [sendSignal],
   );
-  const notify = useCallback(
-    (text: string) => setNotices((n) => [{ id: `note:${newRequestId()}`, text, at: Date.now(), kind: "info" }, ...n]),
-    [],
-  );
   const raiseEmer = useCallback(
     async (e: { place?: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) => {
       const text = e.text?.trim() ? { text: e.text.trim().slice(0, 140) } : {};
@@ -1340,6 +1427,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [signals, code, signedOff, allowLocate, atPolice, shareAtPolice, sendSignal]);
 
   const emers = useMemo(() => liveEmers(signals, clock), [signals, clock]);
+  useEffect(() => {
+    inEmer.current = emers.some((e) => e.emer.mine || e.imResponding);
+  }, [emers]);
   // Responding counts as seen.
   const seenEmers = useMemo(
     () => new Set([...acknowledged, ...emers.filter((e) => e.imResponding).map((e) => e.emer.id)]),
@@ -1451,6 +1541,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       create,
       join,
       leave,
+      standing: standing.state,
+      online,
+      ...standing.actions,
     }),
     [
       contacts,
@@ -1477,6 +1570,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       leave,
       sharing.share,
       sharing.why,
+      standing.state,
+      standing.actions,
+      online,
       policy,
       setPolicy,
       batterySaver,

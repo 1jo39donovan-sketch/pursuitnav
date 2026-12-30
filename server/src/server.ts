@@ -5,6 +5,7 @@ import { loadConfig } from "./config.js";
 import { LearningStore } from "./learning.js";
 import { ApnsSender } from "./push.js";
 import { DoorStore } from "./doors.js";
+import { StandingStore } from "./standing.js";
 import { TeamStore } from "./teams.js";
 import { UsageStore } from "./usage.js";
 import { AddressSearch, type Provider } from "./addressSearch.js";
@@ -64,7 +65,8 @@ if (doors)
   ).unref();
 // Live teams, saved so a deploy or restart brings them back as they were.
 const teams = new TeamStore(undefined, config.teamsFile);
-const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs, doors);
+const standing = new StandingStore(teams, undefined, config.standingFile);
+const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs, standing, doors);
 
 const push = openPush();
 if (push)
@@ -112,6 +114,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     // Saved now, not up to a second later: a deploy stops the server this way.
     teams.saveNow();
+    standing.saveNow();
     app
       .close()
       .then(() => learning?.save(learnedCsv))
