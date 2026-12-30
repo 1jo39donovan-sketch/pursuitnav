@@ -14,6 +14,9 @@ interface Session {
   callsign: string;
   boroughs: Borough[];
   setCallsign: (callsign: string) => void;
+  /** This person's own name in a permanent team, usually a badge number; "" until they give one. */
+  ownName: string;
+  setOwnName: (name: string) => void;
   toggleBorough: (borough: Borough) => void;
   /** Replace the whole operating area (selecting or clearing a group at once). */
   setBoroughs: (boroughs: Borough[]) => void;
@@ -126,6 +129,7 @@ function loadBoroughs(): Borough[] {
 /** Callsign and working boroughs, kept on the phone between launches. */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [callsign, setCallsignState] = useState(() => store.getSetting("callsign") ?? "");
+  const [ownName, setOwnNameState] = useState(() => store.getSetting("ownName") ?? "");
   const [boroughs, setBoroughs] = useState<Borough[]>(loadBoroughs);
   const [demoDrive, setDemoDriveState] = useState(() => store.getSetting("demoDrive") === "1");
   const setDemoDrive = useCallback((on: boolean) => {
@@ -215,6 +219,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setCallsignState(value);
     store.setSetting("callsign", value);
   }, []);
+  const setOwnName = useCallback((value: string) => {
+    setOwnNameState(value);
+    store.setSetting("ownName", value);
+  }, []);
 
   const setBoroughList = useCallback((next: Borough[]) => {
     setBoroughs(next);
@@ -249,6 +257,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       callsign,
       boroughs,
       setCallsign,
+      ownName,
+      setOwnName,
       toggleBorough,
       setBoroughs: setBoroughList,
       demoDrive,
@@ -295,6 +305,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       callsign,
       boroughs,
       setCallsign,
+      ownName,
+      setOwnName,
       toggleBorough,
       setBoroughList,
       demoDrive,

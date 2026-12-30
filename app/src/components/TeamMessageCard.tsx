@@ -4,6 +4,7 @@
 // sender for anything that shouldn't have been sent.
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { byLabel } from "../team/names";
 import { cautionTagLabel, wantsAck, type TeamMessage } from "../team/messages";
 import { routeToMessage } from "../team/routeToMessage";
 import { useTeam } from "../team/TeamProvider";
@@ -32,7 +33,7 @@ export function TeamMessageCard({ onRoute }: { onRoute?: (m: TeamMessage) => voi
           {tagLabel ? ` · ${tagLabel.toUpperCase()}` : ""}
         </Text>
         <Text style={styles.from} numberOfLines={1}>
-          {m.cs} · {ago(now - m.at)}
+          {byLabel(m)} · {ago(now - m.at)}
           {m.to ? " · to you" : ""}
         </Text>
       </View>

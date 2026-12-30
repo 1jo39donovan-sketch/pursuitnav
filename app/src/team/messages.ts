@@ -55,8 +55,10 @@ export interface MessagePlace {
 export interface MessageBody {
   v: 1;
   kind: MessageKind;
-  /** Sender's callsign. */
+  /** Sender's callsign (or own name, on none). */
   cs: string;
+  /** Sender's own name, in a permanent team. */
+  n?: string;
   /** Who it's for: a member ID, or null for everyone. */
   to: string | null;
   /** Their callsign, to show the sender who it went to. */
@@ -116,6 +118,7 @@ export function toMessage(m: SealedMessage, raw: unknown, me: string, now: numbe
     v: 1,
     kind: b.kind!,
     cs: String(b.cs ?? "").slice(0, 20) || "No callsign",
+    ...(typeof b.n === "string" && b.n ? { n: b.n.slice(0, 20) } : {}),
     to: typeof b.to === "string" ? b.to : null,
     toCs: typeof b.toCs === "string" ? b.toCs.slice(0, 20) : undefined,
     text: String(b.text ?? "").slice(0, MAX_TEXT),

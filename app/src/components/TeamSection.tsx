@@ -12,6 +12,7 @@ import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
 import { lockedLine, SHARE_POLICIES } from "../team/sharePolicy";
 import type { TeamPhone } from "../team/codeChange";
 import { useFollowIn } from "../team/useFollowIn";
+import { byLabel, MAX_WHO, whoLabel } from "../team/names";
 import { SendToTeam } from "./SendToTeam";
 import { Fold, TeamSafetySection } from "./TeamSafety";
 import { ackState, cautionTagLabel, wantsAck, type TeamMessage } from "../team/messages";
@@ -201,7 +202,7 @@ export function TeamSection() {
             return (
               <View key={m.memberId} style={styles.member}>
                 <View style={styles.memberText}>
-                  <Text style={styles.callsign}>{m.callsign}</Text>
+                  <Text style={styles.callsign}>{whoLabel(m)}</Text>
                   <Text style={styles.meta}>
                     {[borough, fix ? `${formatDistance(distanceM(fix, m))} away` : null, ago(now - m.at)]
                       .filter(Boolean)
@@ -465,7 +466,7 @@ function TeamMessages() {
               </Text>
               {m.text ? <Text style={styles.meta}>{m.text}</Text> : null}
               <Text style={styles.small}>
-                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${m.cs}${m.to ? " to you" : ""}`} ·{" "}
+                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${byLabel(m)}${m.to ? " to you" : ""}`} ·{" "}
                 {ago(now - m.at)} · deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
               </Text>
               <ReceivedLine m={m} />

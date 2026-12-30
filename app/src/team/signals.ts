@@ -80,8 +80,10 @@ export const SEARCH_RADII = [300, 600, 1000] as const;
 export interface SignalBody {
   v: 1;
   sig: SignalKind;
-  /** Sender's callsign. */
+  /** Sender's callsign (or own name, on none). */
   cs: string;
+  /** Sender's own name, in a permanent team. */
+  n?: string;
   /** A member ID, or null for everyone. */
   to: string | null;
   /**
@@ -136,6 +138,7 @@ export function toSignal(m: SealedMessage, raw: unknown, me: string, now: number
     v: 1,
     sig,
     cs: str(b.cs, 20) || "No callsign",
+    ...(typeof b.n === "string" && b.n ? { n: b.n.slice(0, 20) } : {}),
     to: typeof b.to === "string" ? b.to : null,
     ...(typeof b.ref === "string" ? { ref: b.ref.slice(0, 40) } : {}),
     ...(place ? { place } : {}),

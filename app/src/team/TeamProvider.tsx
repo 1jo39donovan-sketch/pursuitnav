@@ -34,7 +34,8 @@ import { keepLinked } from "./instantLink";
 import { useDutyService } from "../location/drivingService";
 import { everyWithFixes, onTick, pauseWithFixes, stayAwake } from "../location/fixClock";
 import { deliverOnce, EMER_UNCONFIRMED, failedText, newRequestId, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
-import { ageText, onePerPerson } from "./people";
+import { asVehicles, byLabel, readName, signature } from "./names";
+import { ageText, everyPerson, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
 import { SIGN_OFF_AFTER_MS, signOffDue, type SavedStanding } from "./standing";
@@ -112,6 +113,8 @@ import { boroughAt } from "../area/area";
 export interface TeamMember {
   memberId: string;
   callsign: string;
+  /** Their own name, in a permanent team. */
+  name?: string;
   lat: number;
   lng: number;
   heading: number | null;
@@ -129,6 +132,8 @@ export interface TeamMember {
 export interface TeamContact {
   memberId: string;
   callsign: string;
+  /** Their own name, in a permanent team. */
+  name?: string;
   me: boolean;
   /** When the server last heard from them, ms since 1970. */
   updatedAt?: number;
@@ -145,6 +150,8 @@ interface TeamValue extends StandingActions {
   standing: StandingState | null;
   /** Members of the permanent team signed on now, by ID. */
   online: ReadonlySet<string>;
+  /** What this phone's messages and EMERs go out under: its callsign, or on none in a permanent team, the person's own name. */
+  signAs: string;
   /** The team code, formatted for sharing; null when not in a team. */
   code: string | null;
   status: TeamStatus;
@@ -264,6 +271,7 @@ const random = (n: number) => getRandomBytes(n);
 interface Shared {
   v: 1;
   cs: string;
+  n?: string;
   p: [number, number];
   h: number | null;
   t: number;
@@ -278,6 +286,7 @@ interface Shared {
 interface Hidden {
   v: 1;
   cs: string;
+  n?: string;
   t: number;
   hidden: true;
   /** Signed off: colleagues show "Signed off" rather than a Locate button that can't be answered (B12). */
@@ -292,7 +301,7 @@ const STILL_M = 25;
 const TeamContext = createContext<TeamValue | null>(null);
 
 export function TeamProvider({ children }: { children: ReactNode }) {
-  const { callsign, voice } = useSession();
+  const { callsign, ownName, voice } = useSession();
   const { fix } = useLocation();
   const { active, lastDestination } = useNavigation();
   const { data, places } = useSearch();
@@ -506,10 +515,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     onDuty,
     () => void refreshNow.current(),
   );
-  const latest = useRef({ fix, callsign, share: sharing.share, slow: batterySaver, voice });
+  const latest = useRef({ fix, callsign, ownName, share: sharing.share, slow: batterySaver, voice });
   useEffect(() => {
-    latest.current = { fix, callsign, share: sharing.share, slow: batterySaver, voice };
-  }, [fix, callsign, sharing.share, batterySaver, voice]);
+    latest.current = { fix, callsign, ownName, share: sharing.share, slow: batterySaver, voice };
+  }, [fix, callsign, ownName, sharing.share, batterySaver, voice]);
 
   // Arriving at a police station: the drive there is forgotten, so following
   // it in can't lead a colleague to whoever is inside.
@@ -586,6 +595,20 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     },
     [setEarlier],
   );
+
+  /** Who this phone says it is: the person's own name goes to a permanent team only. */
+  const signing = useCallback(
+    () => signature(latest.current.callsign, lasting.current ? latest.current.ownName : ""),
+    [],
+  );
+  // On another callsign: the team sees it now, not in up to a minute.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      forceShare.current = true;
+      refreshNow.current();
+    }, 2_000);
+    return () => clearTimeout(t);
+  }, [callsign, ownName]);
 
   // Into a 12-hour team from a permanent one: off its map at once, not in 10 minutes.
   const stepOut = useCallback(() => {
@@ -700,7 +723,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
 
   const standing = useStanding({
     code,
-    callsign,
+    name: ownName.trim() || callsign,
     earlier: () => (standing.active ? earlierCodes.current : []),
     enter: (saved) => {
       // Back from a 12-hour team that has just ended.
@@ -764,7 +787,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       const loadFirst = opening;
       opening = false;
       signOffIfDue();
-      const { fix: f, callsign: cs, share, slow, voice: speak } = latest.current;
+      const { fix: f, share, slow, voice: speak } = latest.current;
+      const signed = signing();
       const now = Date.now();
       if (forceShare.current) {
         forceShare.current = false;
@@ -781,7 +805,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
             if (!last?.hidden || now - last.at >= STILL_SHARE_MS) {
               const hidden: Hidden = {
                 v: 1,
-                cs: cs || "No callsign",
+                ...signed,
+                cs: signed.cs || "No callsign",
                 t: now,
                 hidden: true,
                 ...(signedOffRef.current ? { off: true as const } : {}),
@@ -806,7 +831,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
             } else {
               const shared: Shared = {
                 v: 1,
-                cs: cs || "No callsign",
+                ...signed,
+                cs: signed.cs || "No callsign",
                 p: [f.lat, f.lng],
                 h: f.course,
                 t: f.timestamp,
@@ -868,7 +894,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           .filter((m): m is TeamMember => m !== null)
           .sort((a, b) => b.at - a.at);
         // One row per person, this phone kept apart, stale entries left out (H4).
-        const others = onePerPerson(all, (m) => m.at, latest.current.callsign, Date.now());
+        const others = isLasting
+          ? everyPerson(all, (m) => m.at, Date.now())
+          : onePerPerson(all, (m) => m.at, latest.current.callsign, Date.now());
         const list = [...all.filter((m) => m.me), ...others];
         setMembers(list);
         const everyone = team.members
@@ -878,6 +906,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
               ? {
                   memberId: m.memberId,
                   callsign: raw.cs.slice(0, 20),
+                  ...readName(raw),
                   me: m.memberId === me.current.memberId,
                   updatedAt: m.updatedAt,
                   signedOff: raw.off === true,
@@ -888,7 +917,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         setOnline(new Set(everyone.filter((c) => !c.signedOff).map((c) => c.memberId)));
         setContacts([
           ...everyone.filter((c) => c.me),
-          ...onePerPerson(everyone, (c) => c.updatedAt, latest.current.callsign, Date.now()),
+          ...(isLasting
+            ? everyPerson(everyone, (c) => c.updatedAt, Date.now())
+            : onePerPerson(everyone, (c) => c.updatedAt, latest.current.callsign, Date.now())),
         ]);
         const msgs = withoutBlocked(
           team.messages
@@ -1122,16 +1153,16 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     }) => {
       if (!code) throw new Error("Not in a team.");
       // Messages go out under the sender's own callsign: none, no message.
-      const cs = latest.current.callsign.trim();
-      if (!cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
+      const signed = signing();
+      if (!signed.cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
       const { teamId, key } = teamKeys(code);
       const rid = newRequestId();
       const body: MessageBody = {
         v: 1,
         kind,
-        cs,
+        ...signed,
         to: to?.memberId ?? null,
-        ...(to ? { toCs: to.callsign } : {}),
+        ...(to ? { toCs: to.name ?? to.callsign } : {}),
         text: text.trim().slice(0, MAX_TEXT),
         ...(place ? { place } : {}),
         ...(kind === "caution" && tag ? { tag } : {}),
@@ -1149,7 +1180,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     async (m: TeamMessage) => {
       if (!code) throw new Error("Not in a team.");
       const { teamId, key } = teamKeys(code);
-      const cs = latest.current.callsign.trim() || "No callsign";
+      const cs = signing().cs || "No callsign";
       const blob = seal(key, { v: 1, kind: ACK_KIND, cs, to: m.from, ref: m.id }, random);
       const keepMs = Math.max(60_000, m.expiresAt - Date.now());
       const rid = newRequestId();
@@ -1217,11 +1248,11 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const sendSignal = useCallback(
     async (body: Omit<SignalBody, "v" | "cs" | "to"> & { to?: string | null }, rid = newRequestId(), keepMs = SIGNAL_KEEP_MS[body.sig], alert = body.sig === "emer") => {
       if (!code) throw new Error("Not in a team.");
-      const cs = latest.current.callsign.trim();
-      if (!cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
+      const signed = signing();
+      if (!signed.cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
       const { teamId, key } = teamKeys(code);
       // One request ID per action: a retry of this one is stored once.
-      const sealed: SignalBody = { v: 1, cs, to: null, ...body, rid };
+      const sealed: SignalBody = { v: 1, ...signed, to: null, ...body, rid };
       const blob = seal(key, sealed, random);
       const post = () =>
         postMessage(teamId, me.current.memberId, me.current.token, blob, keepMs, rid, alert);
@@ -1420,7 +1451,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         }).catch(() => {});
       })();
       setNotices((n) => [
-        { id: req.id, text: `${req.cs} located you. Your position was sent once.`, at: Date.now(), kind: "located" },
+        { id: req.id, text: `${byLabel(req)} located you. Your position was sent once.`, at: Date.now(), kind: "located" },
         ...n,
       ]);
     }
@@ -1486,6 +1517,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       code: code ? formatCode(code) : null,
+      signAs: signature(callsign, standing.active ? ownName : "").cs,
       sharing: { share: sharing.share, why: sharing.why },
       policy,
       setPolicy,
@@ -1619,6 +1651,7 @@ function toMember(memberId: string, raw: unknown, me: boolean): TeamMember | nul
   return {
     memberId,
     callsign: String(s.cs ?? "").slice(0, 20),
+    ...readName(s),
     lat,
     lng,
     heading: typeof s.h === "number" ? s.h : null,
@@ -1639,15 +1672,17 @@ export function useTeam(): TeamValue {
 function teamPoints(members: TeamMember[], now: number): GeoJSON.FeatureCollection {
   return {
     type: "FeatureCollection",
-    features: members
-      .filter((m) => !m.me && now - m.at < 30 * 60_000)
+    features: asVehicles(
+      members.filter((m) => now - m.at < 30 * 60_000),
+      distanceM,
+    )
       .map((m) => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: [m.lng, m.lat] },
         // A rough position says so on the map, and is drawn faint.
         properties: {
           id: m.memberId,
-          name: [m.callsign, roughFix(m.accuracy) ? accuracyText(m.accuracy!) : "", ageText(now - m.at)]
+          name: [m.label, roughFix(m.accuracy) ? accuracyText(m.accuracy!) : "", ageText(now - m.at)]
             .filter(Boolean)
             .join(" "),
           rough: roughFix(m.accuracy),
