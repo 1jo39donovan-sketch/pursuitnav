@@ -194,12 +194,12 @@ export function EmerButton() {
         <Text style={[styles.emerTitle, blocked && styles.emerTextOff]} selectable={false}>
           EMER
         </Text>
-        <Text style={[styles.emerSub, blocked && styles.emerTextOff]} selectable={false}>
+        <Text style={[styles.emerSub, blocked && styles.emerSubOff]} selectable={false}>
           {blocked ?? "Tap for choices · hold 2 s to send on you"}
         </Text>
       </Pressable>
       {quick && (
-        <Text style={blocked ? styles.warn : styles.meta} accessibilityRole="alert">
+        <Text style={blocked ? styles.warn : styles.status} accessibilityRole="alert">
           {quick}
         </Text>
       )}
@@ -954,9 +954,11 @@ const baseStyles = StyleSheet.create({
     textTransform: "uppercase",
   },
   meta: { color: colors.muted, fontFamily: fonts.body, fontSize: 13 },
-  metaLight: { color: "#ffd6d3", fontFamily: fonts.body, fontSize: 13 },
+  metaLight: { color: "#ffd6d3", fontFamily: fonts.body, fontSize: 15 },
   small: { color: colors.muted, fontFamily: fonts.body, fontSize: 12 },
-  warn: { color: colors.amber, fontFamily: fonts.bodyMedium, fontSize: 13 },
+  // How a send went: read at a glance, so as big as the rest of the card (Josh, 30 Dec 2026).
+  status: { color: colors.fg, fontFamily: fonts.bodyMedium, fontSize: 17, lineHeight: 23 },
+  warn: { color: colors.amber, fontFamily: fonts.bodyMedium, fontSize: 17, lineHeight: 23 },
   sent: { color: colors.ok, fontFamily: fonts.bodySemiBold, fontSize: 16 },
   row: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 },
   rowText: { flex: 1, minWidth: 0 },
@@ -1014,7 +1016,8 @@ const baseStyles = StyleSheet.create({
   emerButtonOff: { backgroundColor: "transparent", borderColor: colors.muted, borderStyle: "dashed" },
   emerTextOff: { color: colors.fg },
   emerTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 24, letterSpacing: 4 },
-  emerSub: { color: "#ffb3ae", fontFamily: fonts.body, fontSize: 13 },
+  emerSub: { color: "#ffb3ae", fontFamily: fonts.body, fontSize: 15, textAlign: "center" },
+  emerSubOff: { color: colors.fg, fontFamily: fonts.bodyMedium, fontSize: 17, lineHeight: 23 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
   sheet: {
     maxHeight: "92%",
