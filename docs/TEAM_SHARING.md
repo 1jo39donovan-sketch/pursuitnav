@@ -133,6 +133,8 @@ Limits: all of it needs BlueRoute open, or on duty in the phone apps; an EMER al
 
 A team ends 12 hours after it is started (it was a week). The server then deletes it with everything in it: positions, drives, messages, Locates, EMERs and area searches. It keeps only the team's hashed ID for a day, so the same code can't start it again (not even the starter's phone, which otherwise remakes a team after a server restart). Every phone in the team wipes its own copy at the same moment, even with no signal: the end time is kept on the phone and never moved later, so a server restart (which remakes the team with a fresh 12 hours) doesn't extend it. The crew's callsign, profile and settings are untouched. Session then says the team ended and its data was deleted.
 
+The team's code, the codes it had before and this phone's token are kept in the phone's secure storage (iPhone Keychain, Android Keystore), not in the app's database, and never move to another phone. A team joined before that update moves across the first time the app opens. The browser version keeps them with its other settings. Code: `app/src/storage/secretStore.ts` (the rules, tested).
+
 ## Changing the code, and removing someone (29 December 2026)
 
 Session → Team → Manage team, on the phone that started the team. Code: `app/src/team/codeChange.ts` (the rules, tested), `move` in `server/src/teams.ts`.

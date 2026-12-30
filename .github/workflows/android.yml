@@ -1,7 +1,7 @@
 # Builds the installable Android app (APK) on GitHub's machines: no Expo
 # account or Android Studio needed. On main it's published to the
 # "Android app" release, a page you open on the phone to install it.
-# Setup (one secret, one variable) is in DEPLOY.md.
+# Setup (secrets and one variable) is in DEPLOY.md.
 name: Android app
 
 on:
@@ -12,8 +12,10 @@ on:
     paths: ["app/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
+# Building reads the code and nothing else. Only the "publish" job, on main,
+# can sign the app or change the release page.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -23,14 +25,16 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    # Only for main's Expo token; a test build has no environment and no secrets.
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'release' || '' }}
+    outputs:
+      runtime: ${{ steps.updates.outputs.runtime }}
+      server: ${{ steps.project.outputs.server }}
     defaults:
       run:
         working-directory: app
     env:
       SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN }}
-      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      GH_TOKEN: ${{ github.token }}
       PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
@@ -51,6 +55,9 @@ jobs:
       # over-the-air updates from main ("App update" workflow). A test build
       # of a pull request doesn't: main's updates would replace what's tested.
       - name: Over-the-air updates
+        id: updates
+        env:
+          EXPO_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.EXPO_TOKEN || '' }}
         run: |
           if [ "$PUBLISH" != "true" ]; then
             echo "Test build: no over-the-air updates."
@@ -63,9 +70,10 @@ jobs:
           bash scripts/link-updates.sh
           rv=$(npx expo-updates runtimeversion:resolve --platform android | python3 -c 'import json, sys; print(json.load(sys.stdin)["runtimeVersion"])')
           echo "Runtime version: $rv"
-          echo "RUNTIME_VERSION=$rv" >> "$GITHUB_ENV"
+          echo "runtime=$rv" >> "$GITHUB_OUTPUT"
 
       - name: Generate the Android project
+        id: project
         run: |
           if [ -n "$SERVER_DOMAIN" ]; then
             export EXPO_PUBLIC_API_URL="https://${SERVER_DOMAIN}"
@@ -74,6 +82,7 @@ jobs:
             echo "::warning::No SERVER_DOMAIN variable: the app is built without a server (search works, routing doesn't)."
           fi
           echo "EXPO_PUBLIC_API_URL=${EXPO_PUBLIC_API_URL:-}" >> "$GITHUB_ENV"
+          echo "server=${EXPO_PUBLIC_API_URL:-}" >> "$GITHUB_OUTPUT"
           echo "EXPO_PUBLIC_BUILD_ID=${GITHUB_SHA::7} $(date -u +'%d %b %Y')" >> "$GITHUB_ENV"
           CI=1 npx expo prebuild --platform android --no-install
           # The template's Gradle memory (512 MB Metaspace) runs out with
@@ -101,38 +110,6 @@ jobs:
           }
           GRADLE
 
-      # Updates only install over the previous version if they're signed with
-      # the same key. The key lives encrypted (with ANDROID_KEYSTORE_PASSWORD)
-      # on the "android-signing-key" release; the first main build creates it.
-      # The project signs with android/app/debug.keystore (alias
-      # androiddebugkey, password android), so ours replaces that file.
-      - name: Signing key
-        run: |
-          if [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "::warning::No ANDROID_KEYSTORE_PASSWORD secret: signed with Expo's public development key. Fine for a test, not for officers' phones."
-            exit 0
-          fi
-          if gh release download android-signing-key --pattern blue-route.keystore.enc --dir "$RUNNER_TEMP" 2>/dev/null; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEYSTORE_PASSWORD \
-              -in "$RUNNER_TEMP/blue-route.keystore.enc" -out android/app/debug.keystore ||
-              { echo "::error::Couldn't decrypt the signing key: ANDROID_KEYSTORE_PASSWORD has changed."; exit 1; }
-            echo "Using the BlueRoute signing key."
-          elif [ "$PUBLISH" = "true" ]; then
-            # Replace the template's development key rather than adding to it.
-            rm -f android/app/debug.keystore
-            keytool -genkeypair -v -keystore android/app/debug.keystore -alias androiddebugkey \
-              -storepass android -keypass android -keyalg RSA -keysize 4096 -validity 10000 \
-              -dname "CN=BlueRoute, O=BlueRoute"
-            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:KEYSTORE_PASSWORD \
-              -in android/app/debug.keystore -out "$RUNNER_TEMP/blue-route.keystore.enc"
-            gh release create android-signing-key "$RUNNER_TEMP/blue-route.keystore.enc" --prerelease \
-              --title "Signing key (encrypted)" \
-              --notes "Encrypted with the ANDROID_KEYSTORE_PASSWORD secret. Don't delete: app updates need it."
-            echo "Created the BlueRoute signing key."
-          else
-            echo "No signing key yet (the first build on main creates it); this test build uses the development key."
-          fi
-
       # Gradle installs the NDK itself, in one try; a corrupted download
       # stopped a build in November. Installed here first, with retries.
       - name: The NDK, with retries
@@ -155,9 +132,11 @@ jobs:
       - name: Build the APK
         working-directory: app/android
         # 64-bit ARM covers practically every phone in use; one architecture
-        # halves the build time and the download.
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+        # halves the build time and the download. A test build adds the
+        # emulator's (the job below).
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=${{ env.PUBLISH == 'true' && 'arm64-v8a' || 'arm64-v8a,x86_64' }} --no-daemon
 
+      # Signed with the development key here; the "publish" job signs the real one.
       - name: Keep the APK with this run
         uses: actions/upload-artifact@v7
         with:
@@ -165,12 +144,68 @@ jobs:
           path: app/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
 
-      - name: Publish to the "Android app" release
-        if: env.PUBLISH == 'true'
+  # Signs main's build with BlueRoute's key and puts it on the release page.
+  # The key is in the "release" environment, which only main can use
+  # (DEPLOY.md, section 4), and no app or library code runs in this job. Without
+  # the key it stops, and the release page keeps the APK it has. Updates only
+  # install over the previous version if they're signed with the same key.
+  publish:
+    needs: apk
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: blue-route-apk
+          path: ${{ runner.temp }}/apk
+
+      - name: Sign with the BlueRoute key
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+          # The key's fingerprint, from tools/new-android-key.sh. Not secret: it's
+          # in every APK. Nothing is published if it differs.
+          KEY_SHA256: 9df4693ac378f0e9e1dd43d2130e67c864de21dd240cfe50f99bd7a0c7545a19
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/blue-route.apk"
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
+            echo "::error::Add ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD to the release environment (DEPLOY.md, section 4). Nothing was published."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/signing-key.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 -di > "$key"
+          signer=$(ls "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"/build-tools/*/apksigner | sort -V | tail -1)
+          if ! "$signer" sign --ks "$key" --ks-type PKCS12 --ks-key-alias blueroute --ks-pass env:SIGNING_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/blue-route.apk" "$RUNNER_TEMP/apk/app-release.apk"; then
+            echo "::error::Couldn't sign the app: check that ANDROID_SIGNING_KEY and ANDROID_SIGNING_KEY_PASSWORD were made together. Nothing was published."
+            exit 1
+          fi
+          certs=$("$signer" verify --print-certs "$RUNNER_TEMP/blue-route.apk")
+          grep -E "certificate (DN|SHA-256)" <<<"$certs"
+          signed=$(sed -n 's/^.*certificate SHA-256 digest: *//p' <<<"$certs" | sort -u)
+          if [ -z "$KEY_SHA256" ]; then
+            echo "::error::Set KEY_SHA256 in this workflow to the key's fingerprint (DEPLOY.md, section 4). Nothing was published."
+            exit 1
+          fi
+          if [ "$signed" != "$KEY_SHA256" ]; then
+            echo "::error::The APK isn't signed with the BlueRoute key. Nothing was published."
+            exit 1
+          fi
+
+      - name: Publish to the "Android app" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SERVER: ${{ needs.apk.outputs.server }}
+          RUNTIME: ${{ needs.apk.outputs.runtime }}
+        run: |
           notes=$(printf 'Built from %s on %s UTC. Server: %s. Runtime: %s.\n\nTo install: open this page on the Android phone, tap blue-route.apk, and allow installing from your browser when asked.' \
-            "${GITHUB_SHA::7}" "$(date -u +'%d %b %Y %H:%M')" "${EXPO_PUBLIC_API_URL:-none}" "${RUNTIME_VERSION:-no over-the-air updates}")
+            "${GITHUB_SHA::7}" "$(date -u +'%d %b %Y %H:%M')" "${SERVER:-none}" "${RUNTIME:-no over-the-air updates}")
           if gh release view android-latest >/dev/null 2>&1; then
             gh release upload android-latest "$RUNNER_TEMP/blue-route.apk" --clobber
             gh release edit android-latest --notes "$notes"
@@ -182,3 +217,55 @@ jobs:
             echo ""
             echo "Install it from https://github.com/${GITHUB_REPOSITORY}/releases/tag/android-latest"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # A test build, opened on an emulated Android phone.
+  emulator:
+    needs: apk
+    if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      IMAGE: system-images;android-35;google_apis;x86_64
+      # avdmanager and the emulator otherwise look in different places here.
+      ANDROID_AVD_HOME: /home/runner/avd
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: blue-route-apk
+          path: apk
+
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          bin="$sdk/cmdline-tools/latest/bin"
+          for i in 1 2 3; do
+            yes | "$bin/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null && break
+            echo "Download failed (try $i)"; sleep 15
+          done
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$bin/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          nohup "$sdk/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator=$!
+          for _ in $(seq 1 140); do
+            [ "$("$sdk/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && { echo "Started."; exit 0; }
+            kill -0 "$emulator" 2>/dev/null || break
+            sleep 3
+          done
+          echo "::error::The emulator didn't start."; tail -40 "$RUNNER_TEMP/emulator.log"; exit 1
+
+      - name: Open the app and check it
+        run: bash app/scripts/check-android.sh apk/app-release.apk android-check
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-check
+          path: android-check
+          if-no-files-found: ignore

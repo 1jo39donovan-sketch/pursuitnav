@@ -15,7 +15,8 @@ on:
     branches: [main]
     paths:
       - app/plugins/**
-      - app/scripts/check-ios-plist.js
+      - app/modules/**
+      - app/scripts/check-ios-*
       - app/package.json
       - app/package-lock.json
       - app/app.json
@@ -23,7 +24,8 @@ on:
   pull_request:
     paths:
       - app/plugins/**
-      - app/scripts/check-ios-plist.js
+      - app/modules/**
+      - app/scripts/check-ios-*
       - app/package.json
       - app/package-lock.json
       - app/app.json
@@ -43,8 +45,6 @@ jobs:
     defaults:
       run:
         working-directory: app
-    env:
-      SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -56,8 +56,10 @@ jobs:
 
       - name: Generate the iOS project
         run: |
-          export EXPO_PUBLIC_API_URL="https://${SERVER_DOMAIN:-api.bluerouteapp.com}"
-          export EXPO_PUBLIC_BUILD_ID="${GITHUB_SHA::7} ios-check"
+          # A stand-in server on this machine (scripts/check-ios-server.py), so a
+          # check never reaches the live one.
+          echo "EXPO_PUBLIC_API_URL=http://127.0.0.1:8790" >> "$GITHUB_ENV"
+          echo "EXPO_PUBLIC_BUILD_ID=${GITHUB_SHA::7} ios-check" >> "$GITHUB_ENV"
           # The newest Xcode on the machine: Expo's own App Store builds use a current one.
           newest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
           [ -n "$newest" ] && sudo xcode-select -s "$newest"
@@ -79,9 +81,11 @@ jobs:
           ws=$(ls -d *.xcworkspace | head -1)
           scheme=$(basename "$ws" .xcworkspace)
           echo "Workspace $ws, scheme $scheme"
+          # "-" signs for this machine only: no account, but the Keychain needs it.
+          # arm64 only: these Macs and their simulated iPhones use nothing else.
           if ! xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1; then
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= ARCHS=arm64 build > build.log 2>&1; then
             # The lines that say what went wrong, not the end of a long log.
             grep -n -E "error:|ERROR|fatal|failed" build.log | grep -v "Disabling previews" | head -40
             grep -n -B3 -A25 "Build ExpoModulesJSI" build.log | grep -v "^[0-9]*-note:" | head -80
@@ -124,6 +128,11 @@ jobs:
             xcrun simctl spawn "$device" log show --last 2m --predicate 'process == "BlueRoute"' --style compact | tail -60 || true
             exit 1
           fi
+
+      # The app's files stay out of the phone's backups, and team codes are in
+      # its secure storage.
+      - name: Check what the app keeps on the phone
+        run: bash scripts/check-ios-storage.sh
 
       - name: Print a small copy of the screenshot
         if: always()

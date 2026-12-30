@@ -37,6 +37,7 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "allowBackup": false,
       "predictiveBackGestureEnabled": false,
       "versionCode": 1,
       "permissions": [
@@ -85,7 +86,15 @@
         }
       ],
       "./plugins/withIosNotifications",
-      "./plugins/withoutIosBackgroundFetch"
+      "./plugins/withoutIosBackgroundFetch",
+      "./plugins/withoutAndroidBackup",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false,
+          "configureAndroidBackup": false
+        }
+      ]
     ]
   }
 }
