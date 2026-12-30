@@ -164,6 +164,8 @@ function metresBetween(lat1: number, lng1: number, lat2: number, lng2: number): 
 }
 
 export type NearestDoor = (lat: number, lng: number) => Promise<string | null>;
+/** The map's own number at a building (null if none), and the road it's on. */
+export type DoorAt = (lat: number, lng: number) => Promise<{ number: string | null; road: string | null }>;
 export type WhereIs = (lat: number, lng: number) => Promise<{ door: string | null; road: string | null; postcode: string | null }>;
 
 /**

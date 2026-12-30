@@ -328,7 +328,7 @@ export function houseNumberPaint(theme: "night" | "day"): SymbolLayerSpecificati
     : { "text-color": "#5a3b00", "text-halo-color": "#ffffff", "text-halo-width": 1.5 };
 }
 
-/** Door numbers officers added: green, so they're never taken for the map's own, which they give way to. */
+/** Door numbers the team added: green, so they're never taken for the map's own, which they give way to. */
 export const ADDED_DOOR_LAYER = "added-doors";
 export const addedDoorLayout: SymbolLayerSpecification["layout"] = { ...houseNumberLayout, "text-field": ["get", "label"] };
 export function addedDoorPaint(theme: "night" | "day"): SymbolLayerSpecification["paint"] {

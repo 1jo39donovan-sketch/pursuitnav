@@ -52,21 +52,13 @@ setInterval(() => {
 }, 60 * 60_000).unref();
 const nearestDoor = nominatim ? cachedNearestDoor((lat, lng) => nominatim.nearestDoor(lat, lng)) : undefined;
 const whereIs = nominatim ? (lat: number, lng: number) => nominatim.reverse(lat, lng) : undefined;
-// Door numbers officers add. Needs our Nominatim, which knows the numbers the map already has.
-const doorStore = nominatim ? openDoors(config.doorsDb) : undefined;
-const doors = nominatim && doorStore ? { store: doorStore, at: (lat: number, lng: number) => nominatim.doorAt(lat, lng) } : undefined;
-if (doors)
-  setInterval(
-    () =>
-      void doors.store
-        .recheck(async (lat, lng) => (await doors.at(lat, lng)).number)
-        .catch((err) => app.log.warn(`checking added door numbers failed: ${(err as Error).message}`)),
-    24 * 60 * 60_000,
-  ).unref();
 // Live teams, saved so a deploy or restart brings them back as they were.
 const teams = new TeamStore(undefined, config.teamsFile);
 const standing = new StandingStore(teams, undefined, config.standingFile);
-const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs, standing, doors);
+if (nominatim) standing.doors = openDoors(config.doorsDb);
+const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs, standing,
+  nominatim && ((lat, lng) => nominatim.doorAt(lat, lng)),
+);
 
 const push = openPush();
 if (push)
@@ -83,7 +75,7 @@ function openPush(): ApnsSender | undefined {
   }
 }
 
-/** The added door numbers; the rest carries on without them if the file can't be opened. */
+/** Teams' door numbers; the rest carries on without them if the file can't be opened. */
 function openDoors(file: string | undefined): DoorStore | undefined {
   if (!file) return undefined;
   try {

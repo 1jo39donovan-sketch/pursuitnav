@@ -26,7 +26,7 @@ import { PlacesControl } from "../../components/PlacesControl";
 import { RoutePanel, type PlanState } from "../../components/RoutePanel";
 import { SearchResultsList } from "../../components/SearchResultsList";
 import { DoorNumber } from "../../components/DoorNumber";
-import { refreshDoors, useAddedDoors } from "../../doors/addedDoors";
+import { useAddedDoors } from "../../doors/addedDoors";
 import { doorOn, type TappedBuilding } from "../../doors/doors";
 import { WhereAmI } from "../../components/WhereAmI";
 import { whereStaysOpen } from "../../components/wherePanel";
@@ -582,7 +582,6 @@ export default function SearchScreen() {
   const whatsHere = (point: LngLat, mapNumber: string | null, building?: TappedBuilding | null) => {
     Keyboard.dismiss();
     setTypingDoor(false);
-    void refreshDoors();
     if (tapped) {
       setTapped(null);
       return;
@@ -790,7 +789,6 @@ export default function SearchScreen() {
                 key={tapped.point.join()}
                 at={{ lat: tapped.gap.at[1], lng: tapped.gap.at[0] }}
                 added={gapDoor}
-                mine={doorOn(tapped.gap, doors.mine)}
                 onTyping={setTypingDoor}
               />
             )}

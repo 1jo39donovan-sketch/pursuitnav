@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
+import { DoorStore } from "../../src/doors.js";
 import { ASK_MS, INVITE_MS, LAPSE_DAYS, StandingStore } from "../../src/standing.js";
 import { randomId, TeamStore } from "../../src/teams.js";
 
@@ -297,5 +298,84 @@ describe("a restart", () => {
     const w = world(dir);
     w.store.saveNow();
     expect(JSON.parse(readFileSync(join(dir, "standing.json"), "utf8")).teams).toEqual([]);
+  });
+});
+
+describe("a permanent team's door numbers", () => {
+  const setUp = async (dir?: string) => {
+    const w = world(dir);
+    w.store.doors = new DoorStore(dir ? join(dir, "doors.sqlite") : undefined);
+    const t = await w.start();
+    const b = await w.join(t.id, t.teamId, t.a);
+    const [one, two] = [randomId(), randomId()];
+    const at = `/v1/standing/${t.id}/doors`;
+    const add = (who: typeof b, doorId: string, first?: object) =>
+      who.call("PUT", `${at}/${doorId}`, { blob: `sealed-${doorId}`, ...(first ? { first } : {}) });
+    const list = async (who: typeof b) => (await who.call("GET", at)).json().doors?.map((d: { id: string }) => d.id);
+    return { ...w, ...t, b, one, two, at, add, list, key: { teamId: t.teamId, key: "door-key" } };
+  };
+
+  it("are the team's: any member adds and takes off, and nobody else can even read them", async () => {
+    const t = await setUp();
+    expect((await t.a.load(t.id)).json().doors).toEqual({ rev: 0, key: null });
+    expect((await t.add(t.a, t.one, t.key)).statusCode).toBe(200);
+    expect((await t.add(t.b, t.two)).statusCode).toBe(200);
+    expect((await t.b.load(t.id)).json().doors).toEqual({ rev: 2, key: "door-key" });
+    expect((await t.list(t.b)).sort()).toEqual([t.one, t.two].sort());
+    const { who: waiting } = await t.ask(t.id, t.a);
+    for (const who of [t.phone(), waiting]) {
+      expect((await who.call("GET", t.at)).statusCode).toBe(403);
+      expect((await t.add(who, randomId())).statusCode).toBe(403);
+      expect((await who.call("DELETE", `${t.at}/${t.one}`)).statusCode).toBe(403);
+    }
+    expect((await t.b.call("DELETE", `${t.at}/${t.one}`)).statusCode).toBe(200);
+    expect(await t.list(t.a)).toEqual([t.two]);
+  });
+
+  it("have one key: a second first number, or one for an old team key, is asked again", async () => {
+    const t = await setUp();
+    expect((await t.add(t.a, t.one)).statusCode).toBe(409);
+    expect((await t.add(t.a, t.one, { ...t.key, teamId: randomId() })).statusCode).toBe(409);
+    expect((await t.add(t.a, t.one, t.key)).statusCode).toBe(200);
+    expect((await t.add(t.a, t.one, t.key)).statusCode).toBe(200); // No answer the first time.
+    expect((await t.add(t.b, t.two, { ...t.key, key: "other" })).statusCode).toBe(409);
+    expect((await t.a.load(t.id)).json().doors).toEqual({ rev: 1, key: "door-key" });
+  });
+
+  it("stay when someone's removed, under the new team key, and that person can't get them", async () => {
+    const t = await setUp();
+    await t.add(t.b, t.one, t.key);
+    const path = `/v1/standing/${t.id}/members/${t.b.me.memberId}/remove`;
+    const body = { teamId: randomId(), name: "n", keys: [{ memberId: t.a.me.memberId, key: "k", info: "i" }], sealedCode: "c", before: "b" };
+    // A phone without this yet would lose them.
+    expect((await t.a.call("POST", path, body)).statusCode).toBe(409);
+    expect((await t.a.call("POST", path, { ...body, doorKey: "door-key-2" })).statusCode).toBe(200);
+    expect((await t.a.load(t.id)).json().doors.key).toBe("door-key-2");
+    expect(await t.list(t.a)).toEqual([t.one]);
+    expect((await t.b.call("GET", t.at)).statusCode).toBe(403);
+  });
+
+  it("go when nobody can open them any more, and when the team ends", async () => {
+    const t = await setUp();
+    await t.add(t.a, t.one, t.key);
+    const body = { teamId: randomId(), name: "n", keys: [{ memberId: t.a.me.memberId, key: "k", info: "i" }], sealedCode: "c", before: "b", doorKey: "" };
+    expect((await t.a.call("POST", `/v1/standing/${t.id}/members/${t.b.me.memberId}/remove`, body)).statusCode).toBe(200);
+    expect((await t.a.load(t.id)).json().doors).toEqual({ rev: 2, key: null });
+    expect(await t.list(t.a)).toEqual([]);
+    await t.add(t.a, t.two, { teamId: body.teamId, key: "again" });
+    expect((await t.a.call("DELETE", `/v1/standing/${t.id}`)).statusCode).toBe(200);
+    expect(t.store.doors!.list(t.id)).toEqual([]);
+  });
+
+  it("are there after a restart, and off where the server doesn't keep them", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "doors-"));
+    const t = await setUp(dir);
+    await t.add(t.a, t.one, t.key);
+    const again = world(dir);
+    const load = async () => (await again.app.inject({ url: `/v1/standing/${t.id}`, headers: { authorization: `Bearer ${t.a.me.memberId}.${t.a.me.token}` } })).json();
+    expect((await load()).doors).toBeUndefined();
+    again.store.doors = new DoorStore(join(dir, "doors.sqlite"));
+    expect((await load()).doors).toEqual({ rev: 1, key: "door-key" });
+    expect(again.store.doors.list(t.id)).toHaveLength(1);
   });
 });

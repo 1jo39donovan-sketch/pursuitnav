@@ -22,6 +22,7 @@ import {
   type StandingAnswer,
 } from "../api/standing";
 import { TeamError } from "../api/teams";
+import { forgetTeamDoors, teamDoorsLoaded } from "../doors/addedDoors";
 import { getSecret, setSecret } from "../storage/secrets";
 import { newPhoneKeys } from "./box";
 import {
@@ -113,6 +114,7 @@ export function useStanding(deps: Deps) {
     (text: string | null) => {
       const s = now.current.saved;
       if (!s) return;
+      forgetTeamDoors();
       setSaved(null);
       setTeam(null);
       setProblem(null);
@@ -123,6 +125,7 @@ export function useStanding(deps: Deps) {
     [setSaved],
   );
 
+  const reload = useRef<() => Promise<unknown>>(async () => null);
   /** What the server says, taken in. The answer, once this phone is in the team. */
   const take = useCallback(
     (s: SavedStanding, answer: StandingAnswer) => {
@@ -135,6 +138,7 @@ export function useStanding(deps: Deps) {
       }
       now.current.rev = read.rev;
       setTeam(read);
+      void teamDoorsLoaded(s, read.code, answer.doors, () => reload.current());
       // Said once each, wherever the admin is in the app.
       for (const a of read.asks) {
         if (told.current.has(a.memberId)) continue;
@@ -173,6 +177,10 @@ export function useStanding(deps: Deps) {
       return null;
     }
   }, [take, forget]);
+
+  useEffect(() => {
+    reload.current = load;
+  }, [load]);
 
   // Loaded when the app opens, and again each time it's opened from another one.
   const id = saved?.id;

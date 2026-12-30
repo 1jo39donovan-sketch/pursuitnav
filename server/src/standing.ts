@@ -17,6 +17,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
+import type { DoorStore, SealedDoor } from "./doors.js";
+
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 /** A member whose phone hasn't used the team in this long drops out of it. */
@@ -80,6 +82,10 @@ interface Standing {
   members: Map<string, Member>;
   invites: Map<string, Invite>;
   asks: Map<string, Ask>;
+  /** The key its door numbers are sealed with, itself sealed with the team's; from the first number on. */
+  doorKey?: string;
+  /** Goes up with each number added or taken off. */
+  doorRev?: number;
 }
 
 export type StandingView =
@@ -94,6 +100,8 @@ export type StandingView =
       members: { memberId: string; admin: boolean; info: string }[];
       /** People waiting to be let in: admins only. */
       asks: { memberId: string; blob: string; invite: string }[];
+      /** Its door numbers' key, and when to load them again; left out if this server doesn't keep them. */
+      doors?: { rev: number; key: string | null };
     };
 
 /** What TeamStore does when a permanent team changes. */
@@ -113,6 +121,7 @@ export class StandingFullError extends Error {}
 /** The team has changed since the phone loaded it: load it and try again. */
 export class StandingChangedError extends Error {}
 export class LastAdminError extends Error {}
+export class NoDoorsError extends Error {}
 
 const hashHex = (s: string) => createHash("sha256").update(s).digest("hex");
 const matches = (stored: string | undefined, token: string) => {
@@ -138,6 +147,8 @@ export class StandingStore {
   private byTeamId = new Map<string, string>();
   /** Teams an admin ended (IDs only), so members' phones are told; kept as long as a member would be. */
   private ended = new Map<string, number>();
+  /** Where door numbers are kept; none are taken without it. */
+  doors?: DoorStore;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -211,7 +222,46 @@ export class StandingStore {
             .filter(([, a]) => a.expiresAt > this.now())
             .map(([memberId, a]) => ({ memberId, blob: a.blob, invite: a.invite }))
         : [],
+      ...(this.doors ? { doors: { rev: team.doorRev ?? 0, key: team.doorKey ?? null } } : {}),
     };
+  }
+
+  // ---- Door numbers (doors.ts): any member can read, add and take off ----
+
+  /** The team, once it's sure they're in it, and where its numbers are. */
+  private withDoors(id: string, who: Who) {
+    const team = this.find(id);
+    this.member(team, who);
+    if (!this.doors) throw new NoDoorsError("Door numbers aren't set up on this server.");
+    return { team, doors: this.doors };
+  }
+
+  loadDoors(id: string, who: Who): { rev: number; doors: SealedDoor[] } {
+    const { team, doors } = this.withDoors(id, who);
+    return { rev: team.doorRev ?? 0, doors: doors.list(id) };
+  }
+
+  /** `first`: the team's first number brings the key they're all sealed with, sealed for the team as it is now. */
+  addDoor(id: string, who: Who, door: SealedDoor, first?: { teamId: string; key: string }): void {
+    const { team, doors } = this.withDoors(id, who);
+    // Asked twice (no answer the first time): done once.
+    if (doors.list(id).some((d) => d.id === door.id)) return;
+    // Someone else's first number got here first, or its key was dropped or is for an old team key.
+    if (first ? !!team.doorKey || first.teamId !== team.teamId : !team.doorKey)
+      throw new StandingChangedError("The team has just changed. Try again.");
+    if (!doors.add(id, door)) throw new StandingFullError("Your team's list of door numbers is full.");
+    if (first) team.doorKey = first.key;
+    this.doorsChanged(team);
+  }
+
+  removeDoor(id: string, who: Who, doorId: string): void {
+    const { team, doors } = this.withDoors(id, who);
+    if (doors.remove(id, doorId)) this.doorsChanged(team);
+  }
+
+  private doorsChanged(team: Standing) {
+    team.doorRev = (team.doorRev ?? 0) + 1;
+    this.changed(team);
   }
 
   /** Any member can invite; an admin still has to let the person in. */
@@ -297,7 +347,7 @@ export class StandingStore {
     id: string,
     who: Who,
     memberId: string,
-    next: { teamId: string; name: string; keys: readonly NewKey[]; sealedCode: string; before: string },
+    next: { teamId: string; name: string; keys: readonly NewKey[]; sealedCode: string; before: string; doorKey?: string },
   ): void {
     const team = this.find(id);
     this.admin(team, who);
@@ -309,7 +359,18 @@ export class StandingStore {
     if (!team.members.has(memberId) || keys.size !== staying.length || !staying.every((m) => keys.has(m)))
       throw new StandingChangedError("The team has just changed. Try again.");
     if (this.byTeamId.has(next.teamId) || this.live.taken(next.teamId)) throw new StandingChangedError("Try again.");
+    // From a phone that doesn't know about them yet: the numbers would be lost.
+    if (team.doorKey && next.doorKey === undefined)
+      throw new StandingChangedError("Close BlueRoute, open it again and try once more: it needs an update.");
     const from = team.teamId;
+    if (team.doorKey) {
+      team.doorKey = next.doorKey || undefined;
+      if (!team.doorKey) {
+        // The phone couldn't open the key, so nobody can read them.
+        this.doors?.clear(id);
+        team.doorRev = (team.doorRev ?? 0) + 1;
+      }
+    }
     team.members.delete(memberId);
     for (const [mid, m] of team.members) {
       m.key = keys.get(mid)!.key;
@@ -438,6 +499,7 @@ export class StandingStore {
     this.teams.delete(id);
     this.byTeamId.delete(team.teamId);
     this.ended.set(id, this.now());
+    this.doors?.clear(id);
     this.saveNow();
     this.live.close(team.teamId);
   }

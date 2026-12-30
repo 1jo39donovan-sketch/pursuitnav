@@ -1,10 +1,10 @@
-// Door numbers officers add where the map has none: which buildings are
+// Door numbers a permanent team adds where the map has none: which buildings are
 // missing one, and what's shown. Plain logic, so it can be tested off the phone.
 import { distanceM } from "../geo";
 
 type LngLat = [number, number];
 
-/** A number two people have added (from the server), shown to everyone. */
+/** A number someone in this phone's permanent team has added, shown to the team. */
 export interface AddedDoor {
   id: string;
   lat: number;
@@ -12,13 +12,6 @@ export interface AddedDoor {
   number: string;
   road: string;
 }
-/** One this phone added, waiting for a second person: shown on this phone only. */
-export interface MyDoor {
-  lat: number;
-  lng: number;
-  number: string;
-}
-
 /**
  * The building tapped, and whether the map numbers it. The map often draws a
  * whole terrace as one shape, so in anything longer than a house a number
@@ -41,7 +34,7 @@ const DOOR_M = 4;
 /** A number this close to a building's wall is that building's: entrances are often mapped on the wall itself. */
 const WALL_M = 1;
 
-/** "14 a" → "14A"; null if it isn't a door number. The server checks the same (server/src/doors.ts). */
+/** "14 a" → "14A"; null if it isn't a door number. */
 export function doorNumber(typed: string): string | null {
   const n = typed.toUpperCase().replace(/\s+/g, "").replace(/[–—]/g, "-");
   return /^[1-9]\d{0,3}[A-Z]?(-[1-9]\d{0,3}[A-Z]?)?$/.test(n) ? n : null;
@@ -138,31 +131,26 @@ export function doorOn<D extends { lat: number; lng: number }>(building: TappedB
   return on.filter((d) => away(d) <= DOOR_M).sort((a, b) => away(a) - away(b))[0];
 }
 
-/** This phone's own that everyone can see now are dropped. */
-export function stillWaiting(mine: MyDoor[], added: AddedDoor[]): MyDoor[] {
-  return mine.filter((m) => !added.some((a) => a.number === m.number && distanceM(a, m) <= 15));
-}
-
-/** What the map draws: confirmed numbers, and this phone's own with a "?" until someone else adds the same. */
-export function doorFeatures(added: AddedDoor[], mine: MyDoor[]): GeoJSON.FeatureCollection {
-  const at = (d: { lat: number; lng: number }, label: string): GeoJSON.Feature => ({
-    type: "Feature",
-    properties: { label },
-    geometry: { type: "Point", coordinates: [d.lng, d.lat] },
-  });
+/** What the map draws. */
+export function doorFeatures(added: AddedDoor[]): GeoJSON.FeatureCollection {
   return {
     type: "FeatureCollection",
-    features: [...added.map((d) => at(d, d.number)), ...mine.map((d) => at(d, `${d.number}?`))],
+    features: added.map((d) => ({
+      type: "Feature",
+      properties: { label: d.number },
+      geometry: { type: "Point", coordinates: [d.lng, d.lat] },
+    })),
   };
 }
 
-const isDoor = (d: unknown): d is MyDoor =>
-  !!d &&
-  typeof (d as MyDoor).number === "string" &&
-  Number.isFinite((d as MyDoor).lat) &&
-  Number.isFinite((d as MyDoor).lng);
-
-/** A list kept on the phone or sent by the server; anything malformed is left out. */
-export function parseDoors<D extends MyDoor>(list: unknown): D[] {
-  return Array.isArray(list) ? (list.filter(isDoor) as D[]) : [];
+/** The list kept on the phone; anything malformed is left out. */
+export function parseDoors(list: unknown): AddedDoor[] {
+  const ok = (d: Partial<AddedDoor> | null) =>
+    !!d &&
+    typeof d.id === "string" &&
+    typeof d.number === "string" &&
+    typeof d.road === "string" &&
+    Number.isFinite(d.lat) &&
+    Number.isFinite(d.lng);
+  return Array.isArray(list) ? (list.filter(ok) as AddedDoor[]) : [];
 }

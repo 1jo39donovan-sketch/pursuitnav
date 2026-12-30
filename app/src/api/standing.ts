@@ -15,6 +15,8 @@ export type StandingAnswer =
       admin: boolean;
       members: { memberId: string; admin: boolean; info: string }[];
       asks: { memberId: string; blob: string; invite: string }[];
+      /** Its door numbers (doors/addedDoors.ts); left out by a server that doesn't keep them. */
+      doors?: { rev: number; key: string | null };
     };
 
 export interface NewMemberKey {
@@ -75,7 +77,16 @@ export const removeMember = (
   id: string,
   me: TeamMe,
   memberId: string,
-  body: { teamId: string; name: string; keys: NewMemberKey[]; sealedCode: string; before: string },
+  body: { teamId: string; name: string; keys: NewMemberKey[]; sealedCode: string; before: string; doorKey?: string },
 ) => ask("POST", `${at(id)}/members/${memberId}/remove`, me, body);
 export const leaveStanding = (id: string, me: TeamMe) => ask("DELETE", `${at(id)}/me`, me);
 export const endStanding = (id: string, me: TeamMe) => ask("DELETE", at(id), me);
+
+export const loadDoors = (id: string, me: TeamMe) =>
+  ask<{ rev: number; doors: { id: string; blob: string }[] }>("GET", `${at(id)}/doors`, me);
+export const postDoor = (
+  id: string,
+  me: TeamMe,
+  door: { id: string; blob: string; first?: { teamId: string; key: string } },
+) => ask("PUT", `${at(id)}/doors/${door.id}`, me, { blob: door.blob, ...(door.first ? { first: door.first } : {}) });
+export const deleteDoor = (id: string, me: TeamMe, doorId: string) => ask("DELETE", `${at(id)}/doors/${doorId}`, me);

@@ -116,19 +116,7 @@ ${COMPANY}</p>
     they drove.</li>
 </ul>
 <p>The server works out the answer in memory and keeps nothing: it doesn’t log requests, positions or addresses, and
-has no database of users. Connections use HTTPS. The one exception is a door number you choose to add (next).</p>
-
-<h2>Door numbers you add (only if you add one)</h2>
-<p>Officers we’ve given a code can add door numbers. If the map has no number for a building, you can tap it and add the number on the door. Your phone sends the
-building’s position, the number and your code. The server saves the position, the
-number, the street and the day, and scrambles the code differently each time, so two numbers you add aren’t
-linked in what we keep. Our list of codes is scrambled too, and doesn’t say whose they are. It never saves your callsign, team, own position or the time. The scrambled code is there only to check that a
-second, different person has added the same number. Once they have, the code and the day are deleted and the number shows
-to everyone. If nobody does within 90 days, it’s all deleted.</p>
-<p>Our map comes from OpenStreetMap, whose licence asks us to share numbers that fill its gaps. So confirmed numbers are
-<a href="/v1/doors">free for anyone to download</a>: the number, the street and where the building is. Tap a wrong
-number and choose <strong>Wrong number</strong> to take it off the map; we delete it 90 days later. Each day we also save
-a copy of that public list on GitHub, in case the server fails, and delete the copy after 90 days.</p>
+has no database of users. Connections use HTTPS.</p>
 
 <h2>Team sessions (only if you start or join one)</h2>
 <p>In a team, while BlueRoute is open (in the phone apps, also with the screen locked while you’re signed on: see “Location
@@ -150,6 +138,12 @@ when an admin ends the team, or once your phone hasn’t used the team for 90 da
 request to join after 7 days. After a team is ended, the server keeps only its random ID, for up to 90 days, so that members’
 phones can be told. So that a phone left signed on doesn’t share a journey home, BlueRoute signs you off a permanent team 12
 hours after you signed on, unless an EMER you sent or are going to is still on.</p>
+<p><strong>Door numbers.</strong> In a permanent team you can add the number of a building the map has none for. Your phone
+sends our server the building’s position to check that the map has no number there; nothing is kept from that. The
+number, street and position are then encrypted on your phone with a key only the team has, so the server can’t read
+them. It doesn’t save who added a number or when, though the team may be able to tell. The team’s numbers are kept until someone in it takes one off or the
+team ends, and also on each member’s phone until they leave. Now and then your phone checks a few of them against the
+map in the same way, and takes off any the map now has itself.</p>
 <p>You choose when it shares (Account → Location sharing): always (while BlueRoute is open, or you’re signed on in the phone app), only while navigating, or only once
 you’re within 150 m of where you navigated to. Battery saver shares only while navigating, and less often when you’re
 standing still. <strong>Sign off</strong>, at the top of Session, stops all sharing at once until you sign on again. At a police station (public locations from OpenStreetMap) you’re hidden from the team and your drive

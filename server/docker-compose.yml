@@ -32,8 +32,6 @@ services:
       - usage:/data/usage
       # Live teams, so a deploy or restart brings them back (sealed blobs only; each team deleted when it ends).
       - teams:/data/teams
-      # Door numbers officers add: confirmed ones, and unconfirmed ones for 90 days.
-      - doors:/data/doors
     environment:
       VALHALLA_URL: http://valhalla:8002
       # Address search. OS Names (free OS OpenData key): postcodes, roads, places.
@@ -124,6 +122,5 @@ services:
 volumes:
   usage:
   teams:
-  doors:
   caddy_data:
   caddy_config:

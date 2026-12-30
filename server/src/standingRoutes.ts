@@ -4,11 +4,13 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { teamReader } from "./app.js";
+import { MAX_DOOR_CHARS } from "./doors.js";
 import { RateLimiter } from "./rateLimit.js";
 import {
   LastAdminError,
   MAX_SEALED_CHARS,
   MAX_STANDING_MEMBERS,
+  NoDoorsError,
   NoInviteError,
   NoStandingError,
   NotAllowedError,
@@ -25,7 +27,12 @@ const sealed = { type: "string", minLength: 1, maxLength: MAX_SEALED_CHARS } as 
 const code = { type: "string", minLength: 1, maxLength: MAX_SEALED_CODE_CHARS } as const;
 const only = <P extends Record<string, unknown>>(properties: P) =>
   ({ type: "object", required: Object.keys(properties), additionalProperties: false, properties }) as const;
+const withOptional = <P extends Record<string, unknown>, O extends Record<string, unknown>>(properties: P, optional: O) => ({
+  ...only(properties),
+  properties: { ...properties, ...optional },
+});
 const params = { type: "object", required: ["id"], properties: { id } } as const;
+const doorParams = { type: "object", required: ["id", "doorId"], properties: { id, doorId: id } } as const;
 const memberParams = { type: "object", required: ["id", "memberId"], properties: { id, memberId: id } } as const;
 
 /** New teams, invites, answers and removals a minute from one address. */
@@ -55,6 +62,7 @@ export function standingRoutes(app: FastifyInstance, store: StandingStore, perMi
       if (err instanceof NoInviteError) return says(404, "no-invite");
       if (err instanceof StandingFullError) return says(429, "team-full");
       if (err instanceof StandingChangedError) return says(409, "changed");
+      if (err instanceof NoDoorsError) return says(404, "no-doors");
       if (err instanceof LastAdminError) return says(409, "last-admin");
       throw err;
     }
@@ -119,7 +127,7 @@ export function standingRoutes(app: FastifyInstance, store: StandingStore, perMi
 
   app.post<{
     Params: { id: string; memberId: string };
-    Body: { teamId: string; name: string; keys: NewKey[]; sealedCode: string; before: string };
+    Body: { teamId: string; name: string; keys: NewKey[]; sealedCode: string; before: string; doorKey?: string };
   }>(
     "/v1/standing/:id/members/:memberId/remove",
     {
@@ -127,16 +135,48 @@ export function standingRoutes(app: FastifyInstance, store: StandingStore, perMi
       bodyLimit: MAX_STANDING_MEMBERS * (2 * MAX_SEALED_CHARS + 200) + 2 * MAX_SEALED_CODE_CHARS + 2_000,
       schema: {
         params: memberParams,
-        body: only({
-          teamId: id,
-          name: sealed,
-          keys: { type: "array", maxItems: MAX_STANDING_MEMBERS, items: only({ memberId: id, key: sealed, info: sealed }) },
-          sealedCode: code,
-          before: code,
-        }),
+        body: withOptional(
+          {
+            teamId: id,
+            name: sealed,
+            keys: { type: "array", maxItems: MAX_STANDING_MEMBERS, items: only({ memberId: id, key: sealed, info: sealed }) },
+            sealedCode: code,
+            before: code,
+          },
+          { doorKey: { type: "string", maxLength: MAX_SEALED_CHARS } },
+        ),
       },
     },
     async (req, reply) => answer(req, reply, (who) => store.remove(req.params.id, who, req.params.memberId, req.body)),
+  );
+
+  // Door numbers: sealed, for the team only (doors.ts).
+  app.get<{ Params: { id: string } }>("/v1/standing/:id/doors", { schema: { params } }, async (req, reply) =>
+    answer(req, reply, (who) => store.loadDoors(req.params.id, who)),
+  );
+
+  app.put<{ Params: { id: string; doorId: string }; Body: { blob: string; first?: { teamId: string; key: string } } }>(
+    "/v1/standing/:id/doors/:doorId",
+    {
+      onRequest: limited,
+      schema: {
+        params: doorParams,
+        body: withOptional(
+          { blob: { type: "string", minLength: 1, maxLength: MAX_DOOR_CHARS } },
+          { first: only({ teamId: id, key: sealed }) },
+        ),
+      },
+    },
+    async (req, reply) =>
+      answer(req, reply, (who) =>
+        store.addDoor(req.params.id, who, { id: req.params.doorId, blob: req.body.blob }, req.body.first),
+      ),
+  );
+
+  app.delete<{ Params: { id: string; doorId: string } }>(
+    "/v1/standing/:id/doors/:doorId",
+    { onRequest: limited, schema: { params: doorParams } },
+    async (req, reply) => answer(req, reply, (who) => store.removeDoor(req.params.id, who, req.params.doorId)),
   );
 
   app.delete<{ Params: { id: string } }>(

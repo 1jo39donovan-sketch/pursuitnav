@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { doorFeatures, doorNumber, doorOn, parseDoors, stillWaiting, tappedBuilding } from "../doors";
+import { doorFeatures, doorNumber, doorOn, parseDoors, tappedBuilding } from "../doors";
 
 // A house about 7 m wide and 11 m deep.
 const house = (lng: number): [number, number][] => [
@@ -10,7 +10,7 @@ const building = (lng: number) => ({ geometry: { type: "Polygon" as const, coord
 const at = (lng: number, lat: number) => ({ geometry: { type: "Point" as const, coordinates: [lng, lat] } });
 const TAP: [number, number] = [-0.10098, 51.53532];
 
-describe("door numbers officers add", () => {
+describe("door numbers the team adds", () => {
   it("takes door numbers only", () => {
     expect(["14", "14 a", "12–16"].map(doorNumber)).toEqual(["14", "14A", "12-16"]);
     expect(["", "Flat", "0", "14 Smith"].map(doorNumber)).toEqual([null, null, null, null]);
@@ -46,17 +46,15 @@ describe("door numbers officers add", () => {
     expect(doorOn(gap, [next, { lat: 51.53532, lng: -0.10096, number: "14" }])?.number).toBe("14");
   });
 
-  it("matches an added door to its building, and drops this phone's own once everyone has it", () => {
+  it("matches an added door to its building", () => {
     const b = tappedBuilding([building(-0.101)], [], TAP)!;
     const added = [{ id: "1", lat: 51.53535, lng: -0.10095, number: "14", road: "Devonia Road" }];
     expect(doorOn(b, added)?.number).toBe("14");
-    const mine = [{ lat: 51.53535, lng: -0.10095, number: "14" }, { lat: 51.53535, lng: -0.10085, number: "16" }];
-    expect(stillWaiting(mine, added).map((m) => m.number)).toEqual(["16"]);
-    expect(doorFeatures(added, [mine[1]!]).features.map((f) => f.properties!.label)).toEqual(["14", "16?"]);
+    expect(doorFeatures(added).features.map((f) => f.properties!.label)).toEqual(["14"]);
   });
 
   it("leaves out anything malformed", () => {
-    expect(parseDoors([{ lat: 1, lng: 2, number: "3" }, { lat: "x" }, null])).toHaveLength(1);
+    expect(parseDoors([{ id: "1", lat: 1, lng: 2, number: "3", road: "x" }, { id: "2", lat: "x" }, null])).toHaveLength(1);
     expect(parseDoors("nope")).toEqual([]);
   });
 });

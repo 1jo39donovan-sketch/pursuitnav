@@ -130,11 +130,7 @@ The web version runs in a phone's browser (Safari on iPhone too) with real GPS, 
 - Every change to the app on `main` builds a new APK on the same release page; install it over the old one and the log is kept. With `EXPO_TOKEN` set (section 5), phones also get the change over the air without installing anything.
 - Dependabot opens pull requests on Mondays when a library BlueRoute uses has a new version (`.github/dependabot.yml`). Merge them once CI is green; the Expo SDK, Valhalla and Nominatim are upgraded by hand.
 
-Changing the OS key later: update the secret, then run **Deploy server** with **recreate** ticked. A fresh server loses live teams and the door numbers officers have added: run **Door numbers copy** first and put them back after (below). If the server has a Hetzner firewall, attach it to the new one only after the run has finished: the run reads the install log over SSH.
-
-Door numbers: the daily copy. **Door numbers copy** (Actions) saves the confirmed door numbers officers have added every night, for 90 days. Numbers still waiting for a second person aren't copied. To put a copy back, download `doors` from a run, unzip it, and in `/opt/blue-route/server` on the server run `docker compose exec -T api node dist/restoreDoors.js < doors.json`, then `docker compose restart api`. Numbers the server already has, or has taken off as wrong, are left as they are. A fresh server doesn't know what was taken off, so use the newest copy: a number taken off after it was made comes back. A fresh server also needs new officers' codes.
-
-Door numbers: officers' codes. Only someone with a code can add a door number or report one, and two different codes have to agree before it shows. In `/opt/blue-route/server` on the server, `docker compose exec -T api node dist/doorCode.js` makes a code and prints it once: give each officer their own, privately. `docker compose exec -T api node dist/doorCode.js remove <code>` switches one off. Until the first code is made, nobody can add any. Never put a code in this repository, an issue or an Actions log: they're public.
+Changing the OS key later: update the secret, then run **Deploy server** with **recreate** ticked. **A fresh server loses permanent teams and the door numbers they've added**, and everyone has to join again; everything else is rebuilt. If the server has a Hetzner firewall, attach it to the new one only after the run has finished: the run reads the install log over SSH.
 
 Moving the server to your own domain (e.g. from DuckDNS to `api.example.org` on Cloudflare):
 

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       recreate:
-        description: "Delete the existing server and build a fresh one (loses live teams and any door numbers officers added: run Door numbers copy first)"
+        description: "Delete the existing server and build a fresh one (loses permanent teams and the door numbers they added)"
         type: boolean
         default: false
       server_type:

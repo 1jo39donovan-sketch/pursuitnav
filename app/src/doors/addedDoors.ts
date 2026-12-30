@@ -1,42 +1,60 @@
-// The added door numbers on this phone: the confirmed list from the server,
-// kept so it's there with no signal, and the ones this phone has added.
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+// The door numbers this phone's permanent team has added: loaded when the
+// team is (useStanding.ts), and kept on the phone so they're there with no signal.
+import { getRandomBytes } from "expo-crypto";
+import { useMemo, useSyncExternalStore } from "react";
 
 import { NoSignalError, serverJson } from "../api/http";
+import { deleteDoor, loadDoors, postDoor, StandingChangedError, type StandingAnswer } from "../api/standing";
+import { TeamError } from "../api/teams";
 import { API_URL } from "../config";
-import { getSecret, setSecret } from "../storage/secrets";
+import { distanceM } from "../geo";
 import { store } from "../storage/store";
-import { doorFeatures, parseDoors, stillWaiting, type AddedDoor, type MyDoor } from "./doors";
+import { randomHex, teamKeys } from "../team/crypto";
+import type { SavedStanding } from "../team/standing";
+import { doorFeatures, parseDoors, type AddedDoor } from "./doors";
+import { newMapKey, openDoors, openMapKey, sealDoor, sealMapKey } from "./teamDoors";
 
-const LIST_KEY = "addedDoors";
-const MINE_KEY = "myDoors";
-const FRESH_MS = 10 * 60_000;
-const MAX_MINE = 200;
+const KEPT_KEY = "teamDoors";
+const CHECKED_KEY = "teamDoorsChecked";
+/** A different number this close (m) is the same building's. */
+const SAME_SPOT_M = 3;
+/** Each number is checked against the map this often, a few at a time. */
+const CHECK_DAYS = 30;
+const CHECK_AT_ONCE = 3;
+
+const random = (n: number) => getRandomBytes(n);
 
 interface State {
   added: AddedDoor[];
-  mine: MyDoor[];
-  /** The server offers it (so an older server shows no button). */
+  /** In a permanent team, on a server that keeps them. */
   on: boolean;
 }
+interface Member {
+  saved: SavedStanding;
+  code: string;
+  /** The map key, sealed; null before the team's first number. */
+  key: string | null;
+  /** Loads the team again, and with it the numbers. */
+  reload: () => Promise<unknown>;
+}
 
-function kept(key: string): unknown {
+function kept<T>(key: string): T | null {
   try {
-    return JSON.parse(store.getSetting(key) ?? "null");
+    return JSON.parse(store.getSetting(key) || "null") as T | null;
   } catch {
     return null;
   }
 }
 
 let state: State | null = null;
-let fetchedAt = -Infinity;
-let fetching = false;
+let rev = -1;
+let member: Member | null = null;
 const listeners = new Set<() => void>();
 
 function snapshot(): State {
   if (!state) {
-    const list = kept(LIST_KEY) as { doors?: unknown } | null;
-    state = { added: parseDoors<AddedDoor>(list?.doors), mine: parseDoors(kept(MINE_KEY)), on: !!list };
+    const last = kept<{ doors?: unknown }>(KEPT_KEY);
+    state = { added: parseDoors(last?.doors), on: !!last };
   }
   return state;
 }
@@ -46,124 +64,144 @@ const subscribe = (l: () => void) => {
 };
 function set(next: State) {
   state = next;
+  store.setSetting(KEPT_KEY, next.on ? JSON.stringify({ doors: next.added }) : "");
   listeners.forEach((l) => l());
 }
-function setMine(mine: MyDoor[]) {
-  store.setSetting(MINE_KEY, JSON.stringify(mine));
-  set({ ...snapshot(), mine });
-}
 
-/** Gets the latest list, at most every ten minutes unless `now`. With no signal the kept one stays. */
-export async function refreshDoors(now = false) {
-  if (!API_URL || fetching || (!now && Date.now() - fetchedAt < FRESH_MS)) return;
-  fetching = true;
-  snapshot();
+/** The team has loaded: its numbers too, if they've changed. */
+export async function teamDoorsLoaded(
+  saved: SavedStanding,
+  code: string,
+  doors: Extract<StandingAnswer, { waiting: false }>["doors"],
+  reload: () => Promise<unknown>,
+) {
+  if (!doors) {
+    // An older server, or one without them.
+    if (snapshot().on) set({ added: [], on: false });
+    member = null;
+    return;
+  }
+  const changedTeam = member?.saved.id !== saved.id;
+  member = { saved, code, key: doors.key, reload };
+  if (!snapshot().on) set({ added: [], on: true });
+  if (!changedTeam && doors.rev === rev) return;
+  const mapKey = doors.key && openMapKey(code, doors.key);
+  if (!mapKey) {
+    rev = doors.rev;
+    return set({ added: [], on: true });
+  }
   try {
-    const res = await serverJson<{ doors?: unknown }>(`${API_URL}/v1/doors`, {}, { uncounted: true });
-    fetchedAt = Date.now();
-    if (!res.ok || !Array.isArray(res.body?.doors)) return;
-    const added = parseDoors<AddedDoor>(res.body.doors);
-    store.setSetting(LIST_KEY, JSON.stringify({ doors: added }));
-    const mine = stillWaiting(snapshot().mine, added);
-    store.setSetting(MINE_KEY, JSON.stringify(mine));
-    set({ added, mine, on: true });
+    const answer = await loadDoors(saved.id, saved);
+    // Left, or joined another, while it was on its way.
+    if (member?.saved.id !== saved.id) return;
+    rev = answer.rev;
+    set({ added: openDoors(mapKey, answer.doors), on: true });
+    void checkSome();
   } catch {
-    // No signal, or no answer: the kept list stays.
-  } finally {
-    fetching = false;
+    // No signal: the kept ones stay, and the next load tries again.
   }
 }
 
-/** The added doors, kept up to date, and what the map draws. */
+/** This phone is no longer in the team: its numbers go too. */
+export function forgetTeamDoors() {
+  member = null;
+  rev = -1;
+  store.setSetting(CHECKED_KEY, "");
+  set({ added: [], on: false });
+}
+
+/** The team's door numbers, and what the map draws. */
 export function useAddedDoors() {
   const s = useSyncExternalStore(subscribe, snapshot, snapshot);
-  useEffect(() => void refreshDoors(), []);
-  const features = useMemo(() => doorFeatures(s.added, s.mine), [s.added, s.mine]);
+  const features = useMemo(() => doorFeatures(s.added), [s.added]);
   return { ...s, features };
 }
 
-/** This officer's code for adding numbers; "" before they've typed it. */
-export const doorCode = () => getSecret("doorCode");
-
-/** Checks a typed code and keeps it. Null when it's right, or what went wrong. */
-export async function saveDoorCode(typed: string): Promise<string | null> {
-  try {
-    const res = await post("/v1/doors/code", { code: typed.trim() });
-    if (res.ok) {
-      setSecret("doorCode", typed.trim());
-      return null;
-    }
-    return res.status === 400 ? WRONG_CODE : (res.body?.message ?? "Couldn’t check it. Try again.");
-  } catch (err) {
-    return failed(err);
-  }
-}
-const WRONG_CODE = "That code isn’t right.";
-/** Switched off, or lost with an old server: asked for again. */
-const refused = (status: number) => {
-  if (status !== 403) return false;
-  setSecret("doorCode", "");
-  return true;
-};
-
-const post = (path: string, body: object) =>
-  serverJson<{ state?: string; number?: string; message?: string; streets?: unknown }>(`${API_URL}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-const failed = (err: unknown) => (err instanceof NoSignalError ? "No signal. Try again." : "No answer. Try again.");
-
 const alreadyHas = (number: string | undefined) => `This building already has a number: ${number}.`;
 
-/** The streets a building could be on, or why a number can't be added there. */
+async function mapAt(at: { lat: number; lng: number }) {
+  return serverJson<{ number?: string; message?: string; streets?: unknown }>(`${API_URL}/v1/doors/streets`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ lat: at.lat, lng: at.lng }),
+  });
+}
+
+/** The streets a building could be on, or why a number can't be added there: the map's own number always stands. */
 export async function streetsFor(at: { lat: number; lng: number }): Promise<{ streets: string[]; problem?: string }> {
   try {
-    const res = await post("/v1/doors/streets", { lat: at.lat, lng: at.lng });
+    const res = await mapAt(at);
     const streets = Array.isArray(res.body?.streets) ? res.body.streets.filter((s): s is string => typeof s === "string") : [];
     if (res.ok && streets.length) return { streets };
     if (res.ok) return { streets, problem: "No street found here." };
     return { streets, problem: res.status === 409 ? alreadyHas(res.body?.number) : (res.body?.message ?? "Couldn’t check the map. Try again.") };
   } catch (err) {
-    return { streets: [], problem: failed(err) };
+    return { streets: [], problem: err instanceof NoSignalError ? "No signal. Try again." : "No answer. Try again." };
   }
 }
 
-/** Sends a number for a building; what to tell the officer, and whether it was saved. */
-export async function addDoor(at: { lat: number; lng: number }, number: string, road: string): Promise<{ saved: boolean; text: string }> {
+/** Again after no answer (safe: the server does each once), or once the team has loaded again if it had changed. */
+async function twice(run: (m: Member) => Promise<unknown>) {
+  if (!member) throw new TeamError("You're not in a permanent team.");
   try {
-    const res = await post("/v1/doors", { lat: at.lat, lng: at.lng, number, road, code: doorCode() });
-    if (refused(res.status)) return { saved: false, text: `${WRONG_CODE} Cancel and type it again.` };
-    if (res.ok && res.body?.state === "confirmed") {
-      void refreshDoors(true);
-      return { saved: true, text: `${number} ${road} is now on everyone’s map.` };
-    }
-    if (res.ok) {
-      // Added again for the same building: the latest is the one meant.
-      const others = snapshot().mine.filter((d) => d.lat !== at.lat || d.lng !== at.lng);
-      setMine([{ lat: at.lat, lng: at.lng, number }, ...others].slice(0, MAX_MINE));
-      return { saved: true, text: "Saved. Everyone sees it once a second person adds the same number." };
-    }
-    if (res.status === 409) {
-      void refreshDoors(true);
-      return { saved: false, text: alreadyHas(res.body?.number) };
-    }
-    return { saved: false, text: res.body?.message ?? "Couldn’t save it. Try again." };
+    await run(member);
   } catch (err) {
-    return { saved: false, text: failed(err) };
+    if (!(err instanceof StandingChangedError) && !(err instanceof TeamError && err.unsure)) throw err;
+    await member?.reload();
+    if (!member) throw err;
+    await run(member);
+  }
+}
+const why = (err: unknown) => (err instanceof TeamError ? err.message : "Couldn’t save it. Try again.");
+
+/** Adds a number for the team; what to tell the officer, and whether it was saved. */
+export async function addDoor(at: { lat: number; lng: number }, number: string, road: string): Promise<{ saved: boolean; text: string }> {
+  const door = { lat: at.lat, lng: at.lng, number, road };
+  const id = randomHex(random, 16);
+  try {
+    // Someone else may have just added it.
+    await member?.reload();
+    const there = snapshot().added.find((d) => distanceM(d, at) <= SAME_SPOT_M);
+    if (there) return { saved: false, text: alreadyHas(there.number) };
+    await twice(async (m) => {
+      const had = m.key && openMapKey(m.code, m.key);
+      if (m.key && !had) throw new TeamError("Couldn’t open the team’s numbers. Try again.");
+      const mapKey = had || newMapKey(random);
+      await postDoor(m.saved.id, m.saved, { id, blob: sealDoor(mapKey, door, random), ...(had ? {} : { first: { teamId: teamKeys(m.code).teamId, key: sealMapKey(m.code, mapKey, random) } }) });
+    });
+    set({ ...snapshot(), added: [...snapshot().added.filter((d) => d.id !== id), { id, ...door }] });
+    void member?.reload();
+    return { saved: true, text: "Saved. Your team can see it." };
+  } catch (err) {
+    return { saved: false, text: why(err) };
   }
 }
 
-/** Takes a wrong number off everyone's map. Null when done, or what went wrong. */
-export async function reportDoor(id: string): Promise<string | null> {
+/** Takes a wrong number off the team's map. Null when done, or what went wrong. */
+export async function removeDoor(id: string): Promise<string | null> {
   try {
-    const res = await post("/v1/doors/wrong", { id, code: doorCode() });
-    if (refused(res.status)) return WRONG_CODE;
-    if (!res.ok) return res.body?.message ?? "Couldn’t remove it. Try again.";
+    await twice((m) => deleteDoor(m.saved.id, m.saved, id));
     set({ ...snapshot(), added: snapshot().added.filter((d) => d.id !== id) });
-    void refreshDoors(true);
+    void member?.reload();
     return null;
   } catch (err) {
-    return failed(err);
+    return why(err);
   }
+}
+
+/** The map may have got its own number since, and then ours goes. */
+async function checkSome() {
+  const today = Math.floor(Date.now() / 86_400_000);
+  const checked = kept<Record<string, number>>(CHECKED_KEY) ?? {};
+  const { added } = snapshot();
+  const due = added.filter((d) => today - (checked[d.id] ?? -Infinity) >= CHECK_DAYS).slice(0, CHECK_AT_ONCE);
+  if (!due.length) return;
+  for (const d of due) {
+    const res = await mapAt(d).catch(() => null);
+    if (!res) return; // No signal: next time.
+    if (res.status === 409) await removeDoor(d.id);
+    else if (res.ok) checked[d.id] = today;
+  }
+  const still = new Set(snapshot().added.map((d) => d.id));
+  store.setSetting(CHECKED_KEY, JSON.stringify(Object.fromEntries(Object.entries(checked).filter(([id]) => still.has(id)))));
 }
