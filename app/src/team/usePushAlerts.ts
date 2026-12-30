@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Alert, AppState, Platform } from "react-native";
 
 import { setPush, type TeamMe } from "../api/teams";
+import type { TeamNotice } from "./teamNotices";
 import { keepPushOn, nextAt, pushToken, turnPushOff, type PushDeps } from "./pushAlerts";
 
 /** Loaded on iPhone only: it isn't in the Android build, and the web has no use for it. */
@@ -32,6 +33,25 @@ if (Platform.OS === "ios") {
       shouldSetBadge: false,
     }),
   });
+}
+
+/** Shows a notification made on this phone (teamNotices.ts). iPhone only; without permission iOS shows nothing. */
+export function showNotice(n: TeamNotice) {
+  if (Platform.OS !== "ios") return;
+  void notifications()
+    .scheduleNotificationAsync({
+      identifier: n.id,
+      content: { title: n.title, body: n.body, sound: n.sound, interruptionLevel: n.urgent ? "timeSensitive" : "active" },
+      trigger: null,
+    })
+    .catch(() => {});
+}
+
+/** Whether iOS lets BlueRoute show notifications. True if it hasn't been asked yet: signing on asks. */
+export async function notificationsAllowed(): Promise<boolean> {
+  if (Platform.OS !== "ios") return true;
+  const p = await deps.permission().catch(() => ({ granted: true, canAsk: true }));
+  return p.granted || p.canAsk;
 }
 
 /**

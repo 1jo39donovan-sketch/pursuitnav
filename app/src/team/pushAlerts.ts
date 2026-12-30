@@ -6,7 +6,7 @@
 // carries on by itself, and Google's push isn't in that build (package.json).
 
 export const PUSH_REASON =
-  "Allow notifications so an EMER from your team can reach you when BlueRoute is closed. They say only “Team alert: open BlueRoute”.";
+  "Allow notifications so EMERs, team messages and area searches reach you while you’re in another app. They never show names or places.";
 
 /** Told again this often while signed on, in case the server has lost it. */
 export const TELL_EVERY_MS = 10 * 60_000;

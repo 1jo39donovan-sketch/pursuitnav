@@ -119,6 +119,8 @@ export class ApnsSender implements PushSender {
         "apns-topic": this.settings.topic,
         "apns-push-type": "alert",
         "apns-priority": "10",
+        // The phone's own notification of the EMER has this ID too (app/src/team/teamNotices.ts): one shows, not two.
+        "apns-collapse-id": "emer",
         // A phone with no signal gets it when it's back, unless the EMER is over by then.
         "apns-expiration": String(Math.floor(expiresAt / 1000)),
       });

@@ -12,6 +12,7 @@ import { useImageryOffered } from "../components/imagery";
 import { looksOffered, MAP_LOOK_NAMES, type MapLook } from "../components/mapLooks";
 import { OfflineMapSection } from "../components/OfflineMapSection";
 import { Section, settingsStyles as baseStyles } from "../components/SettingsSection";
+import { NotificationSettings } from "../components/NotificationSettings";
 import { ShareSettings } from "../components/TeamSection";
 import { RecordedVoicePicker } from "../components/RecordedVoicePicker";
 import { VoiceSettings } from "../components/VoiceSettings";
@@ -40,7 +41,7 @@ import { accountSummary } from "../session/account";
 /** The browser version is for testing (the store app is the real one): testing tools start open. */
 const TESTING_FIRST = Platform.OS === "web";
 
-type SectionId = "profile" | "sharing" | "map" | "offline" | "saved" | "pursuits" | "testing" | "privacy" | "about";
+type SectionId = "profile" | "sharing" | "notifications" | "map" | "offline" | "saved" | "pursuits" | "testing" | "privacy" | "about";
 
 /** Dark or light screens (the map has its own Day and Night). */
 // One choice for the screens and the map together (PM, item 8).
@@ -300,6 +301,24 @@ export default function AccountScreen() {
       >
           <ShareSettings />
         </Section>
+
+        {Platform.OS === "ios" && (
+          <Section
+            id="notifications"
+            title="Notifications"
+            summary={[
+              "EMER",
+              team.noticeChoices.message ? "team messages" : null,
+              team.noticeChoices.search ? "area searches" : null,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            open={open}
+            toggle={toggle}
+          >
+            <NotificationSettings />
+          </Section>
+        )}
 
         <Section id="map" title="Map and voice" summary={mapSummary} open={open} toggle={toggle}>
           <View style={styles.field}>
