@@ -11,6 +11,8 @@ import { DatabaseSync } from "node:sqlite";
 /** Kept per team, and in all, so nobody can fill the disk. */
 export const MAX_TEAM_DOORS = 2_000;
 export const MAX_DOORS = 500_000;
+/** Every team can still add this many when others have used up the rest. */
+export const ALWAYS_ROOM = 25;
 /** Largest sealed number. */
 export const MAX_DOOR_CHARS = 600;
 
@@ -28,7 +30,10 @@ export function streetsAt(edges: { names: string[] }[], guess: string | null): s
 export class DoorStore {
   private readonly db: DatabaseSync;
 
-  constructor(file = ":memory:") {
+  constructor(
+    file = ":memory:",
+    private readonly most = MAX_DOORS,
+  ) {
     if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(file);
     this.db.exec(`
@@ -46,7 +51,8 @@ export class DoorStore {
   add(team: string, { id, blob }: SealedDoor): boolean {
     const count = (where: string, ...args: string[]) =>
       (this.db.prepare(`SELECT count(*) AS n FROM team_doors ${where}`).get(...args) as { n: number }).n;
-    if (count("WHERE team = ?", team) >= MAX_TEAM_DOORS || count("") >= MAX_DOORS) return false;
+    const theirs = count("WHERE team = ?", team);
+    if (theirs >= MAX_TEAM_DOORS || (theirs >= ALWAYS_ROOM && count("") >= this.most)) return false;
     this.db.prepare("INSERT OR IGNORE INTO team_doors (team, id, blob) VALUES (?, ?, ?)").run(team, id, blob);
     return true;
   }

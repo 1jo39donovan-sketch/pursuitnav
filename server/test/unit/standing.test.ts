@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
 import { DoorStore } from "../../src/doors.js";
-import { ASK_MS, INVITE_MS, LAPSE_DAYS, StandingStore } from "../../src/standing.js";
+import { ASK_MS, INVITE_MS, LAPSE_DAYS, MAX_NEW_TEAMS_PER_HOUR, StandingStore } from "../../src/standing.js";
+import { NEW_TEAMS_PER_HOUR } from "../../src/standingRoutes.js";
 import { randomId, TeamStore } from "../../src/teams.js";
 
 const config = { bounds: [-1, 51, 1, 52], placesFile: "/nonexistent", rateLimitPerMinute: 0 } as unknown as ServerConfig;
@@ -15,12 +16,12 @@ const router = { route: async () => ({}) as never, traceEdges: async () => [] };
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 
-function world(dir?: string) {
+function world(dir?: string, perMinute = 0) {
   const clock = { now: Date.UTC(2027, 0, 1) };
   const files = dir ? { teams: join(dir, "teams.json"), standing: join(dir, "standing.json") } : undefined;
   const teams = new TeamStore(() => clock.now, files?.teams);
   const store = new StandingStore(teams, () => clock.now, files?.standing);
-  const app = buildApp(config, router, undefined, undefined, undefined, teams, undefined, undefined, undefined, undefined, store);
+  const app = buildApp({ ...config, rateLimitPerMinute: perMinute }, router, undefined, undefined, undefined, teams, undefined, undefined, undefined, undefined, store);
   const phone = () => {
     const me = { memberId: randomId(), token: randomId() + randomId().slice(0, 16) };
     const headers = { authorization: `Bearer ${me.memberId}.${me.token}` };
@@ -66,6 +67,36 @@ function world(dir?: string) {
     });
   return { clock, teams, store, app, phone, start, ask, letIn, join: join_, remove };
 }
+
+describe("starting permanent teams in bulk", () => {
+  const first = () => ({ teamId: randomId(), name: "n", key: "k", info: "i" });
+
+  it("is limited for everyone together, for an hour, and a repeat isn't counted", () => {
+    const { store, clock } = world();
+    const who = () => ({ memberId: randomId(), token: "t".repeat(48) });
+    const [id, me, body] = [randomId(), who(), first()];
+    for (let i = 0; i < 5; i++) store.create(id, me, body);
+    for (let i = 1; i < MAX_NEW_TEAMS_PER_HOUR; i++) store.create(randomId(), who(), first());
+    expect(() => store.create(randomId(), who(), first())).toThrow("Try again in an hour");
+    clock.now += HOUR;
+    store.create(randomId(), who(), first());
+  });
+
+  it("is limited per connection, whichever of its IPv6 addresses is used", async () => {
+    const { app, phone } = world(undefined, 1000);
+    const start = async (ip: string) => {
+      const { me } = phone();
+      return (await app.inject({
+        method: "PUT", url: `/v1/standing/${randomId()}`, payload: first(),
+        headers: { authorization: `Bearer ${me.memberId}.${me.token}`, "x-forwarded-for": ip },
+      })).statusCode;
+    };
+    const codes = [];
+    for (let i = 1; i <= NEW_TEAMS_PER_HOUR + 1; i++) codes.push(await start(`2001:db8:1:2::${i}`));
+    expect(codes).toEqual([...Array(NEW_TEAMS_PER_HOUR).fill(200), 429]);
+    expect(await start("2001:db8:1:3::1")).toBe(200);
+  });
+});
 
 describe("joining a permanent team", () => {
   it("takes an invite and an admin's yes", async () => {

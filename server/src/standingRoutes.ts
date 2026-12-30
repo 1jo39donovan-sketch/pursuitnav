@@ -5,7 +5,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { teamReader } from "./app.js";
 import { MAX_DOOR_CHARS } from "./doors.js";
-import { RateLimiter } from "./rateLimit.js";
+import { network, RateLimiter } from "./rateLimit.js";
 import {
   LastAdminError,
   MAX_SEALED_CHARS,
@@ -37,15 +37,25 @@ const memberParams = { type: "object", required: ["id", "memberId"], properties:
 
 /** New teams, invites, answers and removals a minute from one address. */
 export const STANDING_CHANGES_PER_MINUTE = 30;
+/** New teams an hour from one address. The store has a limit for everyone together (standing.ts). */
+export const NEW_TEAMS_PER_HOUR = 10;
 
 export function standingRoutes(app: FastifyInstance, store: StandingStore, perMinute: number) {
   const limiter = perMinute > 0 ? new RateLimiter(Math.min(STANDING_CHANGES_PER_MINUTE, perMinute)) : undefined;
   const limited = async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!limiter || limiter.allow(req.ip)) return;
+    if (!limiter || limiter.allow(network(req.ip))) return;
     return reply
       .code(429)
       .header("retry-after", "60")
       .send({ error: "rate-limited", message: "Too many team changes. Try again in a minute." });
+  };
+  const starts = perMinute > 0 ? new RateLimiter(NEW_TEAMS_PER_HOUR, Date.now, 3600_000) : undefined;
+  const limitedStarts = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!starts || starts.allow(network(req.ip))) return;
+    return reply
+      .code(429)
+      .header("retry-after", "3600")
+      .send({ error: "rate-limited", message: "Too many new teams from this connection. Try again in an hour." });
   };
   /** Runs it for whoever is asking, and answers with what went wrong if it did. */
   const answer = (req: FastifyRequest, reply: FastifyReply, run: (who: Who) => unknown) => {
@@ -74,7 +84,7 @@ export function standingRoutes(app: FastifyInstance, store: StandingStore, perMi
 
   app.put<{ Params: { id: string }; Body: { teamId: string; name: string; key: string; info: string } }>(
     "/v1/standing/:id",
-    { onRequest: limited, schema: { params, body: only({ teamId: id, name: sealed, key: sealed, info: sealed }) } },
+    { onRequest: [limited, limitedStarts], schema: { params, body: only({ teamId: id, name: sealed, key: sealed, info: sealed }) } },
     async (req, reply) => answer(req, reply, (who) => store.create(req.params.id, who, req.body)),
   );
 

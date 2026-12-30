@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import { BoroughLookup } from "../../src/boroughArea.js";
 import type { ServerConfig } from "../../src/config.js";
-import { DoorStore, MAX_TEAM_DOORS, streetsAt } from "../../src/doors.js";
+import { ALWAYS_ROOM, DoorStore, MAX_TEAM_DOORS, streetsAt } from "../../src/doors.js";
 import { NominatimClient, type DoorAt } from "../../src/nominatim.js";
 import type { Matcher, Router } from "../../src/valhalla.js";
 
@@ -22,6 +22,13 @@ describe("a team's door numbers", () => {
     expect(s.add("a", { id: "more", blob: "x" })).toBe(false);
     expect(s.remove("a", "5")).toBe(true);
     expect(s.add("a", { id: "more", blob: "x" })).toBe(true);
+  });
+
+  it("leave room for every team when others have used up the rest", () => {
+    const s = new DoorStore(undefined, 40);
+    const add = (team: string, n: number) => Array.from({ length: n }, (_, i) => s.add(team, { id: `${i}`, blob: "x" })).filter(Boolean).length;
+    expect(add("hoarder", 100)).toBe(40);
+    expect(add("late", 100)).toBe(ALWAYS_ROOM);
   });
 });
 

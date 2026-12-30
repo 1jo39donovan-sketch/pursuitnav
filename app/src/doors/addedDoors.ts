@@ -167,7 +167,7 @@ export async function addDoor(at: { lat: number; lng: number }, number: string, 
       const had = m.key && openMapKey(m.code, m.key);
       if (m.key && !had) throw new TeamError("Couldn’t open the team’s numbers. Try again.");
       const mapKey = had || newMapKey(random);
-      await postDoor(m.saved.id, m.saved, { id, blob: sealDoor(mapKey, door, random), ...(had ? {} : { first: { teamId: teamKeys(m.code).teamId, key: sealMapKey(m.code, mapKey, random) } }) });
+      await postDoor(m.saved.id, m.saved, { id, blob: sealDoor(mapKey, { ...door, id }, random), ...(had ? {} : { first: { teamId: teamKeys(m.code).teamId, key: sealMapKey(m.code, mapKey, random) } }) });
     });
     set({ ...snapshot(), added: [...snapshot().added.filter((d) => d.id !== id), { id, ...door }] });
     void member?.reload();

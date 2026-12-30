@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname } from "node:path";
 
 import type { DoorStore, SealedDoor } from "./doors.js";
+import { RateLimiter } from "./rateLimit.js";
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -31,6 +32,8 @@ export const MAX_STANDING_MEMBERS = 50;
 /** Open invites, and people waiting, per team. */
 export const MAX_OPEN = 20;
 const MAX_TEAMS = 20_000;
+/** New teams an hour from everyone together, so using many addresses doesn't fill the places quickly. */
+export const MAX_NEW_TEAMS_PER_HOUR = 100;
 /** Largest sealed key, name or member detail. */
 export const MAX_SEALED_CHARS = 1_000;
 
@@ -150,6 +153,7 @@ export class StandingStore {
   /** Where door numbers are kept; none are taken without it. */
   doors?: DoorStore;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly starts = new RateLimiter(MAX_NEW_TEAMS_PER_HOUR, () => this.now(), HOUR);
 
   constructor(
     private readonly live: LiveTeams,
@@ -189,6 +193,7 @@ export class StandingStore {
     if (there || this.ended.has(id) || this.byTeamId.has(first.teamId) || this.live.taken(first.teamId))
       throw new StandingChangedError("Try again.");
     if (this.teams.size >= MAX_TEAMS) throw new StandingFullError("Too many teams right now.");
+    if (!this.starts.allow("all")) throw new StandingFullError("Too many new teams right now. Try again in an hour.");
     this.teams.set(id, {
       teamId: first.teamId,
       name: first.name,

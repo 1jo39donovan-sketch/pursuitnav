@@ -8,7 +8,7 @@ import Fastify, { LogController, type FastifyInstance, type FastifyReply, type F
 import type { ClosureAwareRoute, ClosureFeed } from "./closures.js";
 import type { ServerConfig } from "./config.js";
 import { BANDS, type LearningStore, type Sample } from "./learning.js";
-import { RateLimiter } from "./rateLimit.js";
+import { network, RateLimiter } from "./rateLimit.js";
 import { ROAD_CHOICES, VEHICLE_TYPES, type RoadChoice, type VehicleType } from "./costing.js";
 import type { LngLat } from "./geo.js";
 import { streetsAt } from "./doors.js";
@@ -213,7 +213,7 @@ export function buildApp(
       // isn't in front (DNS only), so cf-connecting-ip was whatever the caller
       // chose, a fresh one each request got round the limit (review, 27 Dec
       // 2026). Caddy also strips it.
-      const key = req.ip;
+      const key = network(req.ip);
       if (!limiter.allow(key)) {
         return reply
           .code(429)
@@ -760,7 +760,7 @@ export function buildApp(
     {
       bodyLimit: 32_000,
       onRequest: async (req, reply) => {
-        if (!moveLimiter || moveLimiter.allow(req.ip)) return;
+        if (!moveLimiter || moveLimiter.allow(network(req.ip))) return;
         return reply
           .code(429)
           .header("retry-after", "60")

@@ -15,10 +15,12 @@ describe("a team's sealed door numbers", () => {
 
   it("open for the team, and say nothing to the server", () => {
     const sealed = sealMapKey(code, mapKey, random);
-    const blob = sealDoor(mapKey, DOOR, random);
+    const blob = sealDoor(mapKey, { id: "1", ...DOOR }, random);
     expect(blob.length).toBeLessThan(600);
     expect(blob).not.toContain("Devonia");
     expect(openDoors(openMapKey(code, sealed)!, [{ id: "1", blob }])).toEqual([{ id: "1", ...DOOR }]);
+    // Copied onto another number's ID, it's left out.
+    expect(openDoors(mapKey, [{ id: "2", blob }])).toEqual([]);
     expect(openMapKey(next, sealed)).toBeNull();
     expect(openDoors(newMapKey(random), [{ id: "1", blob }])).toEqual([]);
   });
@@ -32,6 +34,6 @@ describe("a team's sealed door numbers", () => {
 
   it("leave out words, whoever sealed them", () => {
     const bad = (d: object) => seal(hexToBytes(mapKey), { v: 1, ...DOOR, ...d }, random);
-    expect(openDoors(mapKey, [{ id: "1", blob: bad({ number: "Bob lives here" }) }, { id: "2", blob: bad({ lat: "x" }) }])).toEqual([]);
+    expect(openDoors(mapKey, [{ id: "1", blob: bad({ id: "1", number: "Bob lives here" }) }, { id: "2", blob: bad({ id: "2", lat: "x" }) }])).toEqual([]);
   });
 });

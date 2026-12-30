@@ -24,15 +24,16 @@ export function resealMapKey(from: string, to: string, sealed: string, random: R
   return mapKey ? sealMapKey(to, mapKey, random) : "";
 }
 
-export const sealDoor = (mapKey: string, { lat, lng, number, road }: Omit<AddedDoor, "id">, random: RandomBytes) =>
-  seal(hexToBytes(mapKey), { v: 1, lat, lng, number, road }, random);
+/** Its ID is sealed in with it, so a number can't be passed off as another one. */
+export const sealDoor = (mapKey: string, { id, lat, lng, number, road }: AddedDoor, random: RandomBytes) =>
+  seal(hexToBytes(mapKey), { v: 1, id, lat, lng, number, road }, random);
 
 /** The team's numbers. Any that can't be read, or aren't a door number, are left out. */
 export function openDoors(mapKey: string, sealed: { id: string; blob: string }[]): AddedDoor[] {
   const key = hexToBytes(mapKey);
   return sealed.flatMap(({ id, blob }) => {
     const d = open(key, blob) as Partial<AddedDoor> | null;
-    if (!d || !Number.isFinite(d.lat) || !Number.isFinite(d.lng) || typeof d.road !== "string") return [];
+    if (!d || d.id !== id || !Number.isFinite(d.lat) || !Number.isFinite(d.lng) || typeof d.road !== "string") return [];
     const number = typeof d.number === "string" ? doorNumber(d.number) : null;
     return number ? [{ id, lat: d.lat!, lng: d.lng!, number, road: d.road.slice(0, 120) }] : [];
   });
