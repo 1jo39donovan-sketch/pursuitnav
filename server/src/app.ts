@@ -7,6 +7,7 @@ import Fastify, { LogController, type FastifyInstance, type FastifyReply, type F
 
 import type { ClosureAwareRoute, ClosureFeed } from "./closures.js";
 import type { ServerConfig } from "./config.js";
+import { doorNumber, streetsAt, type DoorStore } from "./doors.js";
 import { BANDS, type LearningStore, type Sample } from "./learning.js";
 import { RateLimiter } from "./rateLimit.js";
 import { ROAD_CHOICES, VEHICLE_TYPES, type RoadChoice, type VehicleType } from "./costing.js";
@@ -137,6 +138,10 @@ export const DEFAULT_ORIGINS = [
 export const RATE_LIMIT_PER_MINUTE = 600;
 /** Team code changes a minute from one address: a crew needs one or two. */
 export const MOVES_PER_MINUTE = 10;
+/** Door numbers added or reported a minute from one address: more than anyone types. */
+export const DOORS_PER_MINUTE = 20;
+/** How far from a building its street can be: the back of a long terrace is further from it than from the next. */
+export const STREETS_M = 60;
 
 export function buildApp(
   config: ServerConfig,
@@ -154,6 +159,8 @@ export function buildApp(
   nearestDoor?: NearestDoor,
   /** What's at a point (door, road, postcode), for "Where am I"; left out without our own Nominatim. */
   whereIs?: WhereIs,
+  /** Door numbers officers add, and what the map already has at a point; off without them. */
+  doors?: { store: DoorStore; at: (lat: number, lng: number) => Promise<{ number: string | null; road: string | null }> },
 ): FastifyInstance {
   // Requests carry officers' positions and control-room addresses, so the
   // API never logs requests or bodies; only failures, without their payloads.
@@ -477,6 +484,97 @@ export function buildApp(
         return reply.code(503).send({ error: "entrances-not-ready", message: "Entrances haven't been built yet." });
       }
       return { entrances };
+    },
+  );
+
+  // Door numbers officers add where the map has none (doors.ts). The list is
+  // also the open download OpenStreetMap's licence asks for.
+  const doorLimiter = new RateLimiter(DOORS_PER_MINUTE);
+  const doorsOff = (req: FastifyRequest, reply: FastifyReply) => {
+    notSetUp.add(req);
+    return reply.code(503).send({ error: "doors-unavailable", message: "Adding door numbers isn't set up on this server." });
+  };
+  const tooMany = (reply: FastifyReply) =>
+    reply.code(429).header("retry-after", "60").send({ error: "rate-limited", message: "Too many at once. Try again in a minute." });
+  app.get("/v1/doors", async (req, reply) => {
+    if (!doors) return doorsOff(req, reply);
+    const { etag } = doors.store;
+    reply.header("etag", etag).header("cache-control", "no-cache");
+    if (req.headers["if-none-match"] === etag) return reply.code(304).send();
+    return {
+      licence: "Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/",
+      about: "Door numbers added by BlueRoute users where OpenStreetMap has none. No warranty of any kind.",
+      doors: doors.store.confirmed(),
+    };
+  });
+  // The map's own number at a building, or the streets one added there could be on.
+  const doorCheck = async (at: { lat: number; lng: number }) => {
+    const [map, edges] = await Promise.all([doors!.at(at.lat, at.lng), matcher!.locate([at.lng, at.lat], undefined, { radiusM: STREETS_M })]);
+    return { number: map.number, streets: streetsAt(edges, map.road) };
+  };
+  app.post<{ Body: { lat: number; lng: number } }>("/v1/doors/streets", { schema: { body: point } }, async (req, reply) => {
+    if (!doors || !matcher) return doorsOff(req, reply);
+    if (!inBounds(req.body)) {
+      return reply.code(422).send({ error: "outside-area", message: "Outside the area BlueRoute covers." });
+    }
+    const map = await doorCheck(req.body).catch(() => null);
+    if (!map) return reply.code(503).send({ error: "cant-check", message: "Couldn't check the map. Try again." });
+    if (map.number) return reply.code(409).send({ error: "already-numbered", number: map.number });
+    return { streets: map.streets };
+  });
+  app.post<{ Body: { lat: number; lng: number; number: string; road: string; by: string } }>(
+    "/v1/doors",
+    {
+      schema: {
+        body: {
+          ...point,
+          required: ["lat", "lng", "number", "road", "by"],
+          properties: {
+            ...point.properties,
+            number: { type: "string", minLength: 1, maxLength: 16 },
+            road: { type: "string", minLength: 1, maxLength: 120 },
+            by: { type: "string", pattern: "^[0-9a-f]{32}$" },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!doors || !matcher) return doorsOff(req, reply);
+      if (!doorLimiter.allow(req.ip)) return tooMany(reply);
+      const { lat, lng, road, by } = req.body;
+      if (!inBounds(req.body)) {
+        return reply.code(422).send({ error: "outside-area", message: "Outside the area BlueRoute covers." });
+      }
+      const number = doorNumber(req.body.number);
+      if (!number) return reply.code(422).send({ error: "not-a-number", message: "Type a door number, such as 14, 14A or 12-16." });
+      // The map's own number always stands. Can't check: not added.
+      const map = await doorCheck(req.body).catch(() => null);
+      if (!map) return reply.code(503).send({ error: "cant-check", message: "Couldn't check the map. Try again." });
+      if (map.number) return reply.code(409).send({ error: "already-numbered", number: map.number });
+      // One of the streets there, never words of the sender's own.
+      if (!map.streets.includes(road)) return reply.code(422).send({ error: "no-road", message: "That street isn't here." });
+      const added = doors.store.add(lat, lng, number, road, by);
+      if (added.state === "taken") return reply.code(409).send({ error: "already-numbered", number: added.number });
+      if (added.state === "full") return reply.code(503).send({ error: "full", message: "Couldn't save it. Try later." });
+      return added;
+    },
+  );
+  app.post<{ Body: { id: string } }>(
+    "/v1/doors/wrong",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["id"],
+          additionalProperties: false,
+          properties: { id: { type: "string", pattern: "^[0-9a-f]{16}$" } },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!doors) return doorsOff(req, reply);
+      if (!doorLimiter.allow(req.ip)) return tooMany(reply);
+      return { removed: doors.store.wrong(req.body.id) };
     },
   );
   offlineMapRoutes(app, config.offlineMapDir);

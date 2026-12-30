@@ -18,6 +18,8 @@ COPY places/london-boroughs.geojson places/kent-districts.geojson places/essex-d
 RUN mkdir -p /data/usage && chown node:node /data/usage
 # Live teams (sealed blobs only), saved so a deploy doesn't lose them.
 RUN mkdir -p /data/teams && chown node:node /data/teams && chmod 700 /data/teams
+# Door numbers officers add (doors.ts), kept through deploys.
+RUN mkdir -p /data/doors && chown node:node /data/doors && chmod 700 /data/doors
 USER node
 EXPOSE 3000
 CMD ["node", "dist/server.js"]

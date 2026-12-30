@@ -18,7 +18,7 @@ export interface NominatimResult {
   name?: string;
   importance?: number;
   /** With polygon_geojson=1: the object's shape (a building's outline, a node's point). */
-  geojson?: { type: string };
+  geojson?: { type: string; coordinates?: unknown };
   address?: {
     house_number?: string;
     road?: string;
@@ -134,6 +134,27 @@ export function classify(
 
 /** A house number further than this from the car isn't "where it is". */
 export const NEAREST_DOOR_M = 40;
+/** A mapped address point this close to where one is being added is that door's. */
+const SAME_DOOR_POINT_M = 4;
+
+/** Whether a point is in a building's outline (holes, such as a courtyard, count as in). */
+function inside(shape: NominatimResult["geojson"], lat: number, lng: number): boolean {
+  const outers =
+    shape?.type === "Polygon"
+      ? [(shape.coordinates as number[][][])[0]!]
+      : shape?.type === "MultiPolygon"
+        ? (shape.coordinates as number[][][][]).map((p) => p[0]!)
+        : [];
+  return outers.some((ring) => {
+    let hit = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [x1, y1] = ring[i] as [number, number];
+      const [x2, y2] = ring[j] as [number, number];
+      if (y1 > lat !== y2 > lat && lng < ((x2 - x1) * (lat - y1)) / (y2 - y1) + x1) hit = !hit;
+    }
+    return hit;
+  });
+}
 
 function metresBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const rad = Math.PI / 180;
@@ -346,6 +367,32 @@ export class NominatimClient implements PlacesClient {
       road: a?.road ?? null,
       postcode: a?.postcode ?? null,
     };
+  }
+
+  /**
+   * For adding a door number: the number the map already has for the building
+   * at this point (null if none), and the road. Throws if it can't tell, so
+   * a number is never added unchecked.
+   */
+  async doorAt(lat: number, lng: number): Promise<{ number: string | null; road: string | null }> {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lng),
+      format: "jsonv2",
+      addressdetails: "1",
+      polygon_geojson: "1",
+      zoom: "18",
+    });
+    const res = await this.fetchImpl(`${this.baseUrl}/reverse?${params}`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`Nominatim answered ${res.status}`);
+    const r = (await res.json()) as NominatimResult;
+    const number = r.address?.house_number;
+    // A neighbour's number doesn't count: only one on this building, or on a point at this very spot.
+    const here =
+      !!number &&
+      !interpolated(r) &&
+      (inside(r.geojson, lat, lng) || metresBetween(lat, lng, Number(r.lat), Number(r.lon)) <= SAME_DOOR_POINT_M);
+    return { number: here ? number : null, road: r.address?.road ?? null };
   }
 
   /** The house number nearest a point, for Pursuit; null where none is mapped close by. */

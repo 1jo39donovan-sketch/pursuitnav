@@ -37,6 +37,11 @@ Both route responses avoid roads TfL lists as fully closed (`src/closures.ts`) a
 
 `routing` and `places`: the map data is built. `addresses`: which address providers the server has; `nominatim` is true once its database is built and answering.
 
+`GET /v1/doors` lists the door numbers officers have added where OpenStreetMap has none, each confirmed by two people.
+It's also the open download (ODbL) that OpenStreetMap's licence asks for. `POST /v1/doors/streets` gives the streets by a
+building, `POST /v1/doors` adds a number, and `POST /v1/doors/wrong` takes one off. The map's own number always stands.
+Off without Nominatim. See `src/doors.ts` for what's kept.
+
 ### Who may call it
 
 - **Browsers:** only our own web pages (`bluerouteapp.com`, `www.bluerouteapp.com`, the GitHub Pages copy and local development) get CORS headers. Set `CORS_ORIGINS` (comma-separated) to change the list. The phone apps send no `Origin` and aren't affected.

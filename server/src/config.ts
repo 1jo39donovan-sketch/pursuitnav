@@ -53,6 +53,8 @@ export interface ServerConfig {
   usageDb?: string;
   /** Where live teams are saved, so a deploy or restart doesn't lose them (sealed blobs only). */
   teamsFile?: string;
+  /** SQLite file for door numbers officers add (doors.ts). */
+  doorsDb?: string;
   /** Push alerts to iPhones (push.ts): off unless the key, its ID and the Apple team ID are all set. */
   apns?: { key: string; keyId: string; teamId: string; topic: string };
   /** Bearer token for GET /stats; the endpoint is off without one. */
@@ -120,6 +122,7 @@ export function loadConfig(): ServerConfig {
     learnedDir: process.env.LEARNED_DIR ?? "/data/learned",
     usageDb: process.env.USAGE_DB ?? "/data/usage/usage.sqlite",
     teamsFile: process.env.TEAMS_FILE ?? "/data/teams/teams.json",
+    doorsDb: process.env.DOORS_DB ?? "/data/doors/doors.sqlite",
     apns: apns(),
     statsToken: process.env.STATS_TOKEN || undefined,
     version: process.env.VERSION || undefined,

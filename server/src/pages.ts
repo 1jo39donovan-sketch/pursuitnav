@@ -116,7 +116,18 @@ ${COMPANY}</p>
     they drove.</li>
 </ul>
 <p>The server works out the answer in memory and keeps nothing: it doesn’t log requests, positions or addresses, and
-has no database of users. Connections use HTTPS.</p>
+has no database of users. Connections use HTTPS. The one exception is a door number you choose to add (next).</p>
+
+<h2>Door numbers you add (only if you add one)</h2>
+<p>If the map has no number for a building, you can tap it and add the number on the door. Your phone sends the
+building’s position, the number and a random key made on your phone for this alone. The server saves the position, the
+number, the street and the day, and scrambles the key differently each time, so two numbers from one phone can’t be
+linked. It never saves your callsign, team, own position or the time. The scrambled key is there only to check that a
+second, different person has added the same number. Once they have, the key and the day are deleted and the number shows
+to everyone. If nobody does within 90 days, it’s all deleted.</p>
+<p>Our map comes from OpenStreetMap, whose licence asks us to share numbers that fill its gaps. So confirmed numbers are
+<a href="/v1/doors">free for anyone to download</a>: the number, the street and where the building is. Tap a wrong
+number and choose <strong>Wrong number</strong> to take it off the map.</p>
 
 <h2>Team sessions (only if you start or join one)</h2>
 <p>In a team, while BlueRoute is open (in the phone apps, also with the screen locked while you’re signed on: see “Location

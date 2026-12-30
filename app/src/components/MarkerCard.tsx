@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { colors, fonts } from "../theme";
@@ -16,14 +17,18 @@ interface Props {
   onToggleFavourite?: () => void;
   /** A second way there, beside Route here (Follow in, for a colleague). */
   other?: { label: string; onPress: () => void; busy?: boolean };
+  /** More to do with it, above the buttons (its door number). */
+  children?: ReactNode;
+  /** While typing in the card: this far from the top, clear of the keyboard, without the route buttons. */
+  typingTop?: number;
 }
 
 /** What a tapped place marker is, with a way to route there. */
-export function MarkerCard({ marker, away, onRoute, onClose, lines, other, favourite, onToggleFavourite }: Props) {
+export function MarkerCard({ marker, away, onRoute, onClose, lines, other, favourite, onToggleFavourite, children, typingTop }: Props) {
   const palette = useColors();
   const styles = useTextStyles(baseStyles);
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, typingTop != null && { top: typingTop, bottom: "auto" }]}>
       <View style={styles.head}>
         <View style={[styles.dot, { backgroundColor: marker.color }]} />
         <Text style={styles.type}>{marker.type.toUpperCase()}</Text>
@@ -58,7 +63,8 @@ export function MarkerCard({ marker, away, onRoute, onClose, lines, other, favou
           {l.text}
         </Text>
       ))}
-      <View style={styles.buttons}>
+      {children}
+      <View style={[styles.buttons, typingTop != null && { display: "none" }]}>
         <Pressable
           accessibilityRole="button"
           onPress={onRoute}
