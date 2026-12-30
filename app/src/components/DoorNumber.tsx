@@ -1,7 +1,7 @@
 // On a tapped building's card: add the door number the map is missing, or
 // take a wrong added one off.
 import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { addDoor, removeDoor, streetsFor } from "../doors/addedDoors";
 import { doorNumber, type AddedDoor } from "../doors/doors";
@@ -44,6 +44,8 @@ export function DoorNumber({ at, added, onTyping }: Props) {
   };
 
   const close = () => {
+    // Android leaves it up, over the card, once the box it was for has gone.
+    Keyboard.dismiss();
     setOpen(false);
     onTyping(false);
   };
