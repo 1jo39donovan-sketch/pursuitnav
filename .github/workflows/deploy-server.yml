@@ -10,10 +10,6 @@ on:
         description: "Delete the existing server and build a fresh one (nothing officers rely on is stored on it)"
         type: boolean
         default: false
-      branch:
-        description: "Code to run: main for the live server. Another branch only for a test server."
-        type: string
-        default: main
       server_type:
         description: "Hetzner server type: cx23 (4 GB, about €4 a month). cx33 (8 GB) costs more: only if agreed."
         type: choice
@@ -53,7 +49,7 @@ jobs:
       NAME: blue-route
       # The live server runs only main (merged, tested code); it then follows
       # main by itself every 5 minutes (server/scripts/update.sh).
-      BRANCH: ${{ inputs.branch || 'main' }}
+      BRANCH: main
     steps:
       - uses: actions/checkout@v7
 
@@ -71,7 +67,8 @@ jobs:
 
       - name: Install the Hetzner command-line tool
         run: |
-          curl -fsSL https://github.com/hetznercloud/cli/releases/latest/download/hcloud-linux-amd64.tar.gz | tar -xz hcloud
+          # A fixed version, so a new release of the tool never runs here unread.
+          curl -fsSL https://github.com/hetznercloud/cli/releases/download/v1.70.2/hcloud-linux-amd64.tar.gz | tar -xz hcloud
           sudo mv hcloud /usr/local/bin/
           hcloud version
 
@@ -99,6 +96,7 @@ jobs:
           if hcloud server describe "$NAME" >/dev/null 2>&1; then
             echo "Server $NAME already exists; leaving it as it is (it takes new code from main every 5 minutes)."
           else
+            umask 077
             ssh-keygen -q -t ed25519 -N "" -C blue-route-host -f host_key
             # First boot runs the installer unattended. Only the domain and the
             # OS keys (and contact email) go to the server; the DuckDNS token stays here.
@@ -175,8 +173,6 @@ jobs:
                 fi
               done
             done
-            # Only needed while creating the server; the key itself stays with this run.
-            hcloud ssh-key delete "$KEY_NAME" >/dev/null || true
             [ "$created" = 1 ] || { echo "::error::Hetzner had no ${{ inputs.server_type || 'cx23' }} available in nbg1, fsn1 or hel1. Try again later (a bigger type costs more: only if agreed)."; exit 1; }
           fi
 
@@ -185,6 +181,17 @@ jobs:
           { echo "ip=$IP"; echo "ip6=$IP6"; } >> "$GITHUB_OUTPUT"
           echo "Server IP: $IP${IP6:+ and $IP6}"
           [ ! -f host_key.pub ] || echo "$IP $(cut -d' ' -f1,2 host_key.pub)" > known_hosts
+
+      # However the step above ended (failed and cancelled too): the start-up script,
+      # which holds the keys, and this run's entry in the project's SSH keys.
+      - name: Clear up after creating the server
+        if: always() && steps.server.outcome != 'skipped'
+        run: |
+          rm -f user-data.sh host_key
+          KEY_NAME="blue-route-deploy-${GITHUB_RUN_ID}"
+          if hcloud ssh-key describe "$KEY_NAME" >/dev/null 2>&1; then
+            hcloud ssh-key delete "$KEY_NAME" >/dev/null || echo "::warning::Remove the SSH key $KEY_NAME in the Hetzner console."
+          fi
 
       - name: Point the domain at the server
         env:

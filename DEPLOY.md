@@ -89,10 +89,12 @@ After that, every change to `app/` merged into `main` runs **App update**: it ch
 
 ## Where the keys are kept
 
-The steps above add keys as repository secrets, which work, but any branch can use those. Keeping them in two GitHub environments that only `main` can use is safer. In **Settings → Environments**, make each one, set **Deployment branches and tags** to **Selected branches and tags** with one rule, the branch `main`, and add its secrets under **Environment secrets**:
+The steps above add keys as repository secrets, which work, but any branch can use those. Keeping them in GitHub environments that only `main` can use is safer. In **Settings → Environments**, make each one, set **Deployment branches and tags** to **Selected branches and tags** with one rule, the branch `main`, and add its secrets under **Environment secrets**:
 
 - `release` (Android app, App update, Store builds): `EXPO_TOKEN`, `ASC_API_KEY_P8`, `PLAY_SERVICE_ACCOUNT_JSON`.
-- `server` (Deploy server, Weekly installs, National Highways sample): `HCLOUD_TOKEN`, `DUCKDNS_TOKEN`, `CLOUDFLARE_API_TOKEN`, `SSH_PUBLIC_KEY`, `OS_NAMES_KEY`, `OS_PLACES_KEY`, `TFL_APP_KEY`, `NATIONAL_HIGHWAYS_KEY`, `IMAGERY_KEY`, `STATS_TOKEN`, `SMTP_USER`, `SMTP_PASSWORD`.
+- `server` (Deploy server): `HCLOUD_TOKEN`, `DUCKDNS_TOKEN`, `CLOUDFLARE_API_TOKEN`, `SSH_PUBLIC_KEY`, `OS_NAMES_KEY`, `OS_PLACES_KEY`, `TFL_APP_KEY`, `NATIONAL_HIGHWAYS_KEY`, `IMAGERY_KEY`, `STATS_TOKEN`.
+- `reports` (Weekly installs): `STATS_TOKEN`, `SMTP_USER`, `SMTP_PASSWORD`.
+- `highways` (National Highways sample): `NATIONAL_HIGHWAYS_KEY`.
 
 Only add the ones you use. GitHub never shows a secret's value, so take each from your password manager, or make a new one where it came from. A secret in the environment is used before one of the same name in the repository, so nothing stops working part-way. When a workflow has run with the new ones, delete the repository copy: until then a branch can still use it. Variables (`SERVER_DOMAIN` and so on) aren't secret and stay where they are.
 
@@ -118,7 +120,7 @@ The web version runs in a phone's browser (Safari on iPhone too) with real GPS, 
 - Every change to the app on `main` builds a new APK on the same release page; install it over the old one and the log is kept. With `EXPO_TOKEN` set (section 5), phones also get the change over the air without installing anything.
 - Dependabot opens pull requests on Mondays when a library BlueRoute uses has a new version (`.github/dependabot.yml`). Merge them once CI is green; the Expo SDK, Valhalla and Nominatim are upgraded by hand.
 
-Changing the OS key later: update the secret, then run **Deploy server** with **recreate** ticked. Nothing officers rely on is stored on the server, so a fresh one is safe.
+Changing the OS key later: update the secret, then run **Deploy server** with **recreate** ticked. Nothing officers rely on is stored on the server, so a fresh one is safe. If the server has a Hetzner firewall, attach it to the new one only after the run has finished: the run reads the install log over SSH.
 
 Moving the server to your own domain (e.g. from DuckDNS to `api.example.org` on Cloudflare):
 

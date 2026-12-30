@@ -50,10 +50,11 @@ def setup(tmp_path):
     return work, server, good, bin_
 
 
-def ci_says(tmp_path, sha, conclusion, status="completed"):
+def ci_says(tmp_path, sha, conclusion, status="completed", event="push", branch="main"):
     """GitHub's answer about CI runs, as a file curl can read."""
     (tmp_path / "runs.json").write_text(json.dumps(
-        {"workflow_runs": [{"head_sha": sha, "status": status, "conclusion": conclusion}] if sha else []}))
+        {"workflow_runs": [{"head_sha": sha, "status": status, "conclusion": conclusion,
+                            "event": event, "head_branch": branch}] if sha else []}))
 
 
 def run_update(tmp_path, server, bin_, ci=True, **env):
@@ -135,6 +136,10 @@ def test_takes_a_commit_only_once_its_ci_passed(tmp_path):
     waits("not started")
     ci_says(tmp_path, good, "success")  # another commit's pass doesn't count
     waits("not started")
+    ci_says(tmp_path, new, "success", event="pull_request")  # nor a pull request's
+    waits("not started")
+    ci_says(tmp_path, new, "success", branch="other")  # nor another branch's
+    waits("not started")
     ci_says(tmp_path, new, None, "in_progress")
     waits("in_progress")
     ci_says(tmp_path, new, "failure")
@@ -166,3 +171,71 @@ def test_caddy_restarts_only_when_its_settings_change(tmp_path):
     commit(work, False, "bad Caddy settings")
     run_update(tmp_path, server, bin_)
     assert log.read_text().count("--force-recreate --no-deps caddy") == 3
+
+
+def cut_off(tmp_path, server, bin_, during):
+    """An update whose machine stops at the nth docker rebuild (docker takes the updater down with it)."""
+    docker = (bin_ / "docker").read_text()
+    (bin_ / "docker").write_text(docker + f'[ "$(grep -c "compose up" {tmp_path}/docker.log)" = {during} ] && kill -9 $PPID\n')
+    assert run_update(tmp_path, server, bin_).returncode != 0
+    (bin_ / "docker").write_text(docker)
+    (tmp_path / "docker.log").unlink()
+
+
+def test_an_update_cut_off_partway_is_finished_next_time(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    new = commit(work, True, "new")
+    cut_off(tmp_path, server, bin_, during=1)
+    assert head(server) == new  # the code moved on, but it was never built and checked
+    result = run_update(tmp_path, server, bin_)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"going back to {good[:7]} first" in result.stdout and f"live on {new[:7]}" in result.stdout
+    assert head(server) == new and docker_calls(tmp_path) == 3  # the old one, its Caddy, the new one
+    assert not (server / "server/data/update-started").exists()
+
+
+def test_going_back_cut_off_partway_is_finished_next_time(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    commit(work, False, "broken")
+    cut_off(tmp_path, server, bin_, during=2)
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == good and docker_calls(tmp_path) == 2  # rebuilt, and the broken one not tried again
+    assert not (server / "server/data/update-started").exists()
+
+
+def test_cut_off_before_the_code_moved_or_after_the_checks(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    started = server / "server/data/update-started"
+    new = commit(work, True, "new")
+    started.write_text(good)  # noted, and nothing else done yet
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == new and not started.exists()
+    started.write_text(good)  # live and checked, but the note not yet removed
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == new and not started.exists()
+    calls = docker_calls(tmp_path)
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert docker_calls(tmp_path) == calls  # settled: nothing more to do
+
+
+def test_a_note_that_makes_no_sense_doesnt_block_updates(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    started = server / "server/data/update-started"
+    started.write_text("0" * 40)
+    new = commit(work, True, "new")
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == new and not started.exists()
+
+
+def test_a_new_version_gets_its_try_when_going_back_fails(tmp_path):
+    work, server, good, bin_ = setup(tmp_path)
+    started = server / "server/data/update-started"
+    started.write_text(good)
+    docker = (bin_ / "docker").read_text()
+    # The old version can't be built any more.
+    (bin_ / "docker").write_text(docker + f"grep -q VERSION={good[:7]} .env && exit 1\nexit 0\n")
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert started.exists()  # nothing newer: tried again next time
+    new = commit(work, True, "fixed")
+    assert run_update(tmp_path, server, bin_).returncode == 0
+    assert head(server) == new and not started.exists()
