@@ -25,6 +25,8 @@ describe("iOS Info.plist", () => {
   it("keeps running with the screen locked for location and sound, and nothing else", () => {
     const { ios } = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo;
     expect(ios.infoPlist.UIBackgroundModes).toEqual(["location", "audio"]);
+    // Said here too: Expo adds "development" by itself, which TestFlight phones can't use.
+    expect(ios.entitlements["aps-environment"]).toBe("production");
   });
 
   it("drops the background fetch mode the task manager adds", () => {

@@ -84,12 +84,7 @@
           "enableBackgroundPlayback": false
         }
       ],
-      [
-        "expo-notifications",
-        {
-          "sounds": ["./assets/sounds/emer-beeps.wav"]
-        }
-      ],
+      "./plugins/withIosNotifications",
       "./plugins/withoutIosBackgroundFetch"
     ]
   }
