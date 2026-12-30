@@ -64,7 +64,7 @@ export interface StandingState {
 }
 
 export interface StandingActions {
-  createStanding: (name: string) => Promise<void>;
+  createStanding: (name: string, mine: string) => Promise<void>;
   /** The message to send someone, with an invite in it. */
   invite: () => Promise<string>;
   approve: (memberId: string) => Promise<void>;
@@ -79,7 +79,8 @@ export interface StandingActions {
 interface Deps {
   /** The code of the team this phone is in now, if any. */
   code: string | null;
-  callsign: string;
+  /** This person's own name (or their callsign, until they've given one). */
+  name: string;
   /** Earlier codes of the team, so messages from before a removal still open. */
   earlier: () => readonly string[];
   /** Into the team (let in, or back from a 12-hour one). */
@@ -151,8 +152,8 @@ export function useStanding(deps: Deps) {
         if (s.code && d.code === s.code && read.code !== s.code) d.follow(read.code, s.code);
         else if (!s.code) d.notify(`You're in ${read.name}`);
       }
-      // A callsign can change each shift: the team's list shows the latest.
-      const cs = d.callsign.trim().slice(0, 20);
+      // Changed on this phone: the team's list shows the latest.
+      const cs = d.name.trim().slice(0, 20);
       const mine = read.members.find((m) => m.me);
       if (cs && mine && mine.callsign !== cs) void putMyInfo(s.id, s, myInfo(s, read.code, cs, random)).catch(() => {});
       return { answer, read };
@@ -197,13 +198,13 @@ export function useStanding(deps: Deps) {
       clearInterval(t);
     };
   }, [id, waiting, load]);
-  // A new callsign, once it's been typed.
-  const { callsign } = deps;
+  // A new name, once it's been typed.
+  const { name } = deps;
   useEffect(() => {
-    if (!id || !callsign.trim()) return;
+    if (!id || !name.trim()) return;
     const t = setTimeout(() => void load(), 5_000);
     return () => clearTimeout(t);
-  }, [id, callsign, load]);
+  }, [id, name, load]);
 
   // In no other team: in this one.
   const { code } = deps;
@@ -222,9 +223,9 @@ export function useStanding(deps: Deps) {
       if (!s?.code) throw new TeamError("You're not in a permanent team.");
       return { ...s, code: s.code };
     };
-    const named = () => {
-      const cs = now.current.deps.callsign.trim();
-      if (!cs) throw new TeamError("Put your callsign in first (Start of shift).");
+    const named = (name: string) => {
+      const cs = name.trim();
+      if (!cs) throw new TeamError("Put your name or badge number in first.");
       return cs.slice(0, 20);
     };
     const free = () => {
@@ -248,10 +249,10 @@ export function useStanding(deps: Deps) {
       }
     };
     return {
-      createStanding: async (name) => {
+      createStanding: async (name, myName) => {
         free();
         if (!name.trim()) throw new TeamError("Give the team a name.");
-        const { saved: s, first } = newStanding(name, named(), newPhoneKeys(random), random);
+        const { saved: s, first } = newStanding(name, named(myName), newPhoneKeys(random), random);
         await twice(() => createStanding(s.id, s, first));
         setSaved(s);
       },
@@ -309,12 +310,12 @@ export function useStanding(deps: Deps) {
 
   /** Answers an invite in what was typed or pasted; false if there's none in it. */
   const joinInvite = useCallback(
-    async (typed: string): Promise<boolean> => {
+    async (typed: string, myName: string): Promise<boolean> => {
       const secret = inviteIn(typed);
       if (!secret) return false;
       if (now.current.saved) throw new TeamError("You can be in one permanent team at a time: leave yours first.");
-      const cs = now.current.deps.callsign.trim().slice(0, 20);
-      if (!cs) throw new TeamError("Put your callsign in first (Start of shift).");
+      const cs = myName.trim().slice(0, 20);
+      if (!cs) throw new TeamError("Put your name or badge number in first.");
       const { me, inviteId, blob } = newAsk(secret, cs, newPhoneKeys(random), random);
       const post = () => answerInvite(me, inviteId, blob);
       const { id: joined } = await post().catch((err: unknown) => {

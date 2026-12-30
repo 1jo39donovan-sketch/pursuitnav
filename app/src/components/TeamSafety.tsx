@@ -29,7 +29,6 @@ import { placeNow } from "../team/placeNow";
 import { emerBlocked, emerHeadline, emerPlaceText, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
 import { ALREADY_ASKING, locateRow } from "../team/locateRow";
 import { EMER_UNCONFIRMED, failedText, UnconfirmedError } from "../team/sendOnce";
-import { useSession } from "../session/SessionProvider";
 import { store } from "../storage/store";
 import { useTeam } from "../team/TeamProvider";
 import {
@@ -42,6 +41,7 @@ import {
 import { colors, fonts } from "../theme";
 import { useColors, useTextStyles } from "../textSize";
 import { Button } from "./Button";
+import { byLabel, whoLabel } from "../team/names";
 import { useNoTextSelect } from "./noSelect";
 import { ago, useNow } from "./TeamSection";
 
@@ -138,8 +138,7 @@ export function EmerButton() {
   const team = useTeam();
   const { fix } = useLocation();
   const [open, setOpen] = useState(false);
-  const { callsign } = useSession();
-  const blocked = emerBlocked(!!team.code, callsign);
+  const blocked = emerBlocked(!!team.code, team.signAs);
   const [said, setSaid] = useState<{ text: string; blocked: string | null } | null>(null);
   const setQuick = (text: string) => setSaid({ text, blocked });
   // Gone once it no longer applies: a team joined, say.
@@ -214,8 +213,7 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
   const styles = useTextStyles(baseStyles);
   const palette = useColors();
   const team = useTeam();
-  const { callsign } = useSession();
-  const blocked = emerBlocked(!!team.code, callsign);
+  const blocked = emerBlocked(!!team.code, team.signAs);
   const { fix } = useLocation();
   const now = useNow();
   const [on, setOn] = useState<On>(place ? "place" : "me");
@@ -303,7 +301,7 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
                     style={[styles.chip, sel && styles.chipOn]}
                   >
                     <Text style={[styles.chipText, sel && styles.chipTextOn]}>
-                      {m.callsign} · {ago(now - m.at)}
+                      {whoLabel(m)} · {ago(now - m.at)}
                     </Text>
                   </Pressable>
                 );
@@ -418,20 +416,20 @@ export function TeamSafetySection() {
             return (
               <View key={c.memberId} style={styles.row}>
                 <View style={styles.rowText}>
-                  <Text style={styles.callsign}>{c.callsign}</Text>
+                  <Text style={styles.callsign}>{whoLabel(c)}</Text>
                   {row.text && <Text style={row.tone === "warn" ? styles.warn : styles.meta}>{row.text}</Text>}
                 </View>
                 {answer?.place ? (
                   <Button
                     label="Show"
-                    onPress={() => routeTo(answer.place!, `located-${answer.id}`, `${c.callsign} located`)}
+                    onPress={() => routeTo(answer.place!, `located-${answer.id}`, `${whoLabel(c)} located`)}
                   />
                 ) : null}
                 {!c.signedOff && (
                   <Button
                     label={row.button}
                     variant={row.canLocate ? "primary" : "secondary"}
-                    accessibilityLabel={row.canLocate ? `Locate ${c.callsign}` : `${ALREADY_ASKING} ${c.callsign}`}
+                    accessibilityLabel={row.canLocate ? `Locate ${whoLabel(c)}` : `${ALREADY_ASKING} ${whoLabel(c)}`}
                     onPress={() => (row.canLocate ? run(team.locate(c)) : setError(ALREADY_ASKING))}
                   />
                 )}
@@ -448,7 +446,7 @@ export function TeamSafetySection() {
             {s.search.text || `Area search near ${s.search.place?.label || "here"}`}
           </Text>
           <Text style={styles.meta}>
-            {s.search.place?.label} · {s.search.r ?? 600} m · started by {s.search.cs} {ago(now - s.search.at)}
+            {s.search.place?.label} · {s.search.r ?? 600} m · started by {byLabel(s.search)} {ago(now - s.search.at)}
           </Text>
           <Text style={styles.meta}>
             {unitsText(s.units, s.search, team.contacts, team.members)} · {s.coverageLine}
@@ -576,12 +574,11 @@ function EmerRow({
 }) {
   const styles = useTextStyles(baseStyles);
   const team = useTeam();
-  const { callsign } = useSession();
   return (
     <View style={[styles.card, styles.emerCard]}>
       <Text style={styles.emerCardTitle}>EMER {e.who}</Text>
       <Text style={styles.metaLight}>
-        {emerPlaceText(e.emer)} · raised by {e.emer.cs} {ago(now - e.emer.at)}
+        {emerPlaceText(e.emer)} · raised by {byLabel(e.emer)} {ago(now - e.emer.at)}
         {e.emer.text ? ` · “${e.emer.text}”` : ""}
       </Text>
       <Text style={styles.metaLight}>
@@ -589,7 +586,7 @@ function EmerRow({
       </Text>
       {e.seenBy.length > 0 && <Text style={styles.metaLight}>Seen by {e.seenBy.join(", ")}</Text>}
       <View style={styles.buttons}>
-        {aboutMe(e, callsign) ? (
+        {aboutMe(e, team.signAs) ? (
           // Their own EMER: no route to themselves (UX18).
           <>
             <Text style={styles.metaLight}>Colleagues have been told.</Text>
@@ -638,6 +635,8 @@ function unitsText(
 function aboutMe(e: EmerState, callsign: string): boolean {
   const mine = callsign.trim().toUpperCase();
   if (!mine) return e.emer.mine && !e.emer.onCs;
+  // Raised by a named person on themselves: theirs alone. Others on their callsign may be apart from them, and can respond.
+  if (e.emer.n && !e.emer.onCs) return e.emer.mine;
   return e.who.trim().toUpperCase() === mine || (e.emer.mine && !e.emer.onCs);
 }
 
@@ -661,7 +660,6 @@ export function TeamAlerts() {
   const insets = useSafeAreaInsets();
   const team = useTeam();
   const { fix } = useLocation();
-  const { callsign } = useSession();
   const now = useNow();
   // The alert's stand-down confirm, for the EMER it was opened on only (H2).
   const [confirmStand, setConfirmStand] = useState<string | null>(null);
@@ -732,7 +730,7 @@ export function TeamAlerts() {
               <Text style={styles.alertMeta}>
                 {[
                   fix && alert.emer.place ? formatDistance(distanceM(fix, alert.emer.place)) : null,
-                  `raised by ${alert.emer.cs} ${ago(now - alert.emer.at)}`,
+                  `raised by ${byLabel(alert.emer)} ${ago(now - alert.emer.at)}`,
                   alert.emer.onCs && alert.emer.fixAt ? `their position from ${ago(now - alert.emer.fixAt)}` : null,
                 ]
                   .filter(Boolean)
@@ -761,7 +759,7 @@ export function TeamAlerts() {
                   ))}
                 </View>
               )}
-              {aboutMe(alert, callsign) ? (
+              {aboutMe(alert, team.signAs) ? (
                 // Their own EMER (reopened from the pill): no route to themselves (UX18).
                 <>
                   <Text style={styles.alertText}>Colleagues have been told.</Text>
@@ -878,7 +876,7 @@ export function TeamAlerts() {
         {answer && (
           <View accessibilityRole="alert" style={styles.toast}>
             <Text style={styles.toastText}>
-              {answer.cs} located:{" "}
+              {byLabel(answer)} located:{" "}
               {answer.station
                 ? "at a police station"
                 : `${answer.place?.label || "position"}${fix && answer.place ? `, ${formatDistance(distanceM(fix, answer.place))}` : ""}`}
@@ -890,7 +888,7 @@ export function TeamAlerts() {
                   variant="primary"
                   onPress={() => {
                     setSeenLocated((s) => new Set(s).add(answer.id));
-                    routeTo(answer.place!, `located-${answer.id}`, `${answer.cs} located`);
+                    routeTo(answer.place!, `located-${answer.id}`, `${byLabel(answer)} located`);
                   }}
                 />
               )}
@@ -901,7 +899,7 @@ export function TeamAlerts() {
         {invite && !alert && (
           <View accessibilityRole="alert" style={styles.toast}>
             <Text style={styles.toastText}>
-              {invite.search.cs} started an area search{invite.search.text ? `: “${invite.search.text}”` : ""}
+              {byLabel(invite.search)} started an area search{invite.search.text ? `: “${invite.search.text}”` : ""}
             </Text>
             <Text style={styles.small}>
               {invite.search.place?.label}

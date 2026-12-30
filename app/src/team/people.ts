@@ -46,6 +46,13 @@ export function onePerPerson<T extends { memberId: string; callsign: string; me:
   );
 }
 
+/**
+ * The same for a permanent team, where each phone has one entry for good: one
+ * row a person, also when they share a callsign (or this phone's).
+ */
+export const everyPerson = <T extends { me: boolean }>(list: readonly T[], updatedAt: (item: T) => number, now: number): T[] =>
+  list.filter((item) => !item.me && now - updatedAt(item) <= PERSON_STALE_MS);
+
 /** A colleague's position this old or older says how old on the map (finding 31). */
 export const OLD_POSITION_MS = 2 * 60_000;
 /** "", or "· 5 min ago" for a position over OLD_POSITION_MS old. */

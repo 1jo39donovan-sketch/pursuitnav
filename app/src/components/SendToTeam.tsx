@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { whoLabel } from "../team/names";
 import { CAUTION_TAGS, MAX_TEXT, MESSAGE_KINDS, type CautionTag, type MessageKind, type MessagePlace } from "../team/messages";
 import { SEARCH_RADII } from "../team/signals";
 import { EmerSheet } from "./TeamSafety";
@@ -23,7 +24,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   const palette = useColors();
   const team = useTeam();
   const { callsign, setCallsign } = useSession();
-  const hasCallsign = callsign.trim().length > 0;
+  const hasCallsign = team.signAs.length > 0;
   const kinds = MESSAGE_KINDS.filter((k) => (place ? k.needsPlace : !k.needsPlace));
   const [kind, setKind] = useState<MessageKind>(kinds[0]!.id);
   // On a place: also an EMER there, or an area search around it.
@@ -78,7 +79,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
           )}
           {/* It goes out under your callsign, so you must have one. */}
           {hasCallsign ? (
-            <Text style={styles.from}>From {callsign.trim()}</Text>
+            <Text style={styles.from}>From {team.signAs}</Text>
           ) : (
             <>
               <Text style={styles.errorBig}>Put your callsign in first.</Text>
@@ -131,7 +132,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
               <Text style={styles.label}>To</Text>
               <View style={styles.row}>
                 {chip("all", "Everyone", to === null, () => setTo(null))}
-                {others.map((m) => chip(m.memberId, m.callsign, to?.memberId === m.memberId, () => setTo(m)))}
+                {others.map((m) => chip(m.memberId, whoLabel(m), to?.memberId === m.memberId, () => setTo(m)))}
               </View>
             </>
           )}

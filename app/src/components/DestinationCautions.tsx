@@ -6,6 +6,7 @@
 // list can't push the turn or the routes off the screen.
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { byLabel } from "../team/names";
 import { cautionLine, cautionsAt, cautionTypes, CAUTIONS_WITHOUT_SCROLL } from "../team/messages";
 import { useTeam } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
@@ -23,7 +24,7 @@ export function DestinationCautions({ point }: { point: { lat: number; lng: numb
   const lines = here.map((m) => (
     <Text key={m.id} style={styles.line} accessibilityLabel={`Caution from ${m.cs}: ${cautionLine(m)}`}>
       {cautionLine(m)}
-      <Text style={styles.from}>{` · ${m.mine ? "you" : m.cs}, ${ago(now - m.at)}`}</Text>
+      <Text style={styles.from}>{` · ${m.mine ? "you" : byLabel(m)}, ${ago(now - m.at)}`}</Text>
     </Text>
   ));
   return (

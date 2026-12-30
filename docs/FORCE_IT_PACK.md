@@ -41,11 +41,11 @@ It does **not** ask for background ("all the time") location, contacts, camera, 
 | Satellite or OS map tiles, if chosen | BlueRoute server, which fetches them from Esri or Ordnance Survey itself | No |
 | Random install ID and app version, on each request | BlueRoute server | Only as salted hashes, for daily and weekly unique counts; the salts are deleted when the day or week ends. Can be reset or switched off (Account → Privacy and data) |
 | Team position and messages (opt-in) | Other team members, through the server | Sealed (unreadable to the server), in memory: messages up to 12 hours, positions and drives until the member leaves, 12 hours at most |
-| Permanent team membership (opt-in) | BlueRoute server | Random member ID, team ID, admin or not, day last used; team name, team key, callsigns and phone keys sealed. Until the member leaves or is removed, the team is ended, or 90 days unused |
+| Permanent team membership (opt-in) | BlueRoute server | Random member ID, team ID, admin or not, day last used; team name, team key, members' names (can be badge numbers) and phone keys sealed. Until the member leaves or is removed, the team is ended, or 90 days unused |
 | App update check | Expo's update service (u.expo.dev) | Sends the app's runtime version, platform and a random update ID; Expo sees the IP address like any website |
 | Journey-time learning | BlueRoute server | **Off** (needs the crew to turn it on; switched off on the server too). If on: road IDs and times only, no positions, held back and mixed |
 
-**Kept on the phone only:** callsign, chosen boroughs and settings; the search and route log (never cleared automatically; "Clear log" asks first); saved blocks and estates; up to five saved spots from "Where am I". Uninstalling the app deletes them.
+**Kept on the phone only:** callsign, own name, chosen boroughs and settings; the search and route log (never cleared automatically; "Clear log" asks first); saved blocks and estates; up to five saved spots from "Where am I". Uninstalling the app deletes them.
 
 **Never sent to TfL, National Highways or any other data source:** the server fetches road closures from them on a timer; nothing about crews goes the other way.
 
@@ -63,7 +63,7 @@ It does **not** ask for background ("all the time") location, contacts, camera, 
 
 - A team code is 120 random bits, written as 24 letters and digits.
 - The team's ID on the server is a hash of the code, so the server can't work back to the code.
-- Each phone seals its share (callsign, position, recent track) and every team message with XChaCha20-Poly1305, using a key derived from the code. The code and key are never sent to the server.
+- Each phone seals its share (callsign, own name in a permanent team, position, recent track) and every team message with XChaCha20-Poly1305, using a key derived from the code. The code and key are never sent to the server.
 - Anyone holding the code can read the team's positions and messages, so the code is the access control: crews share it only with colleagues on the job.
 - At a police station (public locations from OpenStreetMap) a phone stops sharing its position unless the crew turns that on.
 - Code: `app/src/team/crypto.ts`, `docs/TEAM_SHARING.md`.

@@ -86,7 +86,8 @@ ${COMPANY}</p>
 
 <h2>Kept on your phone only</h2>
 <ul>
-  <li>Your callsign, the boroughs you pick, and your settings.</li>
+  <li>Your callsign, your own name for a permanent team, the boroughs you pick, and your settings. Your callsign and
+    name are shared only with a team you’re in (see “Team sessions”).</li>
   <li>Blocks and estates you save, and your notes for a BCU or borough.</li>
   <li>The log of your searches and the routes you picked.</li>
   <li>Spots you save from Where am I (the last five): the time, the address and the position. Sent only if you share
@@ -132,7 +133,9 @@ used again. Anyone you give the team code to can see your position, so share it 
 lets you in. Signing on and off puts you on and off the team’s map. What the team shares is still deleted within 12 hours. What
 lasts is the membership. For as long as you’re in the team, the server keeps a random member ID for your phone, which team that
 ID is in, whether it’s an admin and the day it last used the team. It also keeps the team’s name and key, and each member’s
-callsign and phone key, all encrypted so that the server can’t read them. The others in the team see your callsign, whether
+name and phone key, all encrypted so that the server can’t read them. You choose your name: it can be a badge number, which
+can identify you, so use one only if you’re happy for the team to see it. The others in the team see your name, the callsign
+you’re on, and your position when you share it. They can look you up by name, and your name goes with your messages, Locates and EMERs. They also see whether
 you’re an admin and whether you’re online, but not when you were last online. This is deleted when you leave or are removed,
 when an admin ends the team, or once your phone hasn’t used the team for 90 days. An invite is deleted after 24 hours, and a
 request to join after 7 days. After a team is ended, the server keeps only its random ID, for up to 90 days, so that members’

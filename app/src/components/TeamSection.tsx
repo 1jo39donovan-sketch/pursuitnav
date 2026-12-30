@@ -6,12 +6,14 @@ import { ActivityIndicator, Platform, Pressable, Share, StyleSheet, Switch, Text
 import { boroughAt } from "../area/area";
 import { formatDistance } from "../format";
 import { distanceM } from "../geo";
+import { useSession } from "../session/SessionProvider";
 import { useLocation } from "../location/LocationProvider";
-import { MAX_NAME } from "../team/standing";
+import { inviteIn, MAX_NAME } from "../team/standing";
 import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
 import { lockedLine, SHARE_POLICIES } from "../team/sharePolicy";
 import type { TeamPhone } from "../team/codeChange";
 import { useFollowIn } from "../team/useFollowIn";
+import { byLabel, MAX_WHO, whoLabel } from "../team/names";
 import { SendToTeam } from "./SendToTeam";
 import { Fold, TeamSafetySection } from "./TeamSafety";
 import { ackState, cautionTagLabel, wantsAck, type TeamMessage } from "../team/messages";
@@ -201,7 +203,7 @@ export function TeamSection() {
             return (
               <View key={m.memberId} style={styles.member}>
                 <View style={styles.memberText}>
-                  <Text style={styles.callsign}>{m.callsign}</Text>
+                  <Text style={styles.callsign}>{whoLabel(m)}</Text>
                   <Text style={styles.meta}>
                     {[borough, fix ? `${formatDistance(distanceM(fix, m))} away` : null, ago(now - m.at)]
                       .filter(Boolean)
@@ -261,6 +263,29 @@ function StartOrJoin() {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { ownName, setOwnName } = useSession();
+  const [name, setName] = useState(ownName);
+  /** Kept only once it's used, so a half-typed name goes nowhere. */
+  const keepName = () => {
+    if (!name.trim()) throw new Error("Put your name or badge number in first.");
+    setOwnName(name.trim());
+    return name.trim();
+  };
+  const nameInput = (
+    <TextInput
+      accessibilityLabel="Your name or badge number"
+      value={name}
+      onChangeText={(t) => {
+        setName(t);
+        setError(null);
+      }}
+      placeholder="Your name or badge number"
+      placeholderTextColor={palette.muted}
+      autoCorrect={false}
+      maxLength={MAX_WHO}
+      style={styles.input}
+    />
+  );
   const show = (what: "start" | "join" | null) => {
     setOpen(what);
     setTyped("");
@@ -308,11 +333,12 @@ function StartOrJoin() {
       {open === "join" ? (
         <>
           <View style={styles.joinRow}>{input("Paste the code, invite or whole message", "Code or invite", "characters")}</View>
+          {inviteIn(typed) !== null && <View style={styles.joinRow}>{nameInput}</View>}
           <View style={styles.row}>
             <Button
               label={busy ? "Joining…" : "Join"}
               variant="primary"
-              onPress={() => void run(async () => ((await team.join(typed)) ? null : "No team code or invite found in that."))}
+              onPress={() => void run(async () => ((await team.join(typed, inviteIn(typed) !== null ? keepName() : undefined)) ? null : "No team code or invite found in that."))}
             />
             <Button label="Cancel" onPress={() => show(null)} />
           </View>
@@ -324,10 +350,11 @@ function StartOrJoin() {
               <Text style={styles.label}>Permanent</Text>
               <Text style={styles.meta}>Join once, then sign on and off. You let people in.</Text>
               <View style={styles.joinRow}>{input("Team name", "Team name", "words", MAX_NAME)}</View>
+              <View style={styles.joinRow}>{nameInput}</View>
               <Button
                 label={busy ? "Starting…" : "Start permanent team"}
                 variant="primary"
-                onPress={() => void run(() => team.createStanding(typed).then(() => null))}
+                onPress={() => void run(async () => team.createStanding(typed, keepName()).then(() => null))}
               />
             </>
           )}
@@ -465,7 +492,7 @@ function TeamMessages() {
               </Text>
               {m.text ? <Text style={styles.meta}>{m.text}</Text> : null}
               <Text style={styles.small}>
-                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${m.cs}${m.to ? " to you" : ""}`} ·{" "}
+                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${byLabel(m)}${m.to ? " to you" : ""}`} ·{" "}
                 {ago(now - m.at)} · deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
               </Text>
               <ReceivedLine m={m} />
