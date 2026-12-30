@@ -130,7 +130,9 @@ The web version runs in a phone's browser (Safari on iPhone too) with real GPS, 
 - Every change to the app on `main` builds a new APK on the same release page; install it over the old one and the log is kept. With `EXPO_TOKEN` set (section 5), phones also get the change over the air without installing anything.
 - Dependabot opens pull requests on Mondays when a library BlueRoute uses has a new version (`.github/dependabot.yml`). Merge them once CI is green; the Expo SDK, Valhalla and Nominatim are upgraded by hand.
 
-Changing the OS key later: update the secret, then run **Deploy server** with **recreate** ticked. A fresh server loses live teams and the door numbers officers have added (`/v1/doors`; no copy is kept anywhere else yet), so save those first. If the server has a Hetzner firewall, attach it to the new one only after the run has finished: the run reads the install log over SSH.
+Changing the OS key later: update the secret, then run **Deploy server** with **recreate** ticked. A fresh server loses live teams and the door numbers officers have added: run **Door numbers copy** first and put them back after (below). If the server has a Hetzner firewall, attach it to the new one only after the run has finished: the run reads the install log over SSH.
+
+Door numbers: the daily copy. **Door numbers copy** (Actions) saves the confirmed door numbers officers have added every night, for 90 days. Numbers still waiting for a second person aren't copied. To put a copy back, download `doors` from a run, unzip it, and in `/opt/blue-route/server` on the server run `docker compose exec -T api node dist/restoreDoors.js < doors.json`, then `docker compose restart api`. Numbers the server already has, or has taken off as wrong, are left as they are.
 
 Moving the server to your own domain (e.g. from DuckDNS to `api.example.org` on Cloudflare):
 

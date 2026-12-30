@@ -127,6 +127,35 @@ export class DoorStore {
       .all() as unknown as Door[];
   }
 
+  /** Puts back numbers from a saved copy of GET /v1/doors. Ones here already, whatever became of them, are left as they are. */
+  restore(copy: unknown): number {
+    const doors = (copy as { doors?: unknown } | null)?.doors;
+    if (!Array.isArray(doors)) throw new Error("not a copy of /v1/doors");
+    const good = doors.filter(
+      (d): d is Door =>
+        /^[0-9a-f]{16}$/.test(d?.id) &&
+        Number.isFinite(d.lat) &&
+        Number.isFinite(d.lng) &&
+        doorNumber(String(d.number)) === d.number &&
+        typeof d.road === "string" &&
+        d.road.length > 0 &&
+        d.road.length <= 120,
+    );
+    if (good.length !== doors.length) throw new Error(`${doors.length - good.length} of ${doors.length} entries are damaged`);
+    const put = this.db.prepare("INSERT OR IGNORE INTO doors (id, lat, lng, number, road, state) VALUES (?, ?, ?, ?, ?, 'confirmed')");
+    let n = 0;
+    this.db.exec("BEGIN");
+    try {
+      for (const d of good) n += Number(put.run(d.id, d.lat, d.lng, d.number, d.road).changes);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    this.changed();
+    return n;
+  }
+
   get etag(): string {
     return `"${this.version}"`;
   }

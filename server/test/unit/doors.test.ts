@@ -74,6 +74,27 @@ describe("door numbers", () => {
   });
 });
 
+describe("the daily copy", () => {
+  it("puts numbers back on a fresh server, and never brings back one taken off", () => {
+    const s = new DoorStore();
+    for (const by of [A, B]) s.add(AT.lat, AT.lng, "14", "Devonia Road", by);
+    const copy = JSON.parse(JSON.stringify({ doors: s.confirmed() }));
+    const fresh = new DoorStore();
+    expect(fresh.restore(copy)).toBe(1);
+    expect(fresh.confirmed()).toEqual(s.confirmed());
+    s.wrong(copy.doors[0].id);
+    expect(s.restore(copy)).toBe(0);
+    expect(s.confirmed()).toEqual([]);
+  });
+
+  it("refuses a damaged copy whole", () => {
+    const s = new DoorStore();
+    expect(() => s.restore({ error: "down" })).toThrow();
+    expect(() => s.restore({ doors: [{ id: "0".repeat(16), ...AT, number: "Bob", road: "Devonia Road" }] })).toThrow("damaged");
+    expect(s.confirmed()).toEqual([]);
+  });
+});
+
 const config = { bounds: [-0.8, 50.8, 1.6, 52.2] } as unknown as ServerConfig;
 type DoorAt = (lat: number, lng: number) => Promise<{ number: string | null; road: string | null }>;
 const matcher = { locate: async () => [{ names: ["Grantbridge Street"] }, { names: ["A1"] }] } as unknown as Matcher;
