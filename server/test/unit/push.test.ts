@@ -198,7 +198,7 @@ describe("sending to Apple", () => {
     expect(await sender.alert([phone("a"), phone("b")], 5_000_000)).toEqual([]);
     expect(got.map((g) => g.headers[":path"]).sort()).toEqual([`/3/device/${phone("a")}`, `/3/device/${phone("b")}`]);
     const { headers, body } = got[0]!;
-    expect(headers).toMatchObject({ "apns-topic": "app", "apns-push-type": "alert", "apns-priority": "10", "apns-expiration": "5000" });
+    expect(headers).toMatchObject({ "apns-topic": "app", "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": "emer", "apns-expiration": "5000" });
     expect(JSON.parse(body)).toEqual({
       aps: {
         alert: { title: "BlueRoute", body: "Team alert: open BlueRoute" },

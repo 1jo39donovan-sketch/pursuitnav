@@ -185,7 +185,9 @@ push token, an ID for BlueRoute on that phone, and the app gives it to our serve
 the team. The server deletes it when you sign off, leave the team or the team ends; if your phone has no signal when you sign off, within 12 hours. The sender’s phone tells the server that the message should alert the team, so the server learns that an alert was
 sent and by which random member ID, but not what it says. The notification goes through Apple and always says the same:
 “Team alert: open BlueRoute”, with no callsign, place or team. Apple handles it under its own privacy policy. To stop
-these, turn off BlueRoute’s notifications in your iPhone’s Settings.</p>
+these, turn off BlueRoute’s notifications in your iPhone’s Settings. While BlueRoute is running, your iPhone also makes
+its own notifications for EMERs, team messages and area searches. They show no callsign, place or message, and nothing
+about them is sent to us or to Apple. You can turn off the ones for messages and searches in Account → Notifications.</p>
 <p><strong>Area searches.</strong> When you join an area search, your position and the times of the roads you drive
 are shared with the team while you’re in it, whatever you chose for sharing, so everyone can see which roads have been
 searched. Leave the search, or sign off, to stop.</p>

@@ -39,7 +39,8 @@ import { ageText, everyPerson, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
 import { SIGN_OFF_AFTER_MS, signOffDue, type SavedStanding } from "./standing";
-import { usePushAlerts } from "./usePushAlerts";
+import { noticesFor, readChoices, saveChoice, type NoticeChoice, type NoticeChoices } from "./teamNotices";
+import { showNotice, usePushAlerts } from "./usePushAlerts";
 import { useStanding, type StandingActions, type StandingState } from "./useStanding";
 import { onDuty as onDutyNow, signedOffValue, startsSignedOff } from "./duty";
 import { SETUP_DONE_KEY } from "../setup/steps";
@@ -205,6 +206,9 @@ interface TeamValue extends StandingActions {
   /** Lets team members ask this phone for its position now (Account; on by default). */
   allowLocate: boolean;
   setAllowLocate: (on: boolean) => void;
+  /** Which notifications show while in another app (Account; iPhone). An EMER always does. */
+  noticeChoices: NoticeChoices;
+  setNoticeChoice: (kind: NoticeChoice, on: boolean) => void;
   /** Asks a colleague's phone for its position now. */
   locate: (to: TeamContact) => Promise<void>;
   /** This phone's Locates, newest first, with their answers. */
@@ -345,6 +349,11 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const setAllowLocate = useCallback((on: boolean) => {
     setAllowLocateState(on);
     store.setSetting("allowLocate", on ? "" : "0");
+  }, []);
+  const [noticeChoices, setNoticeChoices] = useState(() => readChoices(store));
+  const setNoticeChoice = useCallback((kind: NoticeChoice, on: boolean) => {
+    setNoticeChoices((c) => ({ ...c, [kind]: on }));
+    saveChoice(store, kind, on);
   }, []);
   // Locate, EMER and area searches (team/signals.ts).
   const [signals, setSignals] = useState<Signal[]>([]);
@@ -955,6 +964,19 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         const first = freshEmers[0];
         if (seen.current && first)
           void announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first), playEmerBeeps, BEEPS);
+        // In another app, or locked: a notification too (iPhone).
+        const freshSearches = liveSearches(sigs, me.current.memberId, Date.now()).filter(
+          (s) => !s.search.mine && !announced.current.has(s.search.id),
+        );
+        if (seen.current && !signedOffRef.current)
+          noticesFor({
+            onScreen: AppState.currentState === "active",
+            choices: readChoices(store),
+            voice: speak,
+            emers: freshEmers.length,
+            messages: fresh.map((m) => m.kind),
+            searches: freshSearches.length,
+          }).forEach(showNotice);
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
         for (const s of each) if (s.mine && s.rid) seenRids.current.add(s.rid);
@@ -1533,6 +1555,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       retry,
       allowLocate,
       setAllowLocate,
+      noticeChoices,
+      setNoticeChoice,
       locate,
       locates,
       located,
@@ -1620,6 +1644,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       retry,
       allowLocate,
       setAllowLocate,
+      noticeChoices,
+      setNoticeChoice,
       locate,
       locates,
       located,

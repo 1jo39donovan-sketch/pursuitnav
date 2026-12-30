@@ -35,6 +35,8 @@ This needs no "all the time" location: the officer starts the service with the a
 
 **Push alert (iPhone).** The second way in, for a phone where BlueRoute was swiped closed or stopped by iOS. While signed on, the phone gives the server Apple's push token (`app/src/team/pushAlerts.ts`, `usePushAlerts.ts`). An EMER is posted with `alert: true`, and the server sends each token bar the sender's one fixed notification through Apple (`server/src/push.ts`): "Team alert: open BlueRoute" with the beeps. No callsign, place or team is in it. The server learns that an alert was sent, not what it says. The token goes when the phone signs off, leaves or the team ends. One member sets phones off at most every 10 s. The silent switch silences it, Apple doesn't promise delivery, and it needs the server's Apple key (DEPLOY.md, section 6). Notes, Locates and stand-downs don't send one.
 
+**Notifications made on the phone (iPhone).** While signed on and running, with another app open or the phone locked, BlueRoute also shows its own notification for a new EMER, team message or area search (`app/src/team/teamNotices.ts`). They say what kind of thing it is, never who, where or what, and nothing goes through Apple or the server. Account → Notifications turns off the ones for messages and searches; an EMER's can't be turned off in the app. The EMER's shares its ID with the push alert, so the two replace each other. Android and the web don't have these yet.
+
 **Opening it again** (`team/opening.ts`): whatever was under way is dropped and the team is loaded at once, so an EMER sent meanwhile shows straight away.
 
 **Everywhere else** (the web, signed off, or the app closed), a locked phone shares nothing and doesn't hear the team: it fails closed. Colleagues see the last share age out ("Updated 6 min ago", in amber after 5 minutes).
@@ -106,7 +108,7 @@ To **one callsign or everyone**. The "To" list includes members not sharing thei
 - **Not a radio:**
   - the send sheet says messages aren't for anything urgent, and can be late or not arrive;
   - the terms (section 6) put responsibility for content on the sender and tell them to follow force policy;
-  - messages only arrive while BlueRoute is open, or on duty in the phone apps; only an EMER sends a push alert, and only to iPhones;
+  - messages only arrive while BlueRoute is open, or on duty in the phone apps; an iPhone on duty also shows a notification for them, but only an EMER sends a push alert, and only to iPhones;
   - they are not an emergency or officer-safety system.
 - **Lock screen:** no message content appears on it.
 - **Callsigns aren't checked.** They're typed in by each person, so anyone with the code can send under any callsign. The terms say to confirm anything that matters by radio or with control. Verified identities would need accounts, which v1 deliberately doesn't have.

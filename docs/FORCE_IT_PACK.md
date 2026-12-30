@@ -15,7 +15,7 @@ For a force's IT security team, data protection officer (DPO) or information man
 | Server | One virtual server at Hetzner (EU: Germany or Finland), run by OPSVALE LTD. HTTPS only |
 | Team sessions | Opt-in. End-to-end encrypted (XChaCha20-Poly1305) with a key from the team code. The server holds only sealed data, in memory, with a saved copy on its own disk so a restart doesn't break up a team; deleted when the team ends (12 hours at most). A permanent team keeps who's in it (random member IDs, sealed names and callsigns) until they leave or 90 days unused; what it shares is still deleted within 12 hours |
 | Background location | No "all the time" permission. While navigating, in a pursuit, or signed on in a team, the phone apps keep using location with the screen locked: Android shows a notification, iPhone its location indicator. It stops when the user finishes, signs off or closes the app |
-| Push notifications | iPhone only, for an EMER while signed on in a team, if the user allows them. Sent through Apple with fixed wording: no callsign, place or team |
+| Push notifications | iPhone only, for an EMER while signed on in a team, if the user allows them. Sent through Apple with fixed wording: no callsign, place or team. While the app is running, the iPhone also makes its own for EMERs, team messages and area searches, with no callsign, place or message text |
 | Platforms | Android app (`com.blueroute.patrol`: a test APK now, Google Play once OPSVALE's developer account exists); iPhone app (same ID: built and checked weekly, App Store once the Apple account exists); web app at https://bluerouteapp.com/app for desks |
 | Certifications | **None yet.** Cyber Essentials is planned (see "Not in place yet") |
 
