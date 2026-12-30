@@ -7,6 +7,7 @@
 // in memory.
 import { getRandomBytes } from "expo-crypto";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 
 import {
   deleteMember,
@@ -35,6 +36,7 @@ import { everyWithFixes, pauseWithFixes } from "../location/fixClock";
 import { deliverOnce, newRequestId, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
 import { ageText, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
+import { firstAnswer, linkWaits, onOpened } from "./opening";
 import { onDuty as onDutyNow, signedOffValue, startsSignedOff } from "./duty";
 import { SETUP_DONE_KEY } from "../setup/steps";
 import { noTeamAnswer, REJOIN_TRIES } from "./rejoin";
@@ -627,7 +629,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     let stopped = false;
     // The last share sent, to send less often standing still (battery).
     let last: { at: number; lat: number; lng: number; hidden: boolean } | null = null;
+    // The app has just been opened again: load the team before sharing (opening.ts).
+    let opening = false;
+    let requests = new AbortController();
     const tick = async () => {
+      const { signal } = requests;
+      const loadFirst = opening;
+      opening = false;
       const { fix: f, callsign: cs, share, slow, voice: speak } = latest.current;
       const now = Date.now();
       if (forceShare.current) {
@@ -636,7 +644,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       }
       try {
         try {
-          if (!f || !share) {
+          if (loadFirst) {
+            // Shared by the check straight after this one.
+          } else if (!f || !share) {
             // Not sharing (or no position, as on a desk computer): say so once,
             // taking this phone off colleagues' maps, then now and then to stay
             // in the team, so it can still send and receive messages.
@@ -655,6 +665,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
                 seal(key, hidden, random),
                 starter.current || remake.current,
                 endsAtRef.current,
+                signal,
               );
               last = { at: now, lat: f?.lat ?? 0, lng: f?.lng ?? 0, hidden: true };
             }
@@ -682,6 +693,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
                 seal(key, shared, random),
                 starter.current || remake.current,
                 endsAtRef.current,
+                signal,
               );
               last = { at: now, lat: f.lat, lng: f.lng, hidden: false };
             }
@@ -691,9 +703,15 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           // so EMERs and messages still come in; the share goes again next
           // check. No such team: the load says so too (or that it has a new
           // code), and is handled there.
-          if (stopped) return;
+          if (stopped || signal.aborted) return;
         }
-        const team = await getMembers(teamId, me.current);
+        const team = loadFirst
+          ? await firstAnswer(
+              (s) => getMembers(teamId, me.current, s),
+              (err) => err instanceof NoTeamError || err instanceof NotInTeamError,
+              signal,
+            )
+          : await getMembers(teamId, me.current, signal);
         if (stopped) return;
         refused.current = 0;
         if (team.moved) {
@@ -794,7 +812,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         remakeTries.current = 0;
         setStatus("live");
       } catch (err) {
-        if (stopped) return;
+        // Dropped because the app was opened: the check that follows says how things are.
+        if (stopped || signal.aborted) return;
         if (err instanceof NotInTeamError) {
           // Its share puts it in the team: shared again now, not in up to a minute.
           setStatus("connecting");
@@ -852,23 +871,37 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     const stopEvery = everyWithFixes(SHARE_EVERY_MS, () => void check(), onDrivingFix);
     // The instant link: an EMER (or any message) posted by a colleague is
     // loaded within a second, not at the next 15-second check.
-    const link = new AbortController();
+    const link = linkWaits((ms) => pauseWithFixes(ms, onDrivingFix));
     // The beeps loaded now, so an EMER sounds the moment it arrives.
     readyEmerSound();
     // After the first check, which puts this phone in the team.
     void first.then(() =>
       keepLinked({
-        wait: (since) => waitForTeam(teamId, me.current, since, link.signal),
+        wait: (since) => waitForTeam(teamId, me.current, since, link.signal()),
         changed: () => void check(),
         stopped: () => stopped,
-        pause: (ms) => pauseWithFixes(ms, onDrivingFix),
+        pause: link.pause,
         now: () => Date.now(),
+      }),
+    );
+    // Unlocked, or back from another app: an EMER sent meanwhile shows at once.
+    const appState = AppState.addEventListener(
+      "change",
+      onOpened(() => {
+        opening = true;
+        requests.abort();
+        requests = new AbortController();
+        link.opened();
+        void check().then(() => {
+          if (!stopped) void check();
+        });
       }),
     );
     return () => {
       stopped = true;
+      appState.remove();
       stopEvery();
-      link.abort();
+      link.stop();
     };
   }, [code, follow, setEarlier]);
 

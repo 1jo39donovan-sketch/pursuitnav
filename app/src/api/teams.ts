@@ -75,11 +75,13 @@ export async function putMember(
   create: boolean,
   /** Remaking a team the server forgot: when it was due to end, so every phone keeps the same end time. */
   endsAt?: number | null,
+  signal?: AbortSignal,
 ): Promise<void> {
   const res = await call(`/v1/teams/${teamId}/members/${memberId}`, {
     method: "PUT",
     headers: asMember({ memberId, token }),
     body: JSON.stringify({ token, blob, create, ...(create && endsAt ? { endsAt: Math.round(endsAt) } : {}) }),
+    signal,
   });
   if (res.status === 404) throw new NoTeamError("No team with this code.");
   if (!res.ok) throw new TeamError(`Couldn't share with the team (${res.status}).`);
@@ -99,8 +101,8 @@ export interface SealedTeam {
   moved?: string;
 }
 
-export async function getMembers(teamId: string, me: TeamMe): Promise<SealedTeam> {
-  const res = await call(`/v1/teams/${teamId}`, { headers: asMember(me) });
+export async function getMembers(teamId: string, me: TeamMe, signal?: AbortSignal): Promise<SealedTeam> {
+  const res = await call(`/v1/teams/${teamId}`, { headers: asMember(me), signal });
   if (res.status === 404) throw new NoTeamError("This team has ended.");
   if (res.status === 403) throw new NotInTeamError("This phone isn't in the team yet.");
   if (!res.ok) throw new TeamError(`Couldn't load the team (${res.status}).`);
