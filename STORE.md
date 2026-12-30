@@ -66,7 +66,7 @@ Order matters: move the Expo project to OPSVALE's Expo organisation first, so th
       - Variable `APPLE_TEAM_ID`: from developer.apple.com → Account → Membership.
       - Secret `ASC_API_KEY_P8`: the whole `.p8` file, including the BEGIN and END lines.
 
-After this, **Actions → Store builds** (platform `ios`, send to stores ticked) builds with `eas build -p ios --profile production --auto-submit` and sends it to TestFlight. If a certificate or profile has expired, the key lets Expo repair it in CI; if that fails, run step 4 again.
+After this, **Actions → Store builds** (platform `ios`, send to stores ticked) builds with `eas build -p ios --profile production --auto-submit` and sends it to TestFlight. If a certificate or profile has expired, the key lets Expo repair it in CI; if that fails, run step 4 again. With **outside testers** ticked (it is unless you untick it), the build also goes to the TestFlight group "BlueRoute External": Apple's beta review, if it wants one, then the testers are told. Write what they should try in `store/what-to-test.txt` first.
 
 **Build numbers** are kept by Expo (`appVersionSource: remote`, `autoIncrement`), not by `ios.buildNumber` in app.json. Version stays 1.0.0 until it's changed in app.json.
 
