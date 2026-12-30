@@ -1,6 +1,8 @@
 // Pieces shared by the phone (LiveMap.tsx) and browser (LiveMap.web.tsx) maps.
+import { pointsOf, type TappedBuilding } from "../doors/doors";
 import type {
   CircleLayerSpecification,
+  FillLayerSpecification,
   FilterSpecification,
   LineLayerSpecification,
   LngLat,
@@ -77,7 +79,9 @@ export interface LiveMapProps {
   destination?: LngLat | null;
   onLongPress?: (point: LngLat) => void;
   /** A tap on the map itself, not on a place marker (what's here), with the house number drawn nearest it, if any. */
-  onPress?: (point: LngLat, houseNumber: string | null) => void;
+  onPress?: (point: LngLat, houseNumber: string | null, building?: TappedBuilding | null) => void;
+  /** Tell onPress which building was tapped and whether the map numbers it (for adding door numbers). */
+  buildingTaps?: boolean;
   /** When this changes to a set of points, stop following and show them all. */
   fitTo?: LngLat[] | null;
   /** Place markers (points with MarkerProperties). */
@@ -302,12 +306,12 @@ export function nearestHouseNumber(
   for (const f of features) {
     const n = f.properties?.housenumber;
     if (typeof n !== "string" && typeof n !== "number") continue;
-    const g = f.geometry;
-    const [lng, lat] = g?.type === "Point" ? g.coordinates : at;
-    const d = (lng! - at[0]) ** 2 + (lat! - at[1]) ** 2;
-    if (d < bestD) {
-      bestD = d;
-      best = String(n);
+    for (const [lng, lat] of pointsOf(f.geometry)) {
+      const d = (lng - at[0]) ** 2 + (lat - at[1]) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = String(n);
+      }
     }
   }
   return best;
@@ -323,6 +327,27 @@ export function houseNumberPaint(theme: "night" | "day"): SymbolLayerSpecificati
     ? { "text-color": "#ffd27a", "text-halo-color": "#0c1220", "text-halo-width": 1.5 }
     : { "text-color": "#5a3b00", "text-halo-color": "#ffffff", "text-halo-width": 1.5 };
 }
+
+/** Door numbers the team added: green, so they're never taken for the map's own, which they give way to. */
+export const ADDED_DOOR_LAYER = "added-doors";
+export const addedDoorLayout: SymbolLayerSpecification["layout"] = { ...houseNumberLayout, "text-field": ["get", "label"] };
+export function addedDoorPaint(theme: "night" | "day"): SymbolLayerSpecification["paint"] {
+  return theme === "night"
+    ? { "text-color": "#6fe3a5", "text-halo-color": "#0c1220", "text-halo-width": 1.5 }
+    : { "text-color": "#0b6b3a", "text-halo-color": "#ffffff", "text-halo-width": 1.5 };
+}
+/**
+ * Unseen copies of the buildings and of every house number, to look up what
+ * was tapped: the number labels hide each other where they'd overlap, and
+ * some map styles draw no buildings.
+ */
+export const BUILDING_TAP_LAYER = "building-taps";
+export const NUMBER_TAP_LAYER = "number-taps";
+export const BUILDING_SOURCE_LAYER = "building";
+export const BUILDING_TAP_PAINT: FillLayerSpecification["paint"] = { "fill-color": "#000000", "fill-opacity": 0.01 };
+export const NUMBER_TAP_PAINT: CircleLayerSpecification["paint"] = { "circle-radius": 1, "circle-opacity": 0.01 };
+/** How far from the tap (px) numbers are looked for: past the ends of a long block, close in. */
+export const BUILDING_TAP_PX = 500;
 
 /** Block and estate names: blue, like their place colour, readable on either map. */
 export const LABEL_LAYOUT: SymbolLayerSpecification["layout"] = {

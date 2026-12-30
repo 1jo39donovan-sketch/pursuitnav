@@ -17,6 +17,8 @@ import { useTransportLines } from "./transportLines";
 import { SERVICES_BADGE_LAYER } from "./mapServices";
 import { useSearch } from "../search/SearchProvider";
 import { lookToDraw, useMapStyle } from "./mapLooks";
+import { useAddedDoors } from "../doors/addedDoors";
+import { tappedBuilding } from "../doors/doors";
 import { demoBoroughLabels, demoMapStyle } from "../demo/demoMapStyle";
 import { useLocation } from "../location/LocationProvider";
 import { useSession } from "../session/SessionProvider";
@@ -54,6 +56,15 @@ import {
   HOUSE_NUMBER_TAP_PX,
   nearestHouseNumber,
   HOUSE_NUMBER_SOURCE_LAYER,
+  ADDED_DOOR_LAYER,
+  addedDoorLayout,
+  addedDoorPaint,
+  BUILDING_SOURCE_LAYER,
+  BUILDING_TAP_LAYER,
+  BUILDING_TAP_PAINT,
+  BUILDING_TAP_PX,
+  NUMBER_TAP_LAYER,
+  NUMBER_TAP_PAINT,
   houseNumberLayout,
   houseNumberPaint,
   ROAD_NAME_SOURCE,
@@ -109,6 +120,7 @@ export function LiveMap({
   destination,
   onLongPress,
   onPress,
+  buildingTaps = false,
   fitTo,
   markers,
   onMarkerPress,
@@ -256,6 +268,36 @@ export function LiveMap({
       });
       // House numbers close in, under the road names so a street name always wins the space.
       // With house numbers off (navigating) they're still added, hidden, for doorNumbers to show.
+      if (buildingTaps && sourceOf(m, ROAD_NAME_SOURCE)) {
+        m.addLayer({
+          id: BUILDING_TAP_LAYER,
+          type: "fill",
+          source: ROAD_NAME_SOURCE,
+          "source-layer": BUILDING_SOURCE_LAYER,
+          minzoom: HOUSE_NUMBER_MIN_ZOOM,
+          paint: BUILDING_TAP_PAINT,
+        });
+        m.addLayer({
+          id: NUMBER_TAP_LAYER,
+          type: "circle",
+          source: ROAD_NAME_SOURCE,
+          "source-layer": HOUSE_NUMBER_SOURCE_LAYER,
+          minzoom: HOUSE_NUMBER_MIN_ZOOM,
+          paint: NUMBER_TAP_PAINT,
+        });
+      }
+      // Under the map's own numbers, so where there's one of each the map's wins.
+      m.addSource(ADDED_DOOR_LAYER, { type: "geojson", data: EMPTY });
+      if (!DEMO_MODE) {
+        m.addLayer({
+          id: ADDED_DOOR_LAYER,
+          type: "symbol",
+          source: ADDED_DOOR_LAYER,
+          minzoom: HOUSE_NUMBER_MIN_ZOOM,
+          layout: { ...addedDoorLayout, visibility: houseNumbers || doorsShown.current ? "visible" : "none" },
+          paint: addedDoorPaint(theme.current),
+        });
+      }
       if (sourceOf(m, ROAD_NAME_SOURCE)) {
         m.addLayer({
           id: HOUSE_NUMBER_LAYER,
@@ -454,7 +496,18 @@ export function LiveMap({
             { layers: [HOUSE_NUMBER_LAYER] },
           )
         : [];
-      tap.current?.(at, nearestHouseNumber(numbers, at));
+      const around = (px: number, layer: string) =>
+        hasLayer(m, layer)
+          ? m.queryRenderedFeatures(
+              [
+                [e.point.x - px, e.point.y - px],
+                [e.point.x + px, e.point.y + px],
+              ],
+              { layers: [layer] },
+            )
+          : [];
+      const building = tappedBuilding(around(2, BUILDING_TAP_LAYER), around(BUILDING_TAP_PX, NUMBER_TAP_LAYER), at, around(2, HOUSE_NUMBER_LAYER).length > 0);
+      tap.current?.(at, nearestHouseNumber(numbers, at), building);
     });
     m.on("contextmenu", pressAt);
     let pressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -480,7 +533,7 @@ export function LiveMap({
     };
     // Day/night, the view and the labels change the map in place (below):
     // making a new one would jump the camera back to the middle of London.
-  }, [compact, roadNames, houseNumbers, vehicleArrow, mapAttempt]);
+  }, [compact, roadNames, houseNumbers, vehicleArrow, buildingTaps, mapAttempt]);
 
   // Day or night: the new style, same camera.
   useEffect(() => {
@@ -538,6 +591,8 @@ export function LiveMap({
     () => setSource("labels", labels && labelCentre ? labelsNear(labels, labelCentre) : EMPTY_COLLECTION),
     [labels, labelCentre, loaded, styleVersion],
   );
+  const addedDoors = useAddedDoors().features;
+  useEffect(() => setSource(ADDED_DOOR_LAYER, addedDoors), [addedDoors, loaded, styleVersion]);
   useEffect(() => setSource("team", team ?? EMPTY_COLLECTION), [team, loaded, styleVersion]);
   /* eslint-enable react-hooks/exhaustive-deps */
 
@@ -559,7 +614,9 @@ export function LiveMap({
     const m = map.current;
     if (!m || !loaded || houseNumbers || !hasLayer(m, HOUSE_NUMBER_LAYER)) return;
     try {
-      m.setLayoutProperty(HOUSE_NUMBER_LAYER, "visibility", doorNumbers ? "visible" : "none");
+      for (const id of [HOUSE_NUMBER_LAYER, ADDED_DOOR_LAYER]) {
+        if (hasLayer(m, id)) m.setLayoutProperty(id, "visibility", doorNumbers ? "visible" : "none");
+      }
     } catch {
       // The map is closing.
     }

@@ -128,3 +128,12 @@ def test_54_caledonian_road_with_os_places_is_the_door():
     q = "54 Caledonian Road"
     assert smoke_london.judge_unmapped([answer("54 Caledonian Road", "door")], q, "Islington", os_places=True)[0]
     assert not smoke_london.judge_unmapped([answer("54 Caledonian Road", "road")], q, "Islington", os_places=True)[0]
+
+
+def test_an_unmapped_number_is_one_no_mapped_door_covers():
+    assert smoke_london.numbers_in("54A") == {54}
+    assert smoke_london.numbers_in("54;58") == {54, 58}
+    assert smoke_london.numbers_in("54-57") == {54, 55, 56, 57}
+    road = "Caledonian Road"
+    assert smoke_london.pick_unmapped({(52, road)}, f"54 {road}") == f"54 {road}"
+    assert smoke_london.pick_unmapped({(54, road), (56, road)}, f"54 {road}") == f"52 {road}"

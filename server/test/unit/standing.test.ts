@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import { buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
-import { ASK_MS, INVITE_MS, LAPSE_DAYS, StandingStore } from "../../src/standing.js";
+import { DoorStore } from "../../src/doors.js";
+import { ASK_MS, INVITE_MS, LAPSE_DAYS, MAX_NEW_TEAMS_PER_HOUR, StandingStore } from "../../src/standing.js";
+import { NEW_TEAMS_PER_HOUR, NEW_TEAMS_PER_SITE } from "../../src/standingRoutes.js";
 import { randomId, TeamStore } from "../../src/teams.js";
 
 const config = { bounds: [-1, 51, 1, 52], placesFile: "/nonexistent", rateLimitPerMinute: 0 } as unknown as ServerConfig;
@@ -14,12 +16,12 @@ const router = { route: async () => ({}) as never, traceEdges: async () => [] };
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 
-function world(dir?: string) {
+function world(dir?: string, perMinute = 0) {
   const clock = { now: Date.UTC(2027, 0, 1) };
   const files = dir ? { teams: join(dir, "teams.json"), standing: join(dir, "standing.json") } : undefined;
   const teams = new TeamStore(() => clock.now, files?.teams);
   const store = new StandingStore(teams, () => clock.now, files?.standing);
-  const app = buildApp(config, router, undefined, undefined, undefined, teams, undefined, undefined, undefined, undefined, store);
+  const app = buildApp({ ...config, rateLimitPerMinute: perMinute }, router, undefined, undefined, undefined, teams, undefined, undefined, undefined, undefined, store);
   const phone = () => {
     const me = { memberId: randomId(), token: randomId() + randomId().slice(0, 16) };
     const headers = { authorization: `Bearer ${me.memberId}.${me.token}` };
@@ -65,6 +67,40 @@ function world(dir?: string) {
     });
   return { clock, teams, store, app, phone, start, ask, letIn, join: join_, remove };
 }
+
+describe("starting permanent teams in bulk", () => {
+  const first = () => ({ teamId: randomId(), name: "n", key: "k", info: "i" });
+
+  it("is limited for everyone together, for an hour, and a repeat isn't counted", () => {
+    const { store, clock } = world();
+    const who = () => ({ memberId: randomId(), token: "t".repeat(48) });
+    const [id, me, body] = [randomId(), who(), first()];
+    for (let i = 0; i < 5; i++) store.create(id, me, body);
+    for (let i = 1; i < MAX_NEW_TEAMS_PER_HOUR; i++) store.create(randomId(), who(), first());
+    expect(() => store.create(randomId(), who(), first())).toThrow("Try again in an hour");
+    clock.now += HOUR;
+    store.create(randomId(), who(), first());
+  });
+
+  it("is limited per connection, whichever of its IPv6 addresses is used", async () => {
+    const { app, phone } = world(undefined, 1000);
+    const start = async (ip: string) => {
+      const { me } = phone();
+      return (await app.inject({
+        method: "PUT", url: `/v1/standing/${randomId()}`, payload: first(),
+        headers: { authorization: `Bearer ${me.memberId}.${me.token}`, "x-forwarded-for": ip },
+      })).statusCode;
+    };
+    const codes = [];
+    for (let i = 1; i <= NEW_TEAMS_PER_HOUR + 1; i++) codes.push(await start(`2001:db8:1:2::${i}`));
+    expect(codes).toEqual([...Array(NEW_TEAMS_PER_HOUR).fill(200), 429]);
+    // The rest of its /48 shares a second limit; the next /48 has its own.
+    const site = [];
+    for (let i = 0; i <= NEW_TEAMS_PER_SITE - NEW_TEAMS_PER_HOUR; i++) site.push(await start(`2001:db8:1:${i + 3}::1`));
+    expect(site).toEqual([...Array(NEW_TEAMS_PER_SITE - NEW_TEAMS_PER_HOUR).fill(200), 429]);
+    expect(await start("2001:db8:2:1::1")).toBe(200);
+  });
+});
 
 describe("joining a permanent team", () => {
   it("takes an invite and an admin's yes", async () => {
@@ -297,5 +333,84 @@ describe("a restart", () => {
     const w = world(dir);
     w.store.saveNow();
     expect(JSON.parse(readFileSync(join(dir, "standing.json"), "utf8")).teams).toEqual([]);
+  });
+});
+
+describe("a permanent team's door numbers", () => {
+  const setUp = async (dir?: string) => {
+    const w = world(dir);
+    w.store.doors = new DoorStore(dir ? join(dir, "doors.sqlite") : undefined);
+    const t = await w.start();
+    const b = await w.join(t.id, t.teamId, t.a);
+    const [one, two] = [randomId(), randomId()];
+    const at = `/v1/standing/${t.id}/doors`;
+    const add = (who: typeof b, doorId: string, first?: object) =>
+      who.call("PUT", `${at}/${doorId}`, { blob: `sealed-${doorId}`, ...(first ? { first } : {}) });
+    const list = async (who: typeof b) => (await who.call("GET", at)).json().doors?.map((d: { id: string }) => d.id);
+    return { ...w, ...t, b, one, two, at, add, list, key: { teamId: t.teamId, key: "door-key" } };
+  };
+
+  it("are the team's: any member adds and takes off, and nobody else can even read them", async () => {
+    const t = await setUp();
+    expect((await t.a.load(t.id)).json().doors).toEqual({ rev: 0, key: null });
+    expect((await t.add(t.a, t.one, t.key)).statusCode).toBe(200);
+    expect((await t.add(t.b, t.two)).statusCode).toBe(200);
+    expect((await t.b.load(t.id)).json().doors).toEqual({ rev: 2, key: "door-key" });
+    expect((await t.list(t.b)).sort()).toEqual([t.one, t.two].sort());
+    const { who: waiting } = await t.ask(t.id, t.a);
+    for (const who of [t.phone(), waiting]) {
+      expect((await who.call("GET", t.at)).statusCode).toBe(403);
+      expect((await t.add(who, randomId())).statusCode).toBe(403);
+      expect((await who.call("DELETE", `${t.at}/${t.one}`)).statusCode).toBe(403);
+    }
+    expect((await t.b.call("DELETE", `${t.at}/${t.one}`)).statusCode).toBe(200);
+    expect(await t.list(t.a)).toEqual([t.two]);
+  });
+
+  it("have one key: a second first number, or one for an old team key, is asked again", async () => {
+    const t = await setUp();
+    expect((await t.add(t.a, t.one)).statusCode).toBe(409);
+    expect((await t.add(t.a, t.one, { ...t.key, teamId: randomId() })).statusCode).toBe(409);
+    expect((await t.add(t.a, t.one, t.key)).statusCode).toBe(200);
+    expect((await t.add(t.a, t.one, t.key)).statusCode).toBe(200); // No answer the first time.
+    expect((await t.add(t.b, t.two, { ...t.key, key: "other" })).statusCode).toBe(409);
+    expect((await t.a.load(t.id)).json().doors).toEqual({ rev: 1, key: "door-key" });
+  });
+
+  it("stay when someone's removed, under the new team key, and that person can't get them", async () => {
+    const t = await setUp();
+    await t.add(t.b, t.one, t.key);
+    const path = `/v1/standing/${t.id}/members/${t.b.me.memberId}/remove`;
+    const body = { teamId: randomId(), name: "n", keys: [{ memberId: t.a.me.memberId, key: "k", info: "i" }], sealedCode: "c", before: "b" };
+    // A phone without this yet would lose them.
+    expect((await t.a.call("POST", path, body)).statusCode).toBe(409);
+    expect((await t.a.call("POST", path, { ...body, doorKey: "door-key-2" })).statusCode).toBe(200);
+    expect((await t.a.load(t.id)).json().doors.key).toBe("door-key-2");
+    expect(await t.list(t.a)).toEqual([t.one]);
+    expect((await t.b.call("GET", t.at)).statusCode).toBe(403);
+  });
+
+  it("go when nobody can open them any more, and when the team ends", async () => {
+    const t = await setUp();
+    await t.add(t.a, t.one, t.key);
+    const body = { teamId: randomId(), name: "n", keys: [{ memberId: t.a.me.memberId, key: "k", info: "i" }], sealedCode: "c", before: "b", doorKey: "" };
+    expect((await t.a.call("POST", `/v1/standing/${t.id}/members/${t.b.me.memberId}/remove`, body)).statusCode).toBe(200);
+    expect((await t.a.load(t.id)).json().doors).toEqual({ rev: 2, key: null });
+    expect(await t.list(t.a)).toEqual([]);
+    await t.add(t.a, t.two, { teamId: body.teamId, key: "again" });
+    expect((await t.a.call("DELETE", `/v1/standing/${t.id}`)).statusCode).toBe(200);
+    expect(t.store.doors!.list(t.id)).toEqual([]);
+  });
+
+  it("are there after a restart, and off where the server doesn't keep them", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "doors-"));
+    const t = await setUp(dir);
+    await t.add(t.a, t.one, t.key);
+    const again = world(dir);
+    const load = async () => (await again.app.inject({ url: `/v1/standing/${t.id}`, headers: { authorization: `Bearer ${t.a.me.memberId}.${t.a.me.token}` } })).json();
+    expect((await load()).doors).toBeUndefined();
+    again.store.doors = new DoorStore(join(dir, "doors.sqlite"));
+    expect((await load()).doors).toEqual({ rev: 1, key: "door-key" });
+    expect(again.store.doors.list(t.id)).toHaveLength(1);
   });
 });

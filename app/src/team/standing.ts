@@ -11,6 +11,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import type { NewMemberKey, StandingAnswer } from "../api/standing";
+import { resealMapKey } from "../doors/teamDoors";
 import { openBox, sealTo, type PhoneKeys } from "./box";
 import { newCodeFor } from "./codeChange";
 import { newTeamCode, normaliseCode, open, randomHex, seal, teamKeys, type RandomBytes } from "./crypto";
@@ -204,7 +205,14 @@ export function removal(code: string, earlier: readonly string[], answer: Loaded
   return {
     unreadable,
     code: next.code,
-    body: { teamId: next.to, name: seal(key, { v: 1, name }, random), keys, sealedCode: next.sealedCode, before: next.before },
+    body: {
+      teamId: next.to,
+      name: seal(key, { v: 1, name }, random),
+      keys,
+      sealedCode: next.sealedCode,
+      before: next.before,
+      ...(answer.doors?.key ? { doorKey: resealMapKey(code, next.code, answer.doors.key, random) } : {}),
+    },
   };
 }
 

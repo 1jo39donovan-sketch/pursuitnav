@@ -16,7 +16,7 @@ Checks real London cases against the live API, over HTTPS:
      taken from the same extract, found at door level within 40 m of the
      mapped building, and both routes end within 40 m of it;
    - a full postcode (N7 8LA) found as a postcode, in Islington;
-   - 54 Caledonian Road, which isn't in OpenStreetMap: without OS Places, the
+   - 54 Caledonian Road, or the nearest number to it that isn't in OpenStreetMap: without OS Places, the
      top Caledonian Road answer is a door estimated from the mapped doors
      either side (labelled "estimated"), or else the road, in Islington; with
      OS Places (osPlaces in /health), the door itself, and the route ends there.
@@ -30,6 +30,7 @@ Usage: python smoke_london.py --api https://server --pbf london.osm.pbf
 import argparse
 import json
 import math
+import re
 import sys
 import time
 import urllib.error
@@ -203,9 +204,12 @@ class Doors(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
         self.doors = []  # (number, street, (lng, lat), "n123" / "w123")
+        self.taken = set()  # (number, street) of every number mapped in any form: 54A, 54-58, 54;56
 
     def add(self, tags, where, ref):
         number, street = tags.get("addr:housenumber", ""), tags.get("addr:street", "")
+        if street:
+            self.taken.update((n, street) for n in numbers_in(number))
         if number.isdigit() and street:
             self.doors.append((int(number), street, where, ref))
 
@@ -222,6 +226,28 @@ class Doors(osmium.SimpleHandler):
             return
         if coords:
             self.add({t.k: t.v for t in w.tags}, centre(coords), f"w{w.id}")
+
+
+def numbers_in(housenumber):
+    """Every whole number a mapped house number covers: 54A is 54; 54-58 is 54 to 58; 54;56 is both."""
+    out = set()
+    for part in re.split(r"[;,]", housenumber):
+        found = [int(n) for n in re.findall(r"\d+", part)]
+        out.update(found)
+        if len(found) == 2 and "-" in part and 0 < found[1] - found[0] <= 200:
+            out.update(range(found[0], found[1] + 1))
+    return out
+
+
+def pick_unmapped(taken, address):
+    """`address`, or if mappers have added it since, the nearest number on its street that isn't mapped."""
+    number, street = address.split(" ", 1)
+    n = int(number)
+    for step in range(0, 400, 2):
+        for candidate in (n + step, n - step):
+            if candidate > 0 and (candidate, street) not in taken:
+                return f"{candidate} {street}"
+    return address
 
 
 def pick_door(doors, street, box=ISLINGTON_BOX):
@@ -497,7 +523,7 @@ def check_postcode(api, postcode, borough):
 
 
 def judge_unmapped(results, query, borough, os_places):
-    """54 Caledonian Road isn't in OpenStreetMap. (ok, detail): with OS Places, the door; without,
+    """An address that isn't in OpenStreetMap. (ok, detail): with OS Places, the door; without,
     the top answer on that street is the road, in the borough, so the app warns it isn't the door."""
     if os_places:
         hit = door_hit(results, query)
@@ -574,7 +600,9 @@ def main():
             report(False, "a house-numbered address in the map to search for", f"none on {args.door_street} or in Islington")
         check_postcode(api, args.postcode, args.borough)
         os_places = bool(((health or {}).get("addresses") or {}).get("osPlaces"))
-        check_address(api, args.address, origin, os_places, args.borough, routes=not args.addresses_only)
+        # Mapped on OpenStreetMap by 28 Dec 2026, 54 Caledonian Road was found as a door and failed this.
+        unmapped = args.address if os_places else pick_unmapped(doors.taken, args.address)
+        check_address(api, unmapped, origin, os_places, args.borough, routes=not args.addresses_only)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nAll London checks passed")
     return 1 if failures else 0

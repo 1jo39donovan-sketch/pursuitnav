@@ -89,9 +89,28 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
 
-      - name: Address checks against the API (no OS keys)
+      - name: The number a building has already, so an added one never replaces it (doorAt)
         run: |
           npm ci
+          cat > door-at.ts <<'TS'
+          import { NominatimClient } from "./src/nominatim.js";
+          const url = process.env.NOMINATIM!;
+          const found = (await (await fetch(`${url}/search?q=5+Caledonian+Road&format=jsonv2&addressdetails=1&limit=5`)).json()) as
+            { lat: string; lon: string; address?: { house_number?: string } }[];
+          const door = found.find((r) => r.address?.house_number === "5");
+          if (!door) throw new Error("5 Caledonian Road isn't in this map any more: pick another door");
+          const client = new NominatimClient(url, { at: () => null } as never);
+          const [lat, lng] = [Number(door.lat), Number(door.lon)];
+          const on = await client.doorAt(lat, lng);
+          const off = await client.doorAt(lat + 0.0003, lng + 0.0004);
+          console.log("on the building:", on, "about 45 m away:", off);
+          if (on.number !== "5" || off.number === "5") process.exit(1);
+          TS
+          npx tsx door-at.ts
+          rm door-at.ts
+
+      - name: Address checks against the API (no OS keys)
+        run: |
           NOMINATIM_URL="$NOMINATIM" TFL_CLOSURES=0 USAGE_DB= PORT=3999 npx tsx src/server.ts &
           for _ in $(seq 1 30); do curl -fsS localhost:3999/health && break; sleep 1; done
           echo

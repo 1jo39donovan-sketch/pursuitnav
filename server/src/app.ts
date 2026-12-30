@@ -8,10 +8,11 @@ import Fastify, { LogController, type FastifyInstance, type FastifyReply, type F
 import type { ClosureAwareRoute, ClosureFeed } from "./closures.js";
 import type { ServerConfig } from "./config.js";
 import { BANDS, type LearningStore, type Sample } from "./learning.js";
-import { RateLimiter } from "./rateLimit.js";
+import { network, RateLimiter } from "./rateLimit.js";
 import { ROAD_CHOICES, VEHICLE_TYPES, type RoadChoice, type VehicleType } from "./costing.js";
 import type { LngLat } from "./geo.js";
-import type { NearestDoor, WhereIs } from "./nominatim.js";
+import { streetsAt } from "./doors.js";
+import type { DoorAt, NearestDoor, WhereIs } from "./nominatim.js";
 import { AbandonedError, planContext } from "./planContext.js";
 import { entranceFinder } from "./entrances.js";
 import { imageryRoutes } from "./imagery.js";
@@ -140,6 +141,9 @@ export const RATE_LIMIT_PER_MINUTE = 600;
 /** Team code changes a minute from one address: a crew needs one or two. */
 export const MOVES_PER_MINUTE = 10;
 
+/** How far from a building its street can be: the back of a long terrace is further from it than from the next. */
+export const STREETS_M = 60;
+
 export function buildApp(
   config: ServerConfig,
   router: Router,
@@ -157,6 +161,8 @@ export function buildApp(
   /** What's at a point (door, road, postcode), for "Where am I"; left out without our own Nominatim. */
   whereIs?: WhereIs,
   standing: StandingStore = new StandingStore(teams),
+  /** The map's own number at a building, for adding a missing one; off without our own Nominatim. */
+  doorAt?: DoorAt,
 ): FastifyInstance {
   teams.standing = standing;
   // Requests carry officers' positions and control-room addresses, so the
@@ -207,7 +213,7 @@ export function buildApp(
       // isn't in front (DNS only), so cf-connecting-ip was whatever the caller
       // chose, a fresh one each request got round the limit (review, 27 Dec
       // 2026). Caddy also strips it.
-      const key = req.ip;
+      const key = network(req.ip);
       if (!limiter.allow(key)) {
         return reply
           .code(429)
@@ -486,6 +492,23 @@ export function buildApp(
       return { entrances };
     },
   );
+  // Before a team adds a door number: the map's own number there, which always
+  // stands, or the streets the building could be on. Nothing is kept; the
+  // number itself goes to the team, sealed (standingRoutes.ts).
+  app.post<{ Body: { lat: number; lng: number } }>("/v1/doors/streets", { schema: { body: point } }, async (req, reply) => {
+    if (!doorAt || !matcher) {
+      notSetUp.add(req);
+      return reply.code(503).send({ error: "doors-unavailable", message: "Adding door numbers isn't set up on this server." });
+    }
+    const { lat, lng } = req.body;
+    if (!inBounds(req.body)) {
+      return reply.code(422).send({ error: "outside-area", message: "Outside the area BlueRoute covers." });
+    }
+    const [map, edges] = await Promise.all([doorAt(lat, lng), matcher.locate([lng, lat], undefined, { radiusM: STREETS_M })]).catch(() => []);
+    if (!map || !edges) return reply.code(503).send({ error: "cant-check", message: "Couldn't check the map. Try again." });
+    if (map.number) return reply.code(409).send({ error: "already-numbered", number: map.number });
+    return { streets: streetsAt(edges, map.road) };
+  });
   offlineMapRoutes(app, config.offlineMapDir);
   osMapsRoutes(app, config.osMapsKey, config.bounds, (req) => notSetUp.add(req));
   imageryRoutes(app, config.imagery !== false, config.imageryKey, config.bounds, (req) => notSetUp.add(req));
@@ -737,7 +760,7 @@ export function buildApp(
     {
       bodyLimit: 32_000,
       onRequest: async (req, reply) => {
-        if (!moveLimiter || moveLimiter.allow(req.ip)) return;
+        if (!moveLimiter || moveLimiter.allow(network(req.ip))) return;
         return reply
           .code(429)
           .header("retry-after", "60")

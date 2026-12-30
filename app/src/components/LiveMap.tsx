@@ -22,10 +22,21 @@ import { useLocation } from "../location/LocationProvider";
 import { useSession } from "../session/SessionProvider";
 import { hasEmer, useFlash } from "./useFlash";
 import { useMapData } from "./useMapData";
+import { useAddedDoors } from "../doors/addedDoors";
+import { tappedBuilding } from "../doors/doors";
 import { colors, fonts } from "../theme";
 import {
   ARROW_LAYOUT,
+  ADDED_DOOR_LAYER,
+  addedDoorLayout,
+  addedDoorPaint,
   boundsOf,
+  BUILDING_SOURCE_LAYER,
+  BUILDING_TAP_LAYER,
+  BUILDING_TAP_PAINT,
+  BUILDING_TAP_PX,
+  NUMBER_TAP_LAYER,
+  NUMBER_TAP_PAINT,
   cameraFor,
   LABEL_LAYOUT,
   labelsNear,
@@ -113,6 +124,7 @@ export function LiveMap({
   destination,
   onLongPress,
   onPress,
+  buildingTaps = false,
   fitTo,
   markers,
   onMarkerPress,
@@ -127,6 +139,7 @@ export function LiveMap({
   // Rebuilt only when what they show changes, not on every GPS fix (4 Dec).
   const { routesData, destinationData, restrictionsData } = useMapData(routes, destination, destinationNumber, restrictions);
   const { services } = useSearch();
+  const addedDoors = useAddedDoors().features;
   // The map kept on the phone, once downloaded: draws with no signal.
   const offlineStyles = useOfflineMap().styles;
   const imagery = useImageryOffered();
@@ -261,6 +274,19 @@ export function LiveMap({
             }
             if (!onPress) return;
             // The house number drawn nearest the tap: the one the crew can see they tapped.
+            const around = async (px: number, layer: string) =>
+              (await mapRef.current
+                ?.queryRenderedFeatures(
+                  [
+                    [point[0] - px, point[1] - px],
+                    [point[0] + px, point[1] + px],
+                  ],
+                  { layers: [layer] },
+                )
+                .catch(() => [])) ?? [];
+            const building = buildingTaps
+              ? tappedBuilding(await around(2, BUILDING_TAP_LAYER), await around(BUILDING_TAP_PX, NUMBER_TAP_LAYER), [at[0], at[1]], (await around(2, HOUSE_NUMBER_LAYER)).length > 0)
+              : null;
             void (mapRef.current
               ?.queryRenderedFeatures(
                 [
@@ -273,7 +299,7 @@ export function LiveMap({
               )
               .then((fs) => nearestHouseNumber(fs, at))
               .catch(() => null) ?? Promise.resolve(null)
-            ).then((n) => onPress(at, n));
+            ).then((n) => onPress(at, n, building));
           }, 120);
         }}
         onRegionWillChange={(e) => {
@@ -336,6 +362,38 @@ export function LiveMap({
             paint={{ "line-color": ["get", "color"], "line-width": 5, "line-dasharray": [1.5, 1] }}
           />
         </GeoJSONSource>
+        {buildingTaps && (
+          <Layer
+            type="fill"
+            id={BUILDING_TAP_LAYER}
+            source={ROAD_NAME_SOURCE}
+            source-layer={BUILDING_SOURCE_LAYER}
+            minzoom={HOUSE_NUMBER_MIN_ZOOM}
+            paint={BUILDING_TAP_PAINT}
+          />
+        )}
+        {buildingTaps && (
+          <Layer
+            type="circle"
+            id={NUMBER_TAP_LAYER}
+            source={ROAD_NAME_SOURCE}
+            source-layer={HOUSE_NUMBER_SOURCE_LAYER}
+            minzoom={HOUSE_NUMBER_MIN_ZOOM}
+            paint={NUMBER_TAP_PAINT}
+          />
+        )}
+        {/* Under the map's own numbers, so where there's one of each the map's wins. */}
+        {(houseNumbers || doorNumbers) && (
+          <GeoJSONSource id={ADDED_DOOR_LAYER} data={addedDoors}>
+            <Layer
+              type="symbol"
+              id={ADDED_DOOR_LAYER}
+              minzoom={HOUSE_NUMBER_MIN_ZOOM}
+              layout={addedDoorLayout}
+              paint={addedDoorPaint(mapTheme)}
+            />
+          </GeoJSONSource>
+        )}
         {/* Under the road names, so a street name always wins the space. */}
         {(houseNumbers || doorNumbers) && (
           <Layer

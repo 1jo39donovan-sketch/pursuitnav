@@ -25,6 +25,9 @@ import { MarkerCard } from "../../components/MarkerCard";
 import { PlacesControl } from "../../components/PlacesControl";
 import { RoutePanel, type PlanState } from "../../components/RoutePanel";
 import { SearchResultsList } from "../../components/SearchResultsList";
+import { DoorNumber } from "../../components/DoorNumber";
+import { useAddedDoors } from "../../doors/addedDoors";
+import { doorOn, type TappedBuilding } from "../../doors/doors";
 import { WhereAmI } from "../../components/WhereAmI";
 import { whereStaysOpen } from "../../components/wherePanel";
 import { boroughAt } from "../../area/area";
@@ -135,7 +138,21 @@ export default function SearchScreen() {
   const prefetch = useRef<Prefetch | null>(null);
 
   // exact: a door from the map tap, so routing looks for its entrance.
-  const [tapped, setTapped] = useState<{ marker: MarkerProperties; point: LngLat; exact?: boolean } | null>(null);
+  const [tappedAt, setTapped] = useState<{
+    marker: MarkerProperties;
+    point: LngLat;
+    exact?: boolean;
+    /** A tapped building the map has no number for. */
+    gap?: TappedBuilding;
+  } | null>(null);
+  const [typingDoor, setTypingDoor] = useState(false);
+  const doors = useAddedDoors();
+  const gapDoor = tappedAt?.gap ? doorOn(tappedAt.gap, doors.added) : undefined;
+  // Named by the team's number as soon as there is one, and not once it's taken off.
+  const tapped =
+    tappedAt && gapDoor && tappedAt.marker.name !== FINDING
+      ? { ...tappedAt, exact: true, marker: { ...tappedAt.marker, name: `${gapDoor.number} ${gapDoor.road}` } }
+      : tappedAt;
 
 
   // Searching 40,000 roads on every keystroke can lag a little; let typing win.
@@ -567,8 +584,9 @@ export default function SearchScreen() {
 
   // A tap on the map: what's there (the door number, road and postcode, from
   // the server), with Route here. A long press still routes straight there.
-  const whatsHere = (point: LngLat, mapNumber: string | null) => {
+  const whatsHere = (point: LngLat, mapNumber: string | null, building?: TappedBuilding | null) => {
     Keyboard.dismiss();
+    setTypingDoor(false);
     if (tapped) {
       setTapped(null);
       return;
@@ -579,13 +597,16 @@ export default function SearchScreen() {
       point,
       marker: { name, type: "Here", address, borough, color: colors.blue },
     });
-    setTapped(card(FINDING, ""));
+    const gap = doors.on && building && !building.numbered ? building : undefined;
+    setTapped({ ...card(FINDING, ""), gap });
     void fetchWhere(lat, lng).then((w) => {
       // The number drawn where they tapped wins: it's the one they can see. The
       // server's nearest door can be the next building's, or none at all.
-      const door = mapNumber && w?.road ? `${mapNumber} ${w.road}` : (w?.door ?? null);
+      const nearest = mapNumber && w?.road ? `${mapNumber} ${w.road}` : (w?.door ?? null);
+      // A building with no number of its own: the nearest one is a neighbour's, and says so.
+      const door = nearest && gap ? `Near ${nearest}` : nearest;
       const name = door ?? w?.road ?? `Point on the map (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
-      setTapped((t) => (t && t.point === point ? { ...card(name, w?.postcode ?? ""), exact: !!door } : t));
+      setTapped((t) => (t && t.point === point ? { ...card(name, w?.postcode ?? ""), exact: !!door, gap } : t));
     });
   };
 
@@ -688,7 +709,8 @@ export default function SearchScreen() {
             setMateId(id);
           }}
           // A tap elsewhere puts a colleague's card away first.
-          onPress={destination || showResults ? undefined : (p, n) => (mateId ? setMateId(null) : whatsHere(p, n))}
+          onPress={destination || showResults ? undefined : (p, n, b) => (mateId ? setMateId(null) : whatsHere(p, n, b))}
+          buildingTaps
         />
         {!showResults && !destination && (
           <View style={[styles.belowBar, { top: topSpace - 4 }]} pointerEvents="box-none">
@@ -764,7 +786,17 @@ export default function SearchScreen() {
               setQuery(title);
               choose({ point, title, findEntrance: exact }, "", marker.borough);
             }}
-          />
+            typingTop={tapped.gap && typingDoor ? topSpace + 4 : undefined}
+          >
+            {tapped.gap && tapped.marker.name !== FINDING && (
+              <DoorNumber
+                key={tapped.point.join()}
+                at={{ lat: tapped.gap.at[1], lng: tapped.gap.at[0] }}
+                added={gapDoor}
+                onTyping={setTypingDoor}
+              />
+            )}
+          </MarkerCard>
         )}
         {mate && !destination && !showResults && (
           <MarkerCard

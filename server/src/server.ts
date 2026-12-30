@@ -4,6 +4,7 @@ import { combinedFeed, HighwaysFeed } from "./highwaysClosures.js";
 import { loadConfig } from "./config.js";
 import { LearningStore } from "./learning.js";
 import { ApnsSender } from "./push.js";
+import { DoorStore } from "./doors.js";
 import { StandingStore } from "./standing.js";
 import { TeamStore } from "./teams.js";
 import { UsageStore } from "./usage.js";
@@ -54,7 +55,10 @@ const whereIs = nominatim ? (lat: number, lng: number) => nominatim.reverse(lat,
 // Live teams, saved so a deploy or restart brings them back as they were.
 const teams = new TeamStore(undefined, config.teamsFile);
 const standing = new StandingStore(teams, undefined, config.standingFile);
-const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs, standing);
+if (nominatim) standing.doors = openDoors(config.doorsDb);
+const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs, standing,
+  nominatim && ((lat, lng) => nominatim.doorAt(lat, lng)),
+);
 
 const push = openPush();
 if (push)
@@ -67,6 +71,17 @@ function openPush(): ApnsSender | undefined {
     return new ApnsSender(config.apns, (reason) => app.log.warn(reason));
   } catch {
     console.error("Push alerts are off: APNS_KEY isn't a key this server can read.");
+    return undefined;
+  }
+}
+
+/** Teams' door numbers; the rest carries on without them if the file can't be opened. */
+function openDoors(file: string | undefined): DoorStore | undefined {
+  if (!file) return undefined;
+  try {
+    return new DoorStore(file);
+  } catch (err) {
+    console.error(`Adding door numbers is off: can't open ${file}: ${(err as Error).message}`);
     return undefined;
   }
 }

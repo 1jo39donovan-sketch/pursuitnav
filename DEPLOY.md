@@ -130,7 +130,7 @@ The web version runs in a phone's browser (Safari on iPhone too) with real GPS, 
 - Every change to the app on `main` builds a new APK on the same release page; install it over the old one and the log is kept. With `EXPO_TOKEN` set (section 5), phones also get the change over the air without installing anything.
 - Dependabot opens pull requests on Mondays when a library BlueRoute uses has a new version (`.github/dependabot.yml`). Merge them once CI is green; the Expo SDK, Valhalla and Nominatim are upgraded by hand.
 
-Changing the OS key later: update the secret, then run **Deploy server** with **recreate** ticked. Nothing officers rely on is stored on the server, so a fresh one is safe. If the server has a Hetzner firewall, attach it to the new one only after the run has finished: the run reads the install log over SSH.
+Changing the OS key later: update the secret, then run **Deploy server** with **recreate** ticked. **A fresh server loses permanent teams and the door numbers they've added**, and everyone has to join again; everything else is rebuilt. If the server has a Hetzner firewall, attach it to the new one only after the run has finished: the run reads the install log over SSH.
 
 Moving the server to your own domain (e.g. from DuckDNS to `api.example.org` on Cloudflare):
 
