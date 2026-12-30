@@ -101,6 +101,8 @@ export function useStanding(deps: Deps) {
   useEffect(() => {
     now.current.deps = deps;
   });
+  /** People waiting whom this admin has been told of. */
+  const told = useRef(new Set<string>());
   const setSaved = useCallback((s: SavedStanding | null) => {
     now.current.saved = s;
     keep(s);
@@ -133,6 +135,12 @@ export function useStanding(deps: Deps) {
       }
       now.current.rev = read.rev;
       setTeam(read);
+      // Said once each, wherever the admin is in the app.
+      for (const a of read.asks) {
+        if (told.current.has(a.memberId)) continue;
+        told.current.add(a.memberId);
+        now.current.deps.notify(`${a.callsign ?? "Someone"} wants to join ${read.name}: see Session, Team`);
+      }
       const { deps: d } = now.current;
       if (read.code !== s.code || read.name !== s.name) {
         setSaved({ ...s, code: read.code, name: read.name });
