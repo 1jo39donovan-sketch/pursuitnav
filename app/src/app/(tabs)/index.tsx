@@ -189,7 +189,7 @@ export default function SessionScreen() {
           </View>
           <Text style={styles.placeMeta}>
             {policeRoutes
-              ? "Shown beside the standard route when meaningfully faster. They can use bus lanes, bus gates and bus-only roads and ignore turn restrictions where permitted (never the wrong way down a one-way street), and list the restrictions they use. Only for drivers authorised to use them: you choose each time."
+              ? "A faster route beside the standard one, using bus lanes, bus gates and restricted turns where permitted. Each is listed. Only for drivers authorised to use them."
               : "Off: standard, fully legal routes only."}
           </Text>
         </View>

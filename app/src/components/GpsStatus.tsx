@@ -159,7 +159,7 @@ export function GpsStatus({ onRoute = false }: { onRoute?: boolean } = {}) {
   // phone reports again only once it moves 5 m, so silence there is normal.
   const moving = fix.speed != null && fix.speed >= 2;
   if (moving && fixState(fix, Math.max(now, fix.timestamp)) === "lost") {
-    return <Banner tone="warn" text="GPS lost: no up-to-date position. Anything based on where you are may be out of date." />;
+    return <Banner tone="warn" text="GPS lost: your position may be out of date." />;
   }
   // A good position needs no line on screen: the map's space is worth more.
   // `fix` changing re-renders this, so the recent readings are current.

@@ -62,7 +62,7 @@ export default function TripsScreen() {
           <View style={styles.intro}>
             <Text style={styles.title}>Field trips</Text>
             <Text style={styles.hint}>
-              Recorded on this phone only. Nothing is sent anywhere unless you export it.
+              Kept on this phone unless you export it.
             </Text>
             <Text style={[styles.hint, storageState(storage.trips, storage.bytes) !== "ok" && styles.warn]}>
               {storageText(storage.trips, storage.bytes)}
@@ -72,7 +72,7 @@ export default function TripsScreen() {
         renderItem={({ item }) => <TripRow trip={item} />}
         ListEmptyComponent={
           <Text style={styles.empty}>
-            No trips yet. Turn on Field-test recording in Account › Testing, then pick a destination and drive.
+            No trips yet. Turn on Field-test recording in Account › Testing.
           </Text>
         }
         ListFooterComponent={

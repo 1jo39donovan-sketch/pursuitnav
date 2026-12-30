@@ -953,7 +953,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [code, follow, setEarlier, letDoze]);
 
   // A Go here or Caution to one callsign that hasn't been confirmed in time:
-  // the sender is told once, so they can check by radio.
+  // the sender is told once.
   useEffect(() => {
     const check = () => {
       const now = Date.now();
@@ -966,7 +966,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         setNotices((n) => [
           {
             id: `unconfirmed:${m.id}`,
-            text: `${m.toCs ?? "They"} hasn't confirmed your ${what}${m.place ? ` (${m.place.label})` : ""}. Check by radio.`,
+            text: `${m.toCs ?? "They"} hasn't confirmed your ${what}${m.place ? ` (${m.place.label})` : ""}.`,
             at: now,
             kind: "info",
           },
@@ -1071,7 +1071,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         if (!(err instanceof TeamError && err.unsure)) throw err;
         await refreshNow.current();
         await post().catch(() => {
-          throw new TeamError("Received not sent. Try again, or confirm by radio.");
+          throw new TeamError("Received not sent. Try again.");
         });
       }
       // Shown at once; the next check brings the server's copy.

@@ -341,9 +341,9 @@ export default function PursuitScreen() {
   );
   const note =
     gps === "lost"
-      ? { title: "GPS LOST", text: "No up-to-date position: speed, road, limit and junction show “—” until GPS is back." }
+      ? { title: "GPS LOST", text: "Speed, road, limit and junction show “—” until it’s back." }
       : gps === "rough"
-        ? { title: "GPS POOR", text: "Position too rough to tell the road: speed, road, limit and junction show “—”." }
+        ? { title: "GPS POOR", text: "Too rough to tell the road: readings show “—”." }
         : fix
           ? feedNote(feed, now)
           : null;

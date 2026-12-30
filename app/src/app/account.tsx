@@ -53,10 +53,10 @@ const APPEARANCE_NAMES: Record<Appearance, string> = {
 
 const LOOK_HINTS: Record<MapLook, string> = {
   standard: "The everyday map.",
-  clear: "High contrast: wider, brighter roads and bold names, for reading on the move.",
-  plain: "Just the streets: no shop and business icons.",
-  os: "Ordnance Survey's road map. Needs signal; very close in, it shows larger rather than sharper.",
-  satellite: "Aerial photos with the roads and street names over them. Needs signal; with none, just the roads.",
+  clear: "High contrast, with wider roads and bold names.",
+  plain: "Just the streets, no shop icons.",
+  os: "Ordnance Survey's road map. Needs signal.",
+  satellite: "Aerial photos with street names. Needs signal.",
 };
 
 /** Instead of a crash: try again, with the rest of the app still there. */
@@ -179,8 +179,7 @@ export default function AccountScreen() {
           Demo drive
         </Text>
         <Text style={styles.placeMeta}>
-          Simulates a drive from Holloway Road to Whitechapel, so you can try routes, navigation and pursuit mode away
-          from London. Your real GPS is ignored while it’s on.
+          A pretend drive from Holloway Road to Whitechapel. Your real GPS is ignored while it’s on.
         </Text>
       </View>
       <Switch
@@ -209,12 +208,11 @@ export default function AccountScreen() {
         </Text>
       </View>
       <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.hint}>Set once and kept on this phone. What changes each shift stays on Session.</Text>
+        <Text style={styles.hint}>Kept on this phone. Shift settings are on Session.</Text>
         <Section id="profile" title="Profile" summary={profileSummary} open={open} toggle={toggle}>
           <View style={styles.intro}>
             <Text style={styles.hint}>
-              Your service and vehicle, then the area you work. Address searches show matches in it first, so you get
-              the right Church Street first time.
+              Searches show matches in your area first.
             </Text>
           </View>
           <View style={styles.field}>
@@ -287,8 +285,8 @@ export default function AccountScreen() {
             </View>
             <Text style={styles.placeMeta}>
               {roads === "main"
-                ? "Main roads usually have room to overtake and bus lanes to use; side streets have humps and parked cars."
-                : "Takes the shortest sensible way, side streets included, unless a main road is much quicker."}
+                ? "Keeps to main roads where it can."
+                : "Uses side streets too, unless a main road is much quicker."}
             </Text>
           </View>
         </Section>
@@ -325,8 +323,7 @@ export default function AccountScreen() {
                   Natural recorded prompts
                 </Text>
                 <Text style={styles.placeMeta}>
-                  On: the recorded voice above says EMER callsigns and fixed prompts. Off, or if a recording won’t
-                  play, the phone’s voice says everything.
+                  Off: the phone’s voice says everything.
                 </Text>
               </View>
               <Switch
@@ -396,8 +393,7 @@ export default function AccountScreen() {
               />
             </View>
             <Text style={styles.placeMeta}>
-              Tube, Overground, DLR, tram and rail lines with their stations, and bus stations, drawn clearly on every
-              map.
+              Tube, Overground, DLR, tram, rail and bus stations.
             </Text>
             <View style={styles.toggleRow}>
               <Text style={[styles.placeName, styles.placeText]} nativeID="services-label">
@@ -411,7 +407,7 @@ export default function AccountScreen() {
               />
             </View>
             <Text style={styles.placeMeta}>
-              Police stations (C for custody), fire and ambulance stations, A&E, courts and prisons, on every map.
+              Also courts and prisons. C marks custody.
             </Text>
             <View style={styles.toggleRow}>
               <Text style={[styles.placeName, styles.placeText]} nativeID="large-text-label">
@@ -470,8 +466,8 @@ export default function AccountScreen() {
         >
           <View style={styles.field}>
             <Text style={styles.placeMeta}>
-              Start pursuit records your speed, the speed limit, road and route, to help you write your statement. Kept
-              only on this phone, deleted after 7 days, and shared only if you choose to.
+              Your speed, the limit, road and route, to help with your statement. Kept only on this phone and deleted
+              after 7 days. Shared only if you choose to.
             </Text>
             {pursuits.map((r) => {
               const s = summarise(r);
@@ -519,8 +515,7 @@ export default function AccountScreen() {
                 />
               </View>
               <Text style={styles.placeMeta}>
-                Records your trips on this phone only, for testing. Nothing is sent anywhere. Export or delete from the
-                Log.
+                Kept on this phone only. Export or delete from the Log.
               </Text>
             </View>
             <View style={styles.field}>

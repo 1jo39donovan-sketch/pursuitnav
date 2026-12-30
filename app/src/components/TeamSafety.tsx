@@ -4,7 +4,7 @@
 // - EmerSheet: on me, on a callsign or on a place, sent with a 2-second hold.
 // - TeamAlerts: over every screen: the EMER alert, the red bar while one is
 //   live, "located you", Locate answers and area-search invitations.
-// None of this replaces the radio: the screens say so.
+// None of this replaces the radio: the terms say so, and the screens say what may not arrive.
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -59,8 +59,7 @@ export function routeTo(place: MessagePlace, from: string, note?: string) {
   });
 }
 
-const RADIO = "Use your radio first: EMER may not reach a phone that has BlueRoute closed.";
-
+const MAY_MISS = "It may not reach a phone that has BlueRoute closed.";
 /** Lists longer than this start folded: a team can have many callsigns (4 Dec). */
 export const FOLD_OVER = 3;
 
@@ -281,7 +280,7 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
         <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
           <Text style={styles.sheetTitle}>Send EMER to the team</Text>
           <Text style={styles.meta}>
-            Officers need urgent assistance. Team phones with BlueRoute open or signed on get an alert and a route. {RADIO}
+            Sends the team an alert and a route. {MAY_MISS}
           </Text>
           {blocked && <Text style={styles.warn}>{blocked}.</Text>}
           {option("me", "On me", fix ? "Your position now" : "No position yet: it follows")}
@@ -400,8 +399,8 @@ export function TeamSafetySection() {
 
       <Fold title="Locate" count={people.length}>
         <Text style={styles.meta}>
-          Asks a colleague’s phone for its position now, whatever their sharing setting. They’re told, and it only works
-          while BlueRoute is open on their phone, or (in the phone app) they’re signed on with the screen locked.
+          Asks a colleague’s phone where it is now, whatever their sharing setting. They’re told. Needs BlueRoute open
+          or signed on.
         </Text>
         {people.length === 0 ? (
           <Text style={styles.meta}>Nobody else in the team yet.</Text>
@@ -497,7 +496,7 @@ export function TeamSafetySection() {
       {starting ? (
         <View style={styles.card}>
           <Text style={styles.meta}>
-            Centred on your position. Units who join share their position while searching.
+            Centred on you. Units who join share their position.
           </Text>
           <TextInput
             accessibilityLabel="What's being searched for"
@@ -530,7 +529,7 @@ export function TeamSafetySection() {
               onPress={() => {
                 if (startingSending) return;
                 if (!fix) {
-                  setError("No position yet. Or start one on a place: Search → Send to team → Area search.");
+                  setError("No position yet. Pick a place instead: Search → Send to team.");
                   return;
                 }
                 setStartingSending(true);
@@ -785,7 +784,7 @@ export function TeamAlerts() {
                       close(alert.emer.id);
                       void team
                         .respond(alert.emer.id)
-                        .catch((x: unknown) => team.notify(failedText("Responding", x, "Use your radio.")));
+                        .catch((x: unknown) => team.notify(failedText("Responding", x, "")));
                       if (alert.emer.place) routeTo(alert.emer.place, `emer-${alert.emer.id}`, `EMER ${alert.who}`);
                     }}
                     style={styles.alertPrimary}
@@ -818,7 +817,7 @@ export function TeamAlerts() {
                           .standDown(id)
                           .catch((x: unknown) =>
                             team.notify(
-                              failedText("Stand-down", x, "Stand down again from the Team list, or use your radio."),
+                              failedText("Stand-down", x, "Stand down again from the Team list."),
                             ),
                           );
                       }}
@@ -844,7 +843,6 @@ export function TeamAlerts() {
                   <Text style={styles.alertSecondaryText}>Stand down EMER…</Text>
                 </Pressable>
               )}
-              <Text style={styles.alertMeta}>{RADIO}</Text>
             </ScrollView>
           </FlashingBackground>
         </Modal>

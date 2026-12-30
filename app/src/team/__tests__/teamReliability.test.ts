@@ -56,8 +56,8 @@ describe("finding 14: a failed stand-down, respond or join is said", () => {
 
   it("refused: says why and where to try again", () => {
     expect(
-      failedText("Stand-down", new TeamError("Not sent (400)."), "Stand down again from the Team list, or use your radio."),
-    ).toBe("Stand-down not sent. Not sent (400). Stand down again from the Team list, or use your radio.");
+      failedText("Stand-down", new TeamError("Not sent (400)."), "Stand down again from the Team list."),
+    ).toBe("Stand-down not sent. Not sent (400). Stand down again from the Team list.");
   });
 });
 

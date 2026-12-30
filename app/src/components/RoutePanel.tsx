@@ -72,12 +72,12 @@ interface Props {
 // Why there's no blue-light route, in one short line under the standard route.
 const NO_POLICE: Record<NoPoliceReason, string> = {
   "not-faster": "No faster blue-light route.",
-  "no-restrictions-found": "No blue-light route: a quicker one was found, but what it relies on couldn't be checked, so it isn't offered.",
+  "no-restrictions-found": "No blue-light route: a quicker one couldn't be checked.",
   "wrong-way-unavoidable": "No blue-light route: the faster one goes the wrong way down a one-way street.",
   "vehicle-limit-unavoidable": "No blue-light route: the faster one has a limit your vehicle can't take.",
   "not-checked": "Blue-light routes are off (Session).",
   "check-failed": "Couldn’t check for a blue-light route (no signal?).",
-  "not-declared": "A faster blue-light route exists: turn blue-light routes on in Session.",
+  "not-declared": "Faster blue-light route available: turn on in Session.",
 };
 
 /** The two routes side by side, for the operator to choose between. */
@@ -179,7 +179,7 @@ export function RoutePanel({
               style={({ pressed }) => [styles.demoButton, pressed && { opacity: 0.85 }]}
             >
               <Text style={styles.demoText}>Try it with the demo drive</Text>
-              <Text style={styles.demoMeta}>A pretend drive in London instead of your location. Off again in Account › Testing.</Text>
+              <Text style={styles.demoMeta}>A pretend drive in London. Turn off in Account › Testing.</Text>
             </Pressable>
           )}
           {handOff && <ExternalLinks lat={lat} lng={lng} onOpen={onOpenExternal} prominent />}

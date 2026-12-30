@@ -12,10 +12,10 @@
 /** Said under the sharing choice: what happens with the screen locked on this phone. */
 export function lockedLine(os: string): string {
   if (os === "ios")
-    return "Signed on, it carries on with the screen locked, and iPhone shows that BlueRoute is using your location. Signing off stops it.";
+    return "Signed on, it carries on with the screen locked, and iPhone shows it’s using your location. Signing off stops it.";
   return os === "android"
     ? "Signed on, it carries on with the screen locked, with a “BlueRoute: on duty” notice. Signing off stops it."
-    : "Only while BlueRoute is open: a locked phone shares nothing.";
+    : "A locked phone shares nothing.";
 }
 
 export type SharePolicy = "always" | "navigating" | "arrived" | "never";
@@ -27,7 +27,7 @@ export const SHARE_POLICIES: { id: SharePolicy; label: string; hint: string }[] 
   {
     id: "never",
     label: "Never (desk)",
-    hint: "Your position isn't shared: for someone in the office. You still see the team and can send messages.",
+    hint: "Your position isn't shared. You still see the team and can send messages.",
   },
 ];
 

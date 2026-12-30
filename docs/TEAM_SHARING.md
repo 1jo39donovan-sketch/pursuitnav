@@ -104,7 +104,7 @@ To **one callsign or everyone**. The "To" list includes members not sharing thei
 - **Who can read it:** everyone with the team code can read every message. "To" only decides whose screen it pops up on. This is said plainly on the send sheet and in the terms.
 - **No personal details in cautions:** the send sheet says "Don’t type names or personal details" above the box when a caution is being written. It's a reminder only: nothing is checked or blocked.
 - **Not a radio:**
-  - the send sheet says so;
+  - the send sheet says messages aren't for anything urgent, and can be late or not arrive;
   - the terms (section 6) put responsibility for content on the sender and tell them to follow force policy;
   - messages only arrive while BlueRoute is open, or on duty in the phone apps; only an EMER sends a push alert, and only to iPhones;
   - they are not an emergency or officer-safety system.

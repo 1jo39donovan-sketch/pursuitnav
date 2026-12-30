@@ -109,8 +109,7 @@ export function OfflineMapSection() {
     body = (
       <>
         <Text style={styles.meta}>
-          The map for {region.name}, kept on this phone, so it still draws in tunnels, estates and dead spots.
-          Turn-by-turn carries on without signal anyway; this keeps the map under it.
+          Keeps the {region.name} map on this phone for when there’s no signal.
         </Text>
         {state.error && <Text style={styles.warn}>{state.error}</Text>}
         {state.offer ? (

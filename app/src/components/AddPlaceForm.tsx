@@ -96,7 +96,7 @@ export function AddPlaceForm({ initialName, onSaved }: { initialName: string; on
           <Text style={styles.cancelText}>Cancel</Text>
         </Pressable>
       </View>
-      <Text style={styles.note}>Saved places stay on this phone and show up in searches.</Text>
+      <Text style={styles.note}>Kept on this phone. Shows in searches.</Text>
     </View>
   );
 }

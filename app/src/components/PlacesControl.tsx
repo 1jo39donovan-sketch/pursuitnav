@@ -64,7 +64,7 @@ export function PlacesControl({ police, onPolice, lines, onLines, blockNames, on
           )}
           {row("places-lines", "Tube and rail lines", "Lines and stations in their colours", lines, onLines)}
           {row("places-blocks", "Block and estate names", "The blue names at street level", blockNames, onBlockNames)}
-          <Text style={styles.note}>Anything else: search for it by name or kind (“coffee shops”, “schools”).</Text>
+          <Text style={styles.note}>Search for anything else, e.g. “schools”.</Text>
           <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.link}>
             <Text style={styles.linkText}>Done</Text>
           </Pressable>

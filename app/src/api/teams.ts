@@ -138,7 +138,7 @@ export async function postMessage(
   if (res.status === 403)
     throw new TeamError("Not sent yet: this phone is rejoining the team. Trying again.", true);
   if (res.status === 429 || res.status >= 500) throw new TeamError(`Not sent yet (${res.status}). Trying again.`, true);
-  if (!res.ok) throw new TeamError(`Not sent (${res.status}). Use your radio if it's urgent.`);
+  if (!res.ok) throw new TeamError(`Not sent (${res.status}).`);
 }
 
 /**

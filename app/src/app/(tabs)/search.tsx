@@ -155,16 +155,16 @@ export default function SearchScreen() {
       : lookup.state.status === "searching"
         ? "Checking full addresses…"
         : lookup.state.status === "unavailable"
-          ? "Full addresses unavailable (no signal?). Showing roads from the phone."
+          ? "No full addresses (no signal?). Showing roads only."
           : lookup.state.status === "not-configured"
-            ? "Road-level search only: full address lookup isn't set up."
+            ? "Roads only: full address lookup isn't set up."
             : null;
   // Say plainly when shops, cafés and other places can't be searched yet.
   const placesNote =
     showResults && places.status !== "ready"
       ? DEMO_MODE
-        ? "This demo has no shops, cafés or other places: they come from the BlueRoute server."
-        : "Shops, cafés and other places aren't on this phone yet. They download from the BlueRoute server."
+        ? "No shops, cafés or other places in the demo."
+        : "Shops, cafés and other places haven't downloaded yet."
       : null;
 
   // Session → Testing shows how long the route cards took to appear.
@@ -967,7 +967,7 @@ export default function SearchScreen() {
             onPress={() => router.push("/account")}
             style={({ pressed }) => [styles.areaPrompt, pressed && { opacity: 0.85 }]}
           >
-            <Text style={styles.areaPromptText}>Pick your area first, so matches where you’re working come first.</Text>
+            <Text style={styles.areaPromptText}>Pick your area to see its matches first.</Text>
             <Text style={styles.areaPromptButton}>Pick area</Text>
           </Pressable>
         )}
