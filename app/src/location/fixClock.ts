@@ -106,15 +106,6 @@ export function positionArrived() {
 export function setTimersStopped(on: boolean) {
   stopped = on;
 }
-let away = false;
-/** Set by drivingService.ts (iPhone): the screen is locked, or another app is on it. */
-export function setOffScreen(on: boolean) {
-  away = on;
-}
-/** iPhone, off screen: sound needs a mode that also plays on silent (clipPlayer.ts audioMode). */
-export function offScreen(): boolean {
-  return away;
-}
 /** Whether timers have stopped, so short waits (a fade, a pause) should be skipped, not waited for. */
 export function timersStopped(): boolean {
   return stopped;

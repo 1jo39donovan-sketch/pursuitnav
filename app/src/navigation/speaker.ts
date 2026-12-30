@@ -5,13 +5,12 @@
 // "turn now" or arrival may interrupt.
 import * as Speech from "expo-speech";
 
-import { later, offScreen } from "../location/fixClock";
+import { later } from "../location/fixClock";
 import { store } from "../storage/store";
 import {
   playEmerClips,
   playPromptClip,
   playPromptClips,
-  soundOffScreen,
   prepareClips,
   recordedVoice,
   stopClips,
@@ -275,7 +274,6 @@ function sayNow(text: string, voice?: string, voiceName?: string | null, clips?:
 /** The phone's voice says a prompt; its callbacks count only while it's still prompt `me`. */
 function speakWithVoice(text: string, me: number, done: () => void, voice?: string, voiceName?: string | null) {
   const by: SpokenBy = { path: "phone voice", voice: (voice ? voiceName : bestName) ?? "phone default" };
-  if (offScreen()) soundOffScreen(true);
   // Called straight away, not after waiting for anything: Safari only lets a
   // page speak promptly, and a prompt said late is about a junction passed.
   Speech.speak(pronounced(text), {

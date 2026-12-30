@@ -105,6 +105,15 @@ describe("push alerts from a team", () => {
     expect(sent).toHaveBeenCalledWith([phone("b")], expect.any(Number));
   });
 
+  it("signing off counts even after a phone's clock that was ahead is put right", () => {
+    const { teams, sent, team, a, b } = setUp();
+    teams.setPush(team, b, T, phone("b"), Number.MAX_SAFE_INTEGER);
+    now += 1;
+    teams.setPush(team, b, T, null, now);
+    teams.postMessage(team, a, T, "emer", 3600_000, "request-1", true);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it("only the phone itself can turn its alerts on, and it isn't alerted twice after joining again", () => {
     const { teams, sent, team, a, b, c } = setUp();
     expect(() => teams.setPush(team, b, "x".repeat(48), phone("b"), ++at)).toThrow("Not in this team.");

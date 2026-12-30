@@ -16,8 +16,7 @@ import { AppState, Platform } from "react-native";
 
 import { colors } from "../theme";
 import { drivingHolds, DUTY } from "./drivingHold";
-import { soundOffScreen } from "../navigation/clipPlayer";
-import { positionArrived, setOffScreen, setTimersStopped } from "./fixClock";
+import { positionArrived, setTimersStopped } from "./fixClock";
 import { askNotifications } from "./notifyPermission";
 import type { Fix } from "./LocationProvider";
 import { toFix } from "./locationSource";
@@ -43,15 +42,6 @@ if (Platform.OS === "android") {
   // Android's timers stop whenever the app isn't on screen. (An iPhone's carry on while the service runs.)
   setTimersStopped(AppState.currentState === "background");
   AppState.addEventListener("change", (next) => setTimersStopped(next === "background"));
-}
-
-if (Platform.OS === "ios") {
-  setOffScreen(AppState.currentState === "background");
-  AppState.addEventListener("change", (next) => {
-    setOffScreen(next === "background");
-    // "inactive" comes just before the lock: a word being said carries on.
-    if (next !== "active") soundOffScreen(next === "background");
-  });
 }
 
 /** What the screen-off notice says, and how often GPS is read, for each mode. */

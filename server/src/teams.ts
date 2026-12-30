@@ -618,7 +618,9 @@ export class TeamStore {
     teamId = this.nowAt(teamId, { memberId, token });
     const team = this.live(teamId);
     this.checkKnown(team, memberId, token);
-    if (at <= (team.push.get(memberId)?.at ?? -1)) return;
+    // No later than now, so a phone whose clock was ahead isn't ignored once it's put right.
+    at = Math.min(at, this.now());
+    if (at < (team.push.get(memberId)?.at ?? 0)) return;
     // A phone that left and joined again has a new member ID: alerted once, not twice.
     if (push) for (const [id, p] of team.push) if (p.token === push && id !== memberId) team.push.delete(id);
     team.push.set(memberId, { ...(push ? { token: push } : {}), at });
