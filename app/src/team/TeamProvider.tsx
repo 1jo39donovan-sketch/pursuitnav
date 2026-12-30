@@ -1073,7 +1073,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       stopEvery();
       link.stop();
     };
-  }, [code, follow, setEarlier, letDoze, signOffIfDue]);
+  }, [code, follow, setEarlier, letDoze, signOffIfDue, signing]);
 
   // A Go here or Caution to one callsign that hasn't been confirmed in time:
   // the sender is told once.
@@ -1174,7 +1174,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         postMessage(teamId, me.current.memberId, me.current.token, blob, MESSAGE_KEEP_MS, rid),
       );
     },
-    [code, deliver],
+    [code, deliver, signing],
   );
   // "Received": sealed like a message, to the sender, and kept as long as the message.
   const confirmReceived = useCallback(
@@ -1200,7 +1200,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       // Shown at once; the next check brings the server's copy.
       setReceipts((r) => [...r, { ref: m.id, from: me.current.memberId, cs, at: Date.now() }]);
     },
-    [code],
+    [code, signing],
   );
   const receivedByMe = useCallback(
     (m: TeamMessage) => receipts.some((a) => a.ref === m.id && a.from === me.current.memberId),
@@ -1261,7 +1261,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       if (body.sig === "address") return post();
       await deliver(rid, SIGNAL_WORDS[body.sig], post, body.sig === "emer" || body.sig === "search");
     },
-    [code, deliver],
+    [code, deliver, signing],
   );
   /** An EMER or search at a bare position: sent at once, its address after it (sendThenAddress). */
   const sendAtPosition = useCallback(
@@ -1579,6 +1579,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       ...standing.actions,
     }),
     [
+      callsign, ownName, standing.active,
       contacts,
       pointsWithCautions,
       messages,

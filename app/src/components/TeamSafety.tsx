@@ -29,7 +29,6 @@ import { placeNow } from "../team/placeNow";
 import { emerBlocked, emerHeadline, emerPlaceText, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
 import { ALREADY_ASKING, locateRow } from "../team/locateRow";
 import { EMER_UNCONFIRMED, failedText, UnconfirmedError } from "../team/sendOnce";
-import { useSession } from "../session/SessionProvider";
 import { store } from "../storage/store";
 import { useTeam } from "../team/TeamProvider";
 import {
