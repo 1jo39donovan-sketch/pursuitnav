@@ -100,8 +100,13 @@ export default function SessionScreen() {
         : "Stations · A&E";
 
   const others = team.members.filter((m) => !m.me).length;
-  const teamSummary = !team.code
-    ? "Off · see colleagues on the map"
+  const asking = team.standing?.asks.length ?? 0;
+  const teamSummary = asking
+    ? `${asking} waiting to join ${team.standing!.name}`
+    : !team.code
+    ? team.standing?.waiting
+      ? "Waiting to be let in"
+      : "Off · see colleagues on the map"
     : team.status === "live"
       ? `Live · ${others === 0 ? "nobody else yet" : `${others} other${others === 1 ? "" : "s"}`}${team.sharing.share ? "" : " · you're hidden"}`
       : team.status === "offline"

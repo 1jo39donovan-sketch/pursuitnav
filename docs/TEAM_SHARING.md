@@ -101,7 +101,7 @@ To **one callsign or everyone**. The "To" list includes members not sharing thei
 - **Who can send:** only a member, checked by their member token.
 - **Who can withdraw:** only the sender.
 - **How long it's kept:** in server memory only, at most **12 hours**, which the server enforces whatever the phone asks. It's deleted sooner if withdrawn or when the team ends. Phones don't save messages; they show them until they run out.
-- **Who can read it:** everyone with the team code can read every message. "To" only decides whose screen it pops up on. This is said plainly on the send sheet and in the terms.
+- **Who can read it:** everyone in the team can read every message. "To" only decides whose screen it pops up on. This is said plainly on the send sheet and in the terms.
 - **No personal details in cautions:** the send sheet says "Don’t type names or personal details" above the box when a caution is being written. It's a reminder only: nothing is checked or blocked.
 - **Not a radio:**
   - the send sheet says messages aren't for anything urgent, and can be late or not arrive;
@@ -154,3 +154,17 @@ A team is loaded with the member's own token, which newer apps send. While a pho
 1. A removes C: B stays in the team without touching anything, and C says it couldn't rejoin.
 2. B raises an EMER, then A changes the code: the EMER stays live on both.
 3. Lock B for 15 minutes, change the code on A, unlock B: B moves by itself.
+
+## Permanent teams (30 December 2026, for review)
+
+Josh's idea: a team like a WhatsApp group, joined once, with admins, going online and offline without a new code. Teams joined by a code stay for one-off jobs, and still end after 12 hours. A phone is in one permanent team at a time.
+
+- **Joining:** any member taps **Invite**. The invite works once, within 24 hours, and an admin has to let the person in. The joiner's callsign and public key are sealed with the invite's secret, which the server never sees, so the server can't put its own key in their place.
+- **Online and offline:** sign on and sign off. Offline shows no "last seen". Locate only reaches people signed on.
+- **Automatic sign-off:** 12 hours after signing on, with a warning 15 minutes before. Not while an EMER this phone sent or is going to is live. Checked before each share, so a phone opened the next day shares nothing first.
+- **Admins:** let people in or turn them away, remove them, make others admins, end the team. The last admin can't leave without making another. If every admin lapses, the longest-standing member becomes one.
+- **Removing someone:** the admin's phone makes a new team key and seals it to each phone that stays. They move by themselves, even after weeks off. The server refuses the removed phone at once, and open invites stop working.
+- **What lasts on the server:** random member IDs with hashed tokens, admin or not, the day last used, and sealed names, callsigns, phone keys and team keys (`STANDING_FILE`). Everything shared is still kept 12 hours at most, by the same code as 12-hour teams.
+- **Lapsing:** a phone that hasn't used the team for 90 days drops out of it.
+- **A job with another team:** a member can go into a 12-hour team and is back in the permanent one when they leave it or it ends. The app says that EMERs in the permanent team won't reach them meanwhile.
+- **Limits:** 50 members, 20 open invites.

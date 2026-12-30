@@ -26,6 +26,11 @@
 // the phone that started it picks who comes along, and each of them is handed
 // the new code, sealed with the old one, against their own token. The old ID
 // is finished with at once.
+//
+// A permanent team (standing.ts) uses the same store for what it shares while
+// signed on. It has no end time of its own: it goes 12 hours after the last
+// phone was in touch, and is there again when someone signs on. Who's in it is
+// decided by StandingStore, not by who has the code.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -120,6 +125,15 @@ export interface TeamView {
   before?: string;
   /** The team has moved to a new code: this is it, sealed with the old one. */
   moved?: string;
+  /** A permanent team's: goes up when its members change, so the phone loads them again. */
+  standing?: number;
+}
+
+/** Who may use a permanent team (standing.ts). */
+export interface StandingTeams {
+  owns(teamId: string): boolean;
+  allows(teamId: string, memberId: string, token: string): boolean;
+  rev(teamId: string): number | undefined;
 }
 
 /** A team that has moved: who may be told where to, until the team ends. */
@@ -137,6 +151,8 @@ interface StoredMessage extends MessageView {
 }
 
 interface Team {
+  /** Belongs to a permanent team. */
+  standing?: true;
   expiresAt: number;
   members: Map<string, Member>;
   messages: StoredMessage[];
@@ -202,6 +218,7 @@ interface SavedTeams {
     before?: string;
     moves?: number;
     push?: [string, { token?: string; at: number }][];
+    standing?: true;
   }[];
   ended: [string, number][];
   moved?: {
@@ -247,6 +264,8 @@ export class TeamStore {
    * and when the message runs out. Never told whose they are.
    */
   onAlert: ((tokens: string[], expiresAt: number) => void) | undefined;
+  /** Who may use permanent teams (app.ts sets it). */
+  standing: StandingTeams | undefined;
 
   /** A save is due (waiting SAVE_DELAY_MS so a burst of shares is one write). */
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -292,6 +311,7 @@ export class TeamStore {
         ...(t.before ? { before: t.before } : {}),
         ...(t.moves ? { moves: t.moves } : {}),
         ...(t.push.size ? { push: [...t.push] } : {}),
+        ...(t.standing ? { standing: t.standing } : {}),
       })),
       ended: [...this.ended],
       moved: [...this.moved].map(([id, m]) => ({
@@ -336,10 +356,11 @@ export class TeamStore {
     for (const [id, at] of saved.ended ?? []) if (now - at <= ENDED_KEPT_MS) this.setEnded(id, at);
     for (const t of saved.teams) {
       if (t.expiresAt < now) {
-        this.setEnded(t.id, now);
+        if (!t.standing) this.setEnded(t.id, now);
         continue;
       }
       this.teams.set(t.id, {
+        ...(t.standing ? { standing: t.standing } : {}),
         expiresAt: t.expiresAt,
         version: t.version ?? 0,
         members: new Map(
@@ -400,6 +421,7 @@ export class TeamStore {
     sendsToken = false,
   ): { expiresAt: number } {
     this.sweep();
+    if (this.standing?.owns(teamId)) return this.putStanding(teamId, memberId, token, blob);
     let team = this.teams.get(teamId);
     if (team && team.expiresAt < this.now()) {
       this.end(teamId);
@@ -444,6 +466,16 @@ export class TeamStore {
     return { expiresAt: team.expiresAt };
   }
 
+  /** A permanent team's member: there's nothing to start, and the time runs from the last share. */
+  private putStanding(teamId: string, memberId: string, token: string, blob: string): { expiresAt: number } {
+    const team = this.live(teamId);
+    this.checkToken(team, memberId, token, teamId);
+    team.members.set(memberId, { tokenHash: hash(token), blob, updatedAt: this.now(), sendsToken: true });
+    team.expiresAt = this.now() + TEAM_HOURS * 3600_000;
+    this.changedSoSave();
+    return { expiresAt: team.expiresAt };
+  }
+
   /**
    * The team, for a phone asking over the API. `reader`: the member and token
    * it sent, if any. A member of a team that has moved is told the new code
@@ -454,9 +486,11 @@ export class TeamStore {
     const moved = this.movedFor(teamId, reader);
     if (moved) return { expiresAt: moved.expiresAt, members: [], messages: [], moved: moved.sealedCode };
     const team = this.live(teamId);
-    this.checkReader(team, reader);
+    this.checkReader(team, reader, teamId);
+    const standing = team.standing ? this.standing?.rev(teamId) : undefined;
     return {
       ...this.get(teamId),
+      ...(standing !== undefined ? { standing } : {}),
       ...(reader && team.lead ? { lead: team.lead.memberId } : {}),
       ...(reader && team.before ? { before: team.before } : {}),
     };
@@ -467,10 +501,10 @@ export class TeamStore {
    * were sent has none to show: allowed while a phone running one is in the
    * team, so it carries on working until it's updated.
    */
-  private checkReader(team: Team, reader?: Reader) {
-    if (reader) return this.checkToken(team, reader.memberId, reader.token);
+  private checkReader(team: Team, reader: Reader | undefined, teamId: string) {
+    if (reader) return this.checkToken(team, reader.memberId, reader.token, teamId);
     const now = this.now();
-    for (const m of team.members.values()) if (!m.sendsToken && now - m.updatedAt <= MEMBER_STALE_MS) return;
+    if (!team.standing) for (const m of team.members.values()) if (!m.sendsToken && now - m.updatedAt <= MEMBER_STALE_MS) return;
     throw new TeamTokenError("Not in this team.");
   }
 
@@ -515,26 +549,79 @@ export class TeamStore {
       const tokenHash = team.members.get(id)?.tokenHash ?? team.away.get(id);
       if (tokenHash) members.set(id, tokenHash);
     }
+    this.carryOver(teamId, team, to, team.lead, members, sealedCode, before, moves);
+    return { expiresAt: team.expiresAt };
+  }
+
+  /** The second half of a move: what goes along, and the old ID finished with. */
+  private carryOver(
+    teamId: string,
+    team: Team,
+    to: string,
+    lead: { memberId: string; tokenHash: Buffer },
+    members: Map<string, Buffer>,
+    sealedCode: string,
+    before: string,
+    moves: number,
+  ) {
+    const now = this.now();
     this.teams.set(to, {
+      ...(team.standing ? { standing: team.standing } : {}),
       expiresAt: team.expiresAt,
       members: new Map(),
       messages: team.messages.filter((m) => m.expiresAt > now && members.has(m.from)),
       version: team.version + 1,
-      lead: team.lead,
+      ...(team.standing ? {} : { lead }),
       // Expected: each comes back with its next share.
-      away: new Map(members),
+      away: team.standing ? new Map() : new Map(members),
       before,
       moves,
       push: new Map([...team.push].filter(([id]) => members.has(id))),
       alerted: new Map(team.alerted),
     });
-    this.moved.set(teamId, { expiresAt: team.expiresAt, to, lead: team.lead, members, sealedCode });
+    this.moved.set(teamId, { expiresAt: team.expiresAt, to, lead, members, sealedCode });
     this.teams.delete(teamId);
     this.setEnded(teamId, now);
     this.changedSoSave();
     // Phones waiting on the old ID load it now, and are told where to go.
     this.wake(teamId, team.version + 1);
-    return { expiresAt: team.expiresAt };
+  }
+
+  // ---- For permanent teams (standing.ts, LiveTeams) ----
+
+  taken(teamId: string): boolean {
+    return this.teams.has(teamId) || this.ended.has(teamId) || this.moved.has(teamId);
+  }
+
+  /** Its members have changed: phones signed on load it now. */
+  touch(teamId: string) {
+    const team = this.teams.get(teamId);
+    if (team) this.changed(teamId, team);
+  }
+
+  /** A member has left: what they shared goes. */
+  drop(teamId: string, memberId: string) {
+    const team = this.teams.get(teamId);
+    if (!team) return;
+    team.members.delete(memberId);
+    team.push.delete(memberId);
+    this.changedSoSave();
+  }
+
+  /** The team has a new key: what its members shared goes along, as in move(). */
+  relocate(from: string, to: string, admin: string, members: Map<string, Buffer>, sealedCode: string, before: string) {
+    const team = this.teams.get(from);
+    if (!team) {
+      // Nobody signed on: phones get the new key from StandingStore.
+      this.setEnded(from, this.now());
+      return this.changedSoSave();
+    }
+    this.carryOver(from, team, to, { memberId: admin, tokenHash: members.get(admin)! }, members, sealedCode, before, 0);
+  }
+
+  /** Ended by an admin, or nobody left in it. */
+  close(teamId: string) {
+    this.end(teamId);
   }
 
   /** The team as held, whoever asks (load() checks who). */
@@ -575,12 +662,13 @@ export class TeamStore {
     this.sweep();
     teamId = this.nowAt(teamId, { memberId, token });
     const team = this.live(teamId);
-    this.checkKnown(team, memberId, token);
+    this.checkKnown(team, memberId, token, teamId);
     const now = this.now();
     if (requestId) {
       const already = team.messages.find((m) => m.from === memberId && m.requestId === requestId && m.expiresAt > now);
       if (already) return view(already);
     }
+    if (team.standing) team.expiresAt = now + TEAM_HOURS * 3600_000;
     const keep = Math.max(60_000, Math.min(MESSAGE_MAX_MS, Number.isFinite(keepMs) ? keepMs : MESSAGE_MAX_MS));
     const message: StoredMessage = {
       id: randomBytes(12).toString("hex"),
@@ -617,7 +705,7 @@ export class TeamStore {
     this.sweep();
     teamId = this.nowAt(teamId, { memberId, token });
     const team = this.live(teamId);
-    this.checkKnown(team, memberId, token);
+    this.checkKnown(team, memberId, token, teamId);
     // No later than now, so a phone whose clock was ahead isn't ignored once it's put right.
     at = Math.min(at, this.now());
     if (at < (team.push.get(memberId)?.at ?? 0)) return;
@@ -639,7 +727,7 @@ export class TeamStore {
   deleteMessage(teamId: string, messageId: string, memberId: string, token: string) {
     teamId = this.nowAt(teamId, { memberId, token });
     const team = this.live(teamId);
-    this.checkKnown(team, memberId, token);
+    this.checkKnown(team, memberId, token, teamId);
     const m = team.messages.find((x) => x.id === messageId);
     if (!m) return;
     if (m.from !== memberId) throw new TeamTokenError("Not your message.");
@@ -664,7 +752,7 @@ export class TeamStore {
   ): Promise<number> {
     this.sweep();
     const team = this.live(teamId);
-    if (asked) this.checkReader(team, asked.reader);
+    if (asked) this.checkReader(team, asked.reader, teamId);
     if (team.version !== since) return Promise.resolve(team.version);
     let set = this.waiters.get(teamId);
     if ((set?.size ?? 0) >= MAX_WAITERS_PER_TEAM || this.waiting >= MAX_WAITERS) return Promise.resolve(team.version);
@@ -707,7 +795,27 @@ export class TeamStore {
   }
 
   private live(teamId: string): Team {
-    const team = this.teams.get(teamId);
+    let team = this.teams.get(teamId);
+    if (this.standing?.owns(teamId)) {
+      // Nobody has been in touch for 12 hours: nothing is left of what was shared.
+      if (team && team.expiresAt < this.now()) team = undefined;
+      if (!team) {
+        team = {
+          standing: true,
+          expiresAt: this.now() + TEAM_HOURS * 3600_000,
+          members: new Map(),
+          messages: [],
+          version: 0,
+          away: new Map(),
+          push: new Map(),
+          alerted: new Map(),
+        };
+        this.teams.set(teamId, team);
+      }
+      return team;
+    }
+    // No longer a permanent team's (someone was removed, or it ended), whatever is left here.
+    if (team?.standing) throw new NoSuchTeamError("No such team, or it has ended.");
     if (!team || team.expiresAt < this.now()) throw new NoSuchTeamError("No such team, or it has ended.");
     return team;
   }
@@ -722,13 +830,15 @@ export class TeamStore {
   }
 
   /** As checkToken, and a member that's away is let in: its phone may be on its way back. */
-  private checkKnown(team: Team, memberId: string, token: string) {
-    if (!matches(team.away.get(memberId), token)) this.checkToken(team, memberId, token);
+  private checkKnown(team: Team, memberId: string, token: string, teamId: string) {
+    if (!matches(team.away.get(memberId), token)) this.checkToken(team, memberId, token, teamId);
   }
 
   /** Only someone in the team, holding their member token. */
-  private checkToken(team: Team, memberId: string, token: string) {
-    if (!matches(team.members.get(memberId)?.tokenHash, token)) throw new TeamTokenError("Not in this team.");
+  private checkToken(team: Team, memberId: string, token: string, teamId: string) {
+    if (team.standing) {
+      if (!this.standing?.allows(teamId, memberId, token)) throw new TeamTokenError("Not in this team.");
+    } else if (!matches(team.members.get(memberId)?.tokenHash, token)) throw new TeamTokenError("Not in this team.");
   }
 
   /** Leaves the team: the member's entry is deleted. */
@@ -779,12 +889,16 @@ export class TeamStore {
     for (const [id, m] of this.moved) if (m.expiresAt < now) this.moved.delete(id);
     for (const [id, team] of this.teams) {
       if (team.expiresAt < now) {
-        this.end(id);
+        // A permanent team is there again when someone signs on.
+        if (team.standing) this.teams.delete(id);
+        else this.end(id);
         continue;
       }
+      if (team.standing) for (const [mid, p] of team.push) if (now - p.at > TEAM_HOURS * 3600_000) team.push.delete(mid);
       for (const [mid, m] of team.members) {
         if (now - m.updatedAt <= MEMBER_STALE_MS) continue;
         team.members.delete(mid);
+        if (team.standing) continue;
         team.away.delete(mid);
         team.away.set(mid, m.tokenHash);
         for (const oldest of team.away.keys()) {

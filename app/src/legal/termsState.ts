@@ -3,8 +3,8 @@
 // question doesn't pop up over the terms on first launch (iOS check, 26 Nov).
 import { store } from "../storage/store";
 
-// Changed 4 Dec 2026: Locate, EMER and area searches (in development) added: everyone agrees again.
-export const TERMS_VERSION = "4 December 2026";
+// Changed 30 Dec 2026: permanent teams and what their admins answer for added: everyone agrees again.
+export const TERMS_VERSION = "30 December 2026";
 const KEY = "termsAccepted";
 const listeners = new Set<() => void>();
 

@@ -11,7 +11,7 @@ const COMPANY =
   'OPSVALE LTD, registered in England and Wales, company number 17605107. Registered office: 128 City Road, London EC1V 2NX. <a href="https://opsvale.co.uk/">opsvale.co.uk</a>';
 const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
 // The terms' date. Change TERMS_VERSION in app/src/legal/termsState.ts with it, so crews agree again.
-const UPDATED = "4 December 2026";
+const UPDATED = "30 December 2026";
 /** The privacy policy's own date: it can change without crews agreeing to the terms again. */
 const PRIVACY_UPDATED = "30 December 2026";
 
@@ -124,9 +124,20 @@ permission”), your phone shares your callsign, position (and how accurate it i
 driven in the last two hours with the others in the team, every 15 seconds. It’s encrypted on your phone with a key that’s part of the team
 code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory, with a copy
 of the same sealed data on its own disk so that restarting the server doesn’t break up the team; the copy is never
-sent anywhere else. It drops your entry when you leave, and ends the team 12 hours after it was started, deleting
-everything shared in it, the saved copy included: positions, drives, messages, Locates, EMERs and area searches. Its code can’t be used again.
-Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
+sent anywhere else. It drops your entry when you leave.</p>
+<p><strong>12-hour teams</strong> are joined with a code and end 12 hours after they start. The server then deletes everything
+shared in the team, the saved copy included: positions, drives, messages, Locates, EMERs and area searches. The code can’t be
+used again. Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
+<p><strong>Permanent teams</strong> are joined once, with an invite that works once and only after one of the team’s admins
+lets you in. Signing on and off puts you on and off the team’s map. What the team shares is still deleted within 12 hours. What
+lasts is the membership. For as long as you’re in the team, the server keeps a random member ID for your phone, which team that
+ID is in, whether it’s an admin and the day it last used the team. It also keeps the team’s name and key, and each member’s
+callsign and phone key, all encrypted so that the server can’t read them. The others in the team see your callsign, whether
+you’re an admin and whether you’re online, but not when you were last online. This is deleted when you leave or are removed,
+when an admin ends the team, or once your phone hasn’t used the team for 90 days. An invite is deleted after 24 hours, and a
+request to join after 7 days. After a team is ended, the server keeps only its random ID, for up to 90 days, so that members’
+phones can be told. So that a phone left signed on doesn’t share a journey home, BlueRoute signs you off a permanent team 12
+hours after you signed on, unless an EMER you sent or are going to is still on.</p>
 <p>You choose when it shares (Account → Location sharing): always (while BlueRoute is open, or you’re signed on in the phone app), only while navigating, or only once
 you’re within 150 m of where you navigated to. Battery saver shares only while navigating, and less often when you’re
 standing still. <strong>Sign off</strong>, at the top of Session, stops all sharing at once until you sign on again. At a police station (public locations from OpenStreetMap) you’re hidden from the team and your drive
@@ -139,7 +150,7 @@ is encrypted on the sender’s phone with the team key, like positions, so the s
 sealed message, the sender’s random member ID (not who they are) and when it was sent, kept like positions (in memory,
 with the saved copy), and deletes it
 within 12 hours, sooner if the sender withdraws it or the team ends. Phones show messages until then and don’t save
-them. Everyone with the team code can read every team message, whoever it’s addressed to. In a team you can also choose
+them. Everyone in the team can read every team message, whoever it’s addressed to. In a team you can also choose
 not to share your position at all (Never (desk)), for example in an office, and still send and receive messages.</p>
 <p><strong>Report</strong> on a message from a colleague opens an email to us in your own mail app, filled in with
 the message’s type, when it was sent and the app version. The message’s text, its place and the sender’s callsign are
@@ -162,8 +173,7 @@ passes. EMER is not an emergency service: it can be late, or not arrive at all. 
 <p><strong>Push alerts (iPhone).</strong> If you allow notifications, an EMER also sends a notification to your iPhone
 while you’re signed on in the team, so it can reach you when BlueRoute is closed. For this, Apple gives your phone a
 push token, an ID for BlueRoute on that phone, and the app gives it to our server, which keeps it with your place in
-the team. The server deletes it when you sign off, leave the team or the team ends, 12 hours at most; if your phone has
-no signal when you sign off, when the team ends. The sender’s phone tells the server that the message should alert the team, so the server learns that an alert was
+the team. The server deletes it when you sign off, leave the team or the team ends; if your phone has no signal when you sign off, within 12 hours. The sender’s phone tells the server that the message should alert the team, so the server learns that an alert was
 sent and by which random member ID, but not what it says. The notification goes through Apple and always says the same:
 “Team alert: open BlueRoute”, with no callsign, place or team. Apple handles it under its own privacy policy. To stop
 these, turn off BlueRoute’s notifications in your iPhone’s Settings.</p>
@@ -283,7 +293,7 @@ and what happened, but please don’t send real addresses from jobs.</p>${emailN
   <li><strong>Not in London?</strong> Turn on <em>Demo drive</em> in Account to try the app with a simulated
     drive through London.</li>
   <li><strong>Search can’t find a block or estate?</strong> Save it in the Search tab with the road it’s on.</li>
-  <li><strong>Team sessions?</strong> Start a team in the Session tab and share the code. You see each other only while
+  <li><strong>Team sessions?</strong> Start a team in the Session tab: a permanent one, which you invite colleagues to once, or a 12-hour one, which anyone with its code can join. You see each other only while
     BlueRoute is open on both phones, and it needs signal. It doesn’t replace your radio or any official system, and it’s
     for you to check it fits your organisation’s policy.</li>
   <li><strong>Road closures?</strong> Routes avoid roads TfL lists as fully closed, and motorways and major A-roads
@@ -352,8 +362,12 @@ don’t agree, don’t use it.</p>
     what you put there and for following your service’s rules on recording and protecting information. Don’t store
     information there that your service says mustn’t be kept on a personal device.</li>
   <li>Keep your phone secure. Anyone who can open it can see your search log and notes.</li>
-  <li>Team sessions share your position with anyone who has the team code. Share the code only with colleagues on the
-    job, and only where your service’s policy allows it.</li>
+  <li>Team sessions share your position with everyone in the team. Share a team code, or invite or let in someone, only if
+    they’re a colleague you know, and only where your service’s policy allows it.</li>
+  <li>A permanent team’s admins decide who is in it. They are responsible for checking who they let in, and for removing
+    anyone who should no longer be there. ${MAKER} doesn’t check who is in a team.</li>
+  <li>Sign off when you finish work. BlueRoute signs you off a permanent team after 12 hours as a backstop: don’t rely on
+    it.</li>
 </ul>
 
 <h2>6. Team messages</h2>
@@ -366,9 +380,8 @@ don’t agree, don’t use it.</p>
   <li>Team messages are not an emergency, command or officer-safety system. They can arrive late, out of order or not
     at all, and may not reach a phone that’s locked or has BlueRoute closed. Never rely on them for anything urgent: use your radio and
     your control room.</li>
-  <li>Everyone with the team code can read every team message, whoever it’s addressed to. Share the code only with
-    colleagues on the job.</li>
-  <li>Callsigns are typed in by each person and aren’t checked: anyone with the team code can send under any callsign.
+  <li>Everyone in the team can read every team message, whoever it’s addressed to.</li>
+  <li>Callsigns are typed in by each person and aren’t checked by us: anyone in the team can send under any callsign.
     If a message matters, confirm it over your radio or with your control room before acting on it.</li>
   <li>OPSVALE can’t read team messages, and doesn’t check, approve, keep or answer for what’s in them. A message that
     breaks these terms, your service’s rules or the law is the sender’s responsibility.</li>
