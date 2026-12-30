@@ -1,5 +1,6 @@
 // The privacy policy and support pages the app stores ask for. Plain HTML,
 // served by the API so they live at the same address as the server.
+import type { Stats } from "./usage.js";
 
 /** Who makes BlueRoute, as named on its pages: the company's registered name. */
 const MAKER = "OPSVALE LTD";
@@ -41,14 +42,14 @@ const LOGO =
   '<polygon points="600,290 760,400 600,508" fill="#fff" stroke="#fff" stroke-width="36" stroke-linejoin="round"/></svg>';
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(LOGO)}`;
 
-function page(title: string, body: string): string {
+function page(title: string, body: string, head = ""): string {
   return `<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · BlueRoute</title>
-<link rel="icon" href="${FAVICON}">
+<link rel="icon" href="${FAVICON}">${head}
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; background: #0c1220; color: #e6ebf5; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -205,14 +206,17 @@ Turning it off deletes anything not yet sent.</p>
 phone the first time the app runs, and the app's version number. You can reset the ID in Account → Privacy and data, after which
 the app counts as a new install, or switch usage counting off there (Privacy and data → Count my usage): then no
 install ID is sent and the app reports nothing, and the server only adds each route planned to its daily total. The app also reports how many navigation and pursuit sessions were started and how
-many requests got no answer in time, as plain numbers.</p>
+many requests got no answer in time, as plain numbers. While the app is open on screen it also checks in every two
+minutes, with only the install ID and app version, so we can see how many are using BlueRoute at that moment.</p>
 <p>The server keeps, for each day: how many different installs it heard from (and on which app versions), how many
 routes were planned, how many navigation and pursuit sessions were started, and how many requests timed out or
 failed. To count each install once a day, it keeps a scrambled form of the ID (a hash with a random “salt” made for
 that day only), and to count it once a week, another (with a salt made for that week only). Neither can be turned back
 into the ID, and with a new salt each day and each week, one install can't be linked from one day, or week, to the
 next. Within an hour of a day ending, its totals are saved and its scrambled IDs and salt are deleted; the same when a
-week ends. Nothing more than a week's worth is ever held. No positions, addresses,
+week ends. Nothing more than a week's worth is ever held. To count how many are using BlueRoute now, it also holds a separate
+scrambled ID and the time it last heard from it, in memory only, and drops them within about six minutes of last hearing
+from that install. We see only the number. No positions, addresses,
 searches, callsigns or IP addresses are kept with these counts, and no third-party analytics service is used.</p>
 
 <h2 id="emails">Waitlist and emails to us</h2>
@@ -450,5 +454,54 @@ service or its server, or to collect other people’s information. We may stop p
 
 <h2>Questions</h2>
 <p>To ask about these terms, ${contact(email)}. How BlueRoute handles data is in the <a href="/privacy">privacy policy</a>.</p>`,
+  );
+}
+
+/** The private usage page (/usage): totals only, and it reloads itself, with no scripts. */
+export function usagePage(stats: Stats, activeNow: number): string {
+  const today = stats.days[0];
+  const week = stats.weeks[0];
+  const n = (v: number | undefined) => (v ?? 0).toLocaleString("en-GB");
+  const day = (iso: string) =>
+    new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const time = new Date(stats.generatedAt).toLocaleTimeString("en-GB", { timeZone: "Europe/London" });
+  const tile = (label: string, value: number | undefined) => `<div><strong>${n(value)}</strong>${label}</div>`;
+  const rows = stats.days
+    .map(
+      (d) =>
+        `<tr><th scope="row">${day(d.day)}</th><td>${n(d.installs)}</td><td>${n(d.counts.routes_planned)}</td>` +
+        `<td>${n(d.counts.navigation_sessions)}</td><td>${n(d.counts.pursuit_sessions)}</td></tr>`,
+    )
+    .join("\n");
+  return page(
+    "Usage",
+    `<p class="muted">Updates every 30 seconds. Last updated ${time}.</p>
+<div class="tiles">
+${tile("using it now", activeNow)}
+${tile("today", today?.installs)}
+${tile("this week", week?.installs)}
+</div>
+<h2>Last 14 days</h2>
+<table>
+<thead><tr><th scope="col">Day</th><th scope="col">Phones</th><th scope="col">Routes</th><th scope="col">Drives</th><th scope="col">Pursuits</th></tr></thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+<p class="muted">“Now” means heard from in the last 5 minutes. A phone here is one install; a browser counts too. Anyone
+who switched off “Count my usage” is left out, except for routes. Days run midnight to midnight UTC.</p>`,
+    `
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="30">
+<style>
+  .tiles { display: flex; gap: 10px; margin: 16px 0; }
+  .tiles div { flex: 1; background: #151d30; border-radius: 12px; padding: 12px; color: #8a96ad; font-size: 0.9rem; }
+  .tiles strong { display: block; color: #e6ebf5; font-size: 2rem; line-height: 1.2; }
+  .tiles div:first-child strong { color: #f5b301; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #232d45; }
+  th:first-child { text-align: left; font-weight: 400; }
+  thead th { color: #8a96ad; font-weight: 400; }
+</style>`,
   );
 }

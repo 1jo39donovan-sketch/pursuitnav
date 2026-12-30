@@ -1,10 +1,12 @@
 // Wires usage counting into the app (see events.ts for what's counted).
 import { getRandomBytes } from "expo-crypto";
 import Constants from "expo-constants";
+import { AppState } from "react-native";
 
 import { serverJson, setClientHooks } from "../api/http";
 import { API_URL } from "../config";
 import { store } from "../storage/store";
+import { startCheckIns } from "./checkIn";
 import { count, hasPending, installId, pending, resetInstallId, sent, type UsageEvent } from "./events";
 
 const randomHex = () => Array.from(getRandomBytes(16), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -46,6 +48,18 @@ export function startUsage() {
       usageOn() ? { "x-install-id": installId(store, randomHex), "x-app-version": APP_VERSION } : { "x-app-version": APP_VERSION },
     onTimeout: () => usageOn() && count(store, "timeout"),
     onAnswer: () => void flush(),
+  });
+  startCheckIns({
+    onScreen: () => AppState.currentState === "active",
+    onChange: (changed) => void AppState.addEventListener("change", changed),
+    allowed: () => Boolean(API_URL) && usageOn(),
+    // An empty report: the headers every request carries are the check-in. No signal: the next one will do.
+    send: () =>
+      void serverJson(
+        `${API_URL}/v1/usage`,
+        { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ events: {} }) },
+        { uncounted: true },
+      ).catch(() => {}),
   });
 }
 

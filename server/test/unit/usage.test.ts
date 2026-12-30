@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { bearerMatches, buildApp } from "../../src/app.js";
+import { basicMatches, bearerMatches, buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
 import { ValhallaError, type Route, type Router } from "../../src/valhalla.js";
 import { UsageStore } from "../../src/usage.js";
@@ -66,11 +66,11 @@ describe("UsageStore", () => {
     const usage = new UsageStore(":memory:", c.now);
     usage.seen(A, "1.0.0");
     usage.seen(B, "1.1.0");
-    expect(usage.held()).toEqual({ dayHashes: 2, weekHashes: 2, salts: 2 }); // today's and this week's
+    expect(usage.held()).toEqual({ dayHashes: 2, weekHashes: 2, salts: 2, recent: 2 }); // today's and this week's
     c.set(MON + DAY);
     usage.rollup();
     // Monday's day hashes and salt are gone; the week is still being counted.
-    expect(usage.held()).toEqual({ dayHashes: 0, weekHashes: 2, salts: 1 });
+    expect(usage.held()).toEqual({ dayHashes: 0, weekHashes: 2, salts: 1, recent: 2 });
     expect(usage.stats(2).days[1]).toMatchObject({ day: "2026-10-19", installs: 2, versions: { "1.0.0": 1, "1.1.0": 1 } });
   });
 
@@ -83,10 +83,26 @@ describe("UsageStore", () => {
     usage.seen(B, "1.0.0");
     c.set(MON + 7 * DAY); // the next Monday
     usage.rollup();
-    expect(usage.held()).toEqual({ dayHashes: 0, weekHashes: 0, salts: 0 });
+    expect(usage.held()).toEqual({ dayHashes: 0, weekHashes: 0, salts: 0, recent: 2 });
     const s = usage.stats(8);
     expect(s.weeks.find((w) => w.week === "2026-10-19")?.installs).toBe(2);
     expect(s.days.find((d) => d.day === "2026-10-22")?.installs).toBe(2);
+  });
+
+  it("counts who's using it now, and forgets them 5 minutes after they were last heard from", () => {
+    const c = clock(MON);
+    const usage = new UsageStore(":memory:", c.now);
+    usage.seen(A, "1.0.0");
+    usage.seen(B, "1.0.0");
+    c.set(MON + 3 * 60_000);
+    usage.seen(A, "1.0.0");
+    expect(usage.activeNow()).toBe(2);
+    c.set(MON + 5 * 60_000);
+    expect(usage.activeNow()).toBe(1);
+    c.set(MON + 8 * 60_000);
+    usage.forgetIdle();
+    expect(usage.held().recent).toBe(0);
+    expect(usage.stats(1).days[0]!.installs).toBe(2);
   });
 
   it("can't link one install from one day to the next: a new salt each day", () => {
@@ -242,8 +258,35 @@ describe("usage API", () => {
     expect(right.json()).toMatchObject({ days: expect.any(Array), weeks: expect.any(Array) });
   });
 
+  it("shows the counts as a page, only with the password", async () => {
+    const { app } = setup();
+    const basic = (pair: string) => ({ authorization: `Basic ${Buffer.from(pair).toString("base64")}` });
+    const none = await app.inject({ method: "GET", url: "/usage" });
+    expect(none.statusCode).toBe(401);
+    expect(none.headers["www-authenticate"]).toMatch(/^Basic /);
+    expect((await app.inject({ method: "GET", url: "/usage", headers: basic("josh:nope") })).statusCode).toBe(401);
+    // A check-in: an empty report, counted by its headers.
+    const checkIn = await app.inject({ method: "POST", url: "/v1/usage", headers, payload: { events: {} } });
+    expect(checkIn.statusCode).toBe(200);
+    const res = await app.inject({ method: "GET", url: "/usage", headers: basic("josh:s3cret") });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.body).toContain("<strong>1</strong>using it now");
+    expect(res.body).not.toContain(A);
+    expect(res.body).not.toContain("<script");
+  });
+
+  it("reads a browser's password, colons and all", () => {
+    const b64 = (v: string) => Buffer.from(v).toString("base64");
+    expect(basicMatches(`Basic ${b64("x:a:b")}`, "a:b")).toBe(true);
+    expect(basicMatches(`Basic ${b64("a:b")}`, "a:b")).toBe(false);
+    expect(basicMatches(`Basic ${b64("x:")}`, "a:b")).toBe(false);
+    expect(basicMatches(undefined, "a:b")).toBe(false);
+  });
+
   it("is off without a STATS_TOKEN", async () => {
     const { app } = setup({ ...config, statsToken: undefined });
+    expect((await app.inject({ method: "GET", url: "/usage" })).statusCode).toBe(404);
     const res = await app.inject({ method: "GET", url: "/stats", headers: { authorization: "Bearer anything" } });
     expect(res.statusCode).toBe(404);
   });

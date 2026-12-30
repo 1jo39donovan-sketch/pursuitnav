@@ -2,7 +2,8 @@
 // Route server: a random install ID (made here on first launch; reset it on
 // Session) and the app version. Plus, now and then, three numbers: how many
 // navigation sessions and pursuit sessions were started, and how many
-// requests got no answer in time. No positions, addresses, searches or
+// requests got no answer in time. While the app is on screen it also checks in
+// every 2 minutes with the same ID and version (checkIn.ts). No positions, addresses, searches or
 // callsigns: the README and the Session screen say exactly what's counted.
 //
 // Plain logic over a small settings store, so it can be tested off the phone.

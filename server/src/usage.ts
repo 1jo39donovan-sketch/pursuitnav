@@ -8,7 +8,10 @@
 //     week only, to count unique installs this week. These hashes carry no
 //     day, and today's carry no week link: the two can't be matched up;
 //   - per day: plain counts (routes planned, navigation and pursuit sessions,
-//     timeouts, errors).
+//     timeouts, errors);
+//   - in memory only: a hash of each ID heard from in the last 5 minutes and
+//     when, to count how many are using it now. Never written to disk; the
+//     salt is this run's own, so it can't be matched to today's or this week's.
 // Once a day is over its unique total and version counts are saved, and that
 // day's hashes and salt are deleted; the same for a week once it's over. A
 // new salt each day (and week) means one install can't be linked from one
@@ -45,6 +48,9 @@ export const INSTALL_ID = /^[0-9a-f]{32}$/;
 /** An app version, e.g. 1.0.0 or 1.2.0-beta.3. */
 export const APP_VERSION = /^[0-9A-Za-z.+-]{1,32}$/;
 
+/** An install counts as using BlueRoute now for this long after it was last heard from. The app checks in every 2 minutes. */
+export const ACTIVE_MS = 5 * 60_000;
+
 const DAY_MS = 86_400_000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** Monday of the (UTC) week the day is in, as yyyy-mm-dd. */
@@ -68,6 +74,9 @@ export interface Stats {
 
 export class UsageStore {
   private readonly db: DatabaseSync;
+  /** Who's using it now: hash -> last heard from, oldest first. Memory only. */
+  private readonly recent = new Map<string, number>();
+  private readonly recentSalt = randomBytes(32);
 
   constructor(
     file = ":memory:",
@@ -108,6 +117,11 @@ export class UsageStore {
   /** An install was active today. Ignores anything that isn't a well-formed ID. */
   seen(installId: string | undefined, version: string | undefined) {
     if (!installId || !INSTALL_ID.test(installId)) return;
+    const nowHash = createHash("sha256").update(this.recentSalt).update(installId).digest("hex");
+    // Taken out and put back, so the map stays in order of last heard from.
+    this.recent.delete(nowHash);
+    this.recent.set(nowHash, this.now());
+    this.forgetIdle();
     const v = version && APP_VERSION.test(version) ? version : "unknown";
     const day = isoDay(this.now());
     const week = weekOf(day);
@@ -117,6 +131,21 @@ export class UsageStore {
     this.db
       .prepare("INSERT INTO seen_week (week, id) VALUES (?, ?) ON CONFLICT (week, id) DO NOTHING")
       .run(week, this.hash(installId, week, "week"));
+  }
+
+  /** Drops installs not heard from in the last 5 minutes. Run every minute too, so none outstay it. */
+  forgetIdle() {
+    const before = this.now() - ACTIVE_MS;
+    for (const [hash, at] of this.recent) {
+      if (at > before) break;
+      this.recent.delete(hash);
+    }
+  }
+
+  /** How many installs are using BlueRoute now. */
+  activeNow(): number {
+    this.forgetIdle();
+    return this.recent.size;
   }
 
   add(metric: Metric, n = 1) {
@@ -209,12 +238,13 @@ export class UsageStore {
   }
 
   /** Only for tests: the hashes and salts held. */
-  held(): { dayHashes: number; weekHashes: number; salts: number } {
+  held(): { dayHashes: number; weekHashes: number; salts: number; recent: number } {
     const n = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n;
     return {
       dayHashes: n("SELECT COUNT(*) AS n FROM seen_day"),
       weekHashes: n("SELECT COUNT(*) AS n FROM seen_week"),
       salts: n("SELECT COUNT(*) AS n FROM salts"),
+      recent: this.recent.size,
     };
   }
 
