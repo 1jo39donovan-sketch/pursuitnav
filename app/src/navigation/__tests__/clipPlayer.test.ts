@@ -193,7 +193,7 @@ describe("Emma on the web app (5 Dec 2026)", () => {
     stopClips();
     setPlatformForTests("ios");
     playPromptClip("Turn left now.", () => {}, () => {});
-    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: false });
+    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: false, shouldPlayInBackground: true });
   });
 
   it("uses the voice until a tap has woken Web Audio, then plays Emma's clip", async () => {

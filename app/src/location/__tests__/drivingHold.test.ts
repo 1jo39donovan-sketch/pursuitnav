@@ -51,6 +51,23 @@ describe("driving service holds", () => {
   });
 });
 
+describe("iPhone", () => {
+  it("changes between driving and duty without stopping, as it can't start again with the screen locked", async () => {
+    const calls: string[] = [];
+    const h = drivingHolds({
+      changesInPlace: true,
+      start: async (mode) => void calls.push(mode),
+      stop: async () => void calls.push("stop"),
+    });
+    await h.hold(DUTY);
+    await h.hold("navigate");
+    await h.release("navigate");
+    expect(calls).toEqual(["duty", "drive", "duty"]);
+    await h.release(DUTY);
+    expect(calls).toEqual(["duty", "drive", "duty", "stop"]);
+  });
+});
+
 describe("on duty", () => {
   function modes() {
     const calls: string[] = [];

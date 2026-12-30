@@ -37,6 +37,7 @@ import { deliverOnce, newRequestId, sendThenAddress, settlePending, type Pending
 import { ageText, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
+import { usePushAlerts } from "./usePushAlerts";
 import { onDuty as onDutyNow, signedOffValue, startsSignedOff } from "./duty";
 import { SETUP_DONE_KEY } from "../setup/steps";
 import { noTeamAnswer, REJOIN_TRIES } from "./rejoin";
@@ -154,7 +155,7 @@ interface TeamValue {
   setShareAtPolice: (on: boolean) => void;
   /** Signed off (Session): nothing shared, off colleagues' maps, the drive forgotten. Kept for next time. */
   signedOff: boolean;
-  /** Signed on in a running team: on Android, alerts, Locate and sharing carry on with the screen locked. */
+  /** Signed on in a running team: on the phone apps, alerts, Locate and sharing carry on with the screen locked. */
   onDuty: boolean;
   setSignedOff: (off: boolean) => void;
   /** Everyone in the team, sharing their position or not (a desk member), to address messages to. */
@@ -385,8 +386,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [expiresAt]);
   // The last team ended on time and its data was wiped from this phone: said once on Session.
   const [teamEnded, setTeamEnded] = useState(false);
-  // On duty (Android): signed on in a running team keeps it all going with the
-  // screen locked, under the "BlueRoute: on duty" notice.
+  // On duty: signed on in a running team keeps it all going with the screen
+  // locked (Android: under the "BlueRoute: on duty" notice).
   const onDuty = onDutyNow({ code, signedOff, status });
   useDutyService(onDuty);
   const [messages, setMessages] = useState<TeamMessage[]>([]);
@@ -446,6 +447,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const remake = useRef(false);
   const remakeTries = useRef(0);
   const track = useRef<TrackPoint[]>([]);
+  // iPhone: a push alert for an EMER too, for when BlueRoute is closed.
+  usePushAlerts(
+    code ? teamKeys(code).teamId : null,
+    () => me.current,
+    onDuty,
+    () => void refreshNow.current(),
+  );
   const latest = useRef({ fix, callsign, share: sharing.share, slow: batterySaver, voice });
   useEffect(() => {
     latest.current = { fix, callsign, share: sharing.share, slow: batterySaver, voice };
@@ -1079,7 +1087,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       const sealed: SignalBody = { v: 1, cs, to: null, ...body, rid };
       const blob = seal(key, sealed, random);
       const post = () =>
-        postMessage(teamId, me.current.memberId, me.current.token, blob, keepMs, rid);
+        postMessage(teamId, me.current.memberId, me.current.token, blob, keepMs, rid, body.sig === "emer");
       // An address is extra: nobody is told whether it went.
       if (body.sig === "address") return post();
       await deliver(rid, SIGNAL_WORDS[body.sig], post, body.sig === "emer" || body.sig === "search");

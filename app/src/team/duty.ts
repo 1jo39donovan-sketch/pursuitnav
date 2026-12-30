@@ -16,7 +16,7 @@ export function signedOffValue(off: boolean): string {
 }
 
 /**
- * On duty (Android): in a team that's still running and signed on. Then the
+ * On duty (the phone apps): in a team that's still running and signed on. Then the
  * screen-off service keeps the team checked, EMERs sounding, Locate answered
  * and the position shared with the screen locked (Josh, 6 Dec 2026). Signing
  * off, leaving, or the team ending or being lost stops it.

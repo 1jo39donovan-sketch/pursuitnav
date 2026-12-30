@@ -53,6 +53,8 @@ export interface ServerConfig {
   usageDb?: string;
   /** Where live teams are saved, so a deploy or restart doesn't lose them (sealed blobs only). */
   teamsFile?: string;
+  /** Push alerts to iPhones (push.ts): off unless the key, its ID and the Apple team ID are all set. */
+  apns?: { key: string; keyId: string; teamId: string; topic: string };
   /** Bearer token for GET /stats; the endpoint is off without one. */
   statsToken?: string;
   /** The code version running (a commit, set by scripts/update.sh), shown by GET /health. */
@@ -75,6 +77,12 @@ function num(name: string, fallback: number): number {
   const value = Number(raw);
   if (!Number.isFinite(value)) throw new Error(`${name} must be a number, got "${raw}"`);
   return value;
+}
+
+/** Apple's push settings, or undefined (no push alerts) if any is missing. */
+function apns(): ServerConfig["apns"] {
+  const { APNS_KEY: key, APNS_KEY_ID: keyId, APNS_TEAM_ID: teamId, APNS_TOPIC } = process.env;
+  return key && keyId && teamId ? { key, keyId, teamId, topic: APNS_TOPIC || "com.blueroute.patrol" } : undefined;
 }
 
 export function loadConfig(): ServerConfig {
@@ -112,6 +120,7 @@ export function loadConfig(): ServerConfig {
     learnedDir: process.env.LEARNED_DIR ?? "/data/learned",
     usageDb: process.env.USAGE_DB ?? "/data/usage/usage.sqlite",
     teamsFile: process.env.TEAMS_FILE ?? "/data/teams/teams.json",
+    apns: apns(),
     statsToken: process.env.STATS_TOKEN || undefined,
     version: process.env.VERSION || undefined,
     corsOrigins: process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean) : undefined,

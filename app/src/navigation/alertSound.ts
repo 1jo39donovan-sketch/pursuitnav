@@ -103,8 +103,8 @@ export async function playEmerBeeps(): Promise<void> {
   try {
     const { createAudioPlayer, setAudioModeAsync } = audio();
     await setAudioModeAsync(
-      // Android: with the screen locked too (clipPlayer.ts audioMode).
-      Platform.OS === "android" ? { playsInSilentMode: true, shouldPlayInBackground: true } : { playsInSilentMode: true },
+      // With the screen locked too (clipPlayer.ts audioMode).
+      { playsInSilentMode: true, shouldPlayInBackground: true },
     );
     player ??= createAudioPlayer(BEEPS, BEEPS_OPTIONS);
     beepRun++;

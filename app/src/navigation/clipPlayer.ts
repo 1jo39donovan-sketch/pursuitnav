@@ -86,16 +86,15 @@ function clipFiles(): Record<RecordedVoice, Record<string, number>> {
 }
 
 /**
- * How clips play: on silent or not. On Android, also with the screen locked:
+ * How clips play: on silent or not, and with the screen locked too:
  * without it a clip playing as the phone locked was paused, then finished
  * when it was unlocked, long out of date (review, 27 Dec 2026). The "directions
  * on" or "on duty" notice (location/drivingService.ts) keeps the app going, so
- * no media service or lock screen player is needed.
+ * no media service or lock screen player is needed. iPhone needs the "audio"
+ * background mode as well (app.json).
  */
 function audioMode(silent: boolean) {
-  return platformOs === "android"
-    ? { playsInSilentMode: silent, shouldPlayInBackground: true }
-    : { playsInSilentMode: silent };
+  return { playsInSilentMode: silent, shouldPlayInBackground: true };
 }
 
 const players = new Map<string, AudioPlayer>();

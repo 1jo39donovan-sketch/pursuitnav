@@ -14,6 +14,11 @@ export const DUTY = "duty";
 export interface DrivingService {
   start(mode: DrivingMode): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * `start` while running changes the mode (iPhone, where stopping first
+   * with the screen locked would mean it couldn't be started again).
+   */
+  changesInPlace?: boolean;
 }
 
 /** What the service should be doing for these holders: driving beats duty. */
@@ -32,7 +37,7 @@ export function drivingHolds(service: DrivingService) {
       const want = modeFor(holders);
       if (want === mode) return;
       try {
-        if (mode) {
+        if (mode && !(want && service.changesInPlace)) {
           await service.stop();
           mode = null;
         }
