@@ -138,7 +138,7 @@ export default function SearchScreen() {
   const prefetch = useRef<Prefetch | null>(null);
 
   // exact: a door from the map tap, so routing looks for its entrance.
-  const [tapped, setTapped] = useState<{
+  const [tappedAt, setTapped] = useState<{
     marker: MarkerProperties;
     point: LngLat;
     exact?: boolean;
@@ -147,7 +147,12 @@ export default function SearchScreen() {
   } | null>(null);
   const [typingDoor, setTypingDoor] = useState(false);
   const doors = useAddedDoors();
-  const gapDoor = tapped?.gap ? doorOn(tapped.gap, doors.added) : undefined;
+  const gapDoor = tappedAt?.gap ? doorOn(tappedAt.gap, doors.added) : undefined;
+  // Named by the team's number as soon as there is one, and not once it's taken off.
+  const tapped =
+    tappedAt && gapDoor && tappedAt.marker.name !== FINDING
+      ? { ...tappedAt, exact: true, marker: { ...tappedAt.marker, name: `${gapDoor.number} ${gapDoor.road}` } }
+      : tappedAt;
 
 
   // Searching 40,000 roads on every keystroke can lag a little; let typing win.
@@ -593,14 +598,13 @@ export default function SearchScreen() {
       marker: { name, type: "Here", address, borough, color: colors.blue },
     });
     const gap = doors.on && building && !building.numbered ? building : undefined;
-    const added = gap && doorOn(gap, doors.added);
     setTapped({ ...card(FINDING, ""), gap });
     void fetchWhere(lat, lng).then((w) => {
       // The number drawn where they tapped wins: it's the one they can see. The
       // server's nearest door can be the next building's, or none at all.
       const nearest = mapNumber && w?.road ? `${mapNumber} ${w.road}` : (w?.door ?? null);
       // A building with no number of its own: the nearest one is a neighbour's, and says so.
-      const door = added ? `${added.number} ${added.road}` : nearest && gap ? `Near ${nearest}` : nearest;
+      const door = nearest && gap ? `Near ${nearest}` : nearest;
       const name = door ?? w?.road ?? `Point on the map (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
       setTapped((t) => (t && t.point === point ? { ...card(name, w?.postcode ?? ""), exact: !!door, gap } : t));
     });
