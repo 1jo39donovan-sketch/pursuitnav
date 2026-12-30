@@ -8,6 +8,7 @@ import {
   ackedByMe,
   cautionLine,
   cautionsAt,
+  cautionTypes,
   spokenArrival,
   toAck,
   toMessage,
@@ -97,5 +98,17 @@ describe("cautions at the destination", () => {
     const far = msg({ id: "far", place: { ...place, lat: place.lat + 0.01 } });
     const note = msg({ id: "note", kind: "note", place: undefined });
     expect(cautionsAt([near, far, note, nearer], place).map((m) => m.id)).toEqual(["newer", "near"]);
+  });
+
+  it("keeps every one of a long list, the oldest too", () => {
+    const five = [1, 2, 3, 4, 5].map((n) => msg({ id: `c${n}`, at: NOW - n * 1000, place }));
+    expect(cautionsAt(five, place).map((m) => m.id)).toEqual(["c1", "c2", "c3", "c4", "c5"]);
+  });
+
+  it("names every type in a long list, however old", () => {
+    const tags = ["dog", undefined, "dog", "hazard", "weapons"] as const;
+    const list = tags.map((tag, n) => msg({ id: `c${n}`, at: NOW - n * 1000, place, tag }));
+    expect(cautionTypes(list)).toBe("Weapons, Dangerous dog ×2, Hazard, 1 other");
+    expect(cautionTypes([msg({ tag: undefined })])).toBe("1 other");
   });
 });
