@@ -183,11 +183,11 @@ export function EmerButton() {
             { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
           ]}
         />
-        <Text style={styles.emerTitle} selectable={false}>
+        <Text style={[styles.emerTitle, blocked && styles.emerTextOff]} selectable={false}>
           EMER
         </Text>
-        <Text style={styles.emerSub} selectable={false}>
-          {blocked ? blocked : "Tap for choices · hold 2 s to send on you"}
+        <Text style={[styles.emerSub, blocked && styles.emerTextOff]} selectable={false}>
+          {blocked ?? "Tap for choices · hold 2 s to send on you"}
         </Text>
       </Pressable>
       {quick && (
@@ -1000,6 +1000,7 @@ const baseStyles = StyleSheet.create({
   },
   // Not ready to use: outlined, not filled red.
   emerButtonOff: { backgroundColor: "transparent", borderColor: colors.muted, borderStyle: "dashed" },
+  emerTextOff: { color: colors.fg },
   emerTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 24, letterSpacing: 4 },
   emerSub: { color: "#ffb3ae", fontFamily: fonts.body, fontSize: 13 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
