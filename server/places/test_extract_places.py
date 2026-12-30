@@ -62,6 +62,20 @@ def write_fixture(path):
     # Named only in its address, as many council blocks are.
     closed_way(8, LAT + 12 * D, LNG, building="residential", **{"addr:housename": "Quadrant House", "addr:street": "Highbury Quadrant"})
     closed_way(9, LAT + 14 * D, LNG, building="roof", name="Esso canopy")  # a roof: left out
+    # Samuel Lewis Buildings, as OSM has it: blocks with one address and no
+    # names, told apart by their flat numbers.
+    lewis = {"addr:housenumber": "280", "addr:street": "Liverpool Road", "addr:postcode": "N1 1LH"}
+    for i, flats in enumerate(("101-148", "201-246", "301-345")):
+        closed_way(20 + i, LAT + (20 + 2 * i) * D, LNG, building="apartments", **lewis, **{"addr:flats": flats})
+    # Two unnamed blocks with the same flat numbers, 90 m apart: both real.
+    for i in range(2):
+        closed_way(30 + i, LAT + (30 + 2 * i) * D, LNG, building="yes", **{"addr:flats": "1-9", "addr:street": "Essex Road"})
+    # Neighbouring blocks that share a name.
+    for i, flats in enumerate(("37-64", "137 – 156")):
+        closed_way(40 + i, LAT + (40 + 2 * i) * D, LNG, building="apartments", **{"addr:housename": "Cluse Court", "addr:flats": flats})
+    closed_way(45, LAT + 50 * D, LNG, building="apartments", name="Cranworth House", **{"addr:flats": "1-25"})
+    closed_way(46, LAT + 52 * D, LNG, building="apartments", **{"addr:flats": "ask at desk"})  # not numbers: left out
+    closed_way(47, LAT + 54 * D, LNG, building="garages", **{"addr:flats": "61-70"})  # no homes: left out
     # Barnet: unnamed houses with OSM addresses, 1-11 Addison Way, which place
     # the council's "Addison Way 1-11" (extra_places.py). One is a node.
     for i, n in enumerate(range(1, 11)):
@@ -220,3 +234,33 @@ def test_council_estates_are_added(places):
     row = places["Abersham Road Estate"]
     assert row[2:4] == ["Housing estate", "housing"]
     assert extract_places.BOROUGHS[int(row[4])] == "Hackney"
+
+
+def test_unnamed_blocks_are_called_by_their_flat_numbers(places):
+    for i, flats in enumerate(("101-148", "201-246", "301-345")):
+        row = places[f"Flats {flats}"]
+        assert row[2:4] == ["Block of flats", "housing"]
+        assert row[7] == "280 Liverpool Road, N1 1LH"
+        assert LAT + (20 + 2 * i) * D <= int(row[5]) / 1e5 <= LAT + (21 + 2 * i) * D  # on its own block
+
+
+def test_two_blocks_with_the_same_flat_numbers_both_stay(rows):
+    assert sum(1 for r in rows if r[0] == "Flats 1-9") == 2
+
+
+def test_neighbouring_blocks_with_one_name_each_get_their_flats(places):
+    assert places["Cluse Court, flats 37-64"][1] == "Cluse Court"
+    assert "Cluse Court, flats 137-156" in places
+    assert "Cluse Court" not in places
+    # The only one of its name keeps it.
+    assert "Cranworth House" in places
+
+
+def test_flat_numbers_that_cannot_be_read_are_left_out(places):
+    assert not any("61-70" in name or "desk" in name for name in places)
+    flats = lambda v: extract_places.flats_of({"building": "apartments", "addr:flats": v})
+    assert flats("1-9;12") == "1-9, 12"
+    assert flats("4A-4C") == "4A-4C"
+    assert flats("48-1") == ""
+    assert flats("1-9; ground floor") == ""
+    assert extract_places.flats_name(flats("7")) == "Flat 7"
