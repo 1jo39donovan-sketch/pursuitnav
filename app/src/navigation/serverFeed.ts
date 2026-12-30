@@ -144,12 +144,12 @@ export function feedNote(feed: PursuitFeed, now: number): FeedNote | null {
   if (feed.trouble === "no-signal") return { title: "NO SIGNAL", text: `No connection: ${then}` };
   if (feed.trouble === "no-answer") return { title: "NO ANSWER", text: `The server isn’t answering: ${then}` };
   if (feed.outside) {
-    return { title: null, text: "Outside the area BlueRoute has road data for: road, limit and junction show “—”." };
+    return { title: null, text: "Outside the area BlueRoute covers: road, limit and junction show “—”." };
   }
   // Just opened: the first answer is on its way.
   if (!shown && !feed.asked) return { title: null, text: "Finding the road…" };
   if (!shown) {
-    return { title: null, text: "Road, limit and junction need the BlueRoute server. Showing “—” until it answers." };
+    return { title: null, text: "Road, limit and junction need the BlueRoute server." };
   }
   return null;
 }

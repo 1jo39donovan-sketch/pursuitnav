@@ -33,7 +33,7 @@ export function locateRow(
   }
   if (waited > NO_ANSWER_SHOWN_MS) return { text: null, tone: "normal", canLocate: true, button: "Locate" };
   return {
-    text: "No answer: BlueRoute may not be open on their phone. Try the radio.",
+    text: "No answer: BlueRoute may be closed on their phone.",
     tone: "warn",
     canLocate: true,
     button: "Locate",

@@ -27,8 +27,8 @@ const onIphone = () => Platform.OS === "ios" || (Platform.OS === "web" && /iPhon
 /** Where to download a natural British voice, for this phone. */
 const naturalSteps = () =>
   onIphone()
-    ? "iPhone Settings → Accessibility → Spoken Content → Voices → English → English (UK), then download a Premium voice (or Enhanced)."
-    : "Android Settings → Text-to-speech output → Speech Services by Google → Install voice data → English (United Kingdom), then pick a higher-quality voice.";
+    ? "Settings → Accessibility → Spoken Content → Voices → English (UK), then a Premium or Enhanced voice."
+    : "Settings → Text-to-speech output → Speech Services by Google → Install voice data → English (United Kingdom).";
 
 export function VoiceSettings({ onChange }: { onChange?: () => void }) {
   const styles = useTextStyles(baseStyles);
@@ -63,7 +63,7 @@ export function VoiceSettings({ onChange }: { onChange?: () => void }) {
     <View style={styles.field}>
       <Text style={styles.label}>Phone voice (when a recording isn’t available)</Text>
       {voices && voices.length === 0 ? (
-        <Text style={styles.meta}>This phone didn’t list its voices: its default voice is used.</Text>
+        <Text style={styles.meta}>Using this phone’s default voice.</Text>
       ) : (
         <View style={styles.chips}>
           {chip("best", "Best on this phone", current === null, () => {
@@ -95,16 +95,15 @@ export function VoiceSettings({ onChange }: { onChange?: () => void }) {
       <Button label={test === "speaking" ? "Speaking…" : "Test voice"} onPress={() => testVoice(setTest)} />
       {test === "silent" && (
         <Text style={[styles.meta, styles.warn]} accessibilityLiveRegion="polite">
-          No sound started. Turn the volume up and the silent switch off, then try again. In a browser, tap the page
-          once first: some browsers only speak after a tap.
+          No sound. Turn the volume up and the silent switch off, then try again. In a browser, tap the page first.
         </Text>
       )}
       {test === "done" && <Text style={styles.meta}>Did you hear it? If not, check the volume.</Text>}
       {/* Only the phone's basic voice (9 Nov: "Daniel" sounded like a robot): say so plainly, with the free fix. */}
       {voices && voices.length > 0 && !hasNaturalVoice(voices) ? (
         <Text style={[styles.meta, styles.warn]}>
-          This phone only has a basic voice ({voices[0]!.name}), which can sound robotic. A natural one is free: {naturalSteps()}{" "}
-          It’s about 100–200 MB, so use Wi-Fi. BlueRoute uses it by itself once it’s downloaded.
+          This phone only has a basic voice ({voices[0]!.name}). For a natural one, free (about 100–200 MB):
+          {naturalSteps()}
         </Text>
       ) : (
         <Text style={styles.meta}>More natural voices are free: {naturalSteps()}</Text>

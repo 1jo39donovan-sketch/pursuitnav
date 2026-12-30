@@ -100,13 +100,12 @@ export default function PursuitRecordScreen() {
           </View>
         ))}
         <Text style={styles.hint}>
-          {record.points.length} points, about every 2 seconds. Every point is in the CSV file.
+          {record.points.length} points, all in the CSV file.
         </Text>
 
         <Text style={styles.section}>Share or delete</Text>
         <Text style={styles.hint}>
-          Opens your phone’s share sheet, for example to email it to your work address. Nothing is sent unless you
-          choose where.
+          Nothing is sent until you choose where.
         </Text>
         <View style={styles.buttons}>
           <Pressable accessibilityRole="button" onPress={() => share("text")} style={styles.button}>

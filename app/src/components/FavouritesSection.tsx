@@ -28,7 +28,7 @@ export function FavouritesSection() {
   if (favourites.length === 0) {
     return (
       <Text style={styles.meta}>
-        None yet. Star a place in Search (☆ on the place or its route) and it shows here and at the top of Search.
+        None yet. Tap ☆ on a place in Search.
       </Text>
     );
   }

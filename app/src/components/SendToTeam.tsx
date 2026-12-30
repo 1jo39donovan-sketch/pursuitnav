@@ -1,6 +1,6 @@
 // Sending a team message: a place to go or a caution (from a place picked on
 // the map or searched for), or a note. To one callsign or everyone. Says
-// plainly who can read it, how long it lasts, and that it's no radio.
+// plainly who can read it, how long it lasts, and that it may not arrive.
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -74,14 +74,14 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
           <Text style={styles.title}>Send to the team</Text>
           {/* Not in a team: said plainly, before anything is filled in (UX31). */}
           {!team.code && (
-            <Text style={styles.errorBig}>Start or join a team to send this to the team: Session → Team.</Text>
+            <Text style={styles.errorBig}>You’re not in a team: start or join one in Session → Team.</Text>
           )}
           {/* It goes out under your callsign, so you must have one. */}
           {hasCallsign ? (
             <Text style={styles.from}>From {callsign.trim()}</Text>
           ) : (
             <>
-              <Text style={styles.errorBig}>Put your callsign in first: messages go out under it.</Text>
+              <Text style={styles.errorBig}>Put your callsign in first.</Text>
               <TextInput
                 accessibilityLabel="Your callsign"
                 value={callsign}
@@ -123,8 +123,7 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
                 )}
               </View>
               <Text style={styles.small}>
-                The whole team is invited. Units who join share their position while searching, and the roads they
-                drive inside the circle are coloured by how long ago.
+                Invites the whole team. Units who join share their position while searching.
               </Text>
             </>
           ) : (
@@ -157,9 +156,8 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
             style={styles.input}
           />
           <Text style={styles.small}>
-            Everyone with the team code can read it. Encrypted on this device: the BlueRoute server can’t read it, and
-            deletes it within 12 hours. You’re responsible for what you send: only send what your organisation allows on this
-            app. Not for anything urgent: messages can be late or not arrive. Use your radio.
+            Everyone with the team code can read it. Encrypted, and deleted within 12 hours. Only send what your
+            organisation allows. Not for anything urgent: it can be late or not arrive.
           </Text>
           {state.status === "error" && <Text style={styles.error}>{state.error}</Text>}
           {state.status === "sent" && <Text style={styles.sent}>Sent.</Text>}

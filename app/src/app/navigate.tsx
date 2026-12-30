@@ -719,8 +719,8 @@ export default function NavigateScreen() {
         <View style={styles.focusTip}>
           <Text style={styles.focusTipText}>
             {Platform.OS === "android"
-              ? "Tip: turn on Do Not Disturb (or Driving mode) so notifications don’t cover your directions."
-              : "Tip: turn on Driving Focus (Control Centre → Focus) so notifications don’t cover your directions."}
+              ? "Tip: Do Not Disturb stops notifications covering your directions."
+              : "Tip: Driving Focus (Control Centre → Focus) stops notifications covering your directions."}
           </Text>
           <Pressable accessibilityRole="button" onPress={closeFocusTip} hitSlop={10} style={styles.focusTipOk}>
             <Text style={styles.focusTipOkText}>OK</Text>

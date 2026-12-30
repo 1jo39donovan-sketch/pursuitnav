@@ -237,7 +237,7 @@ const SHARE_EVERY_MS = 15_000;
 const SIGNAL_WORDS: Record<SignalKind, { ok: string; failed: string }> = {
   locate: { ok: "Locate sent", failed: "Locate not confirmed" },
   located: { ok: "Position sent", failed: "Position not confirmed" },
-  emer: { ok: "EMER sent", failed: "EMER not confirmed: use your radio" },
+  emer: { ok: "EMER sent", failed: "EMER not confirmed: it may not have reached the team" },
   "emer-end": { ok: "EMER stood down", failed: "Stand-down not confirmed: try again" },
   responding: { ok: "Marked as responding", failed: "Responding not confirmed" },
   "emer-seen": { ok: "Marked as seen", failed: "Seen not confirmed" },
@@ -926,7 +926,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [code, follow, setEarlier]);
 
   // A Go here or Caution to one callsign that hasn't been confirmed in time:
-  // the sender is told once, so they can check by radio.
+  // the sender is told once.
   useEffect(() => {
     const check = () => {
       const now = Date.now();
@@ -939,7 +939,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         setNotices((n) => [
           {
             id: `unconfirmed:${m.id}`,
-            text: `${m.toCs ?? "They"} hasn't confirmed your ${what}${m.place ? ` (${m.place.label})` : ""}. Check by radio.`,
+            text: `${m.toCs ?? "They"} hasn't confirmed your ${what}${m.place ? ` (${m.place.label})` : ""}.`,
             at: now,
             kind: "info",
           },
@@ -1046,7 +1046,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         if (!(err instanceof TeamError && err.unsure)) throw err;
         await refreshNow.current();
         await post().catch(() => {
-          throw new TeamError("Received not sent. Try again, or confirm by radio.");
+          throw new TeamError("Received not sent. Try again.");
         });
       }
       // Shown at once; the next check brings the server's copy.

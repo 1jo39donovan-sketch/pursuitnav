@@ -16,7 +16,7 @@ vi.mock("../../config", () => ({ API_URL: "https://example.test" }));
 const settle = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
-const words = { ok: "EMER sent", failed: "EMER not confirmed: use your radio" };
+const words = { ok: "EMER sent", failed: "EMER not confirmed: it may not have reached the team" };
 const never = () => new Promise<never>(() => {});
 
 describe("on a locked phone with no positions coming", () => {

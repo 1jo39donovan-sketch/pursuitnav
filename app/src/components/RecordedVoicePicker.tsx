@@ -49,12 +49,11 @@ export function RecordedVoicePicker() {
       />
       {sample === "failed" && (
         <Text style={styles.warn} accessibilityLiveRegion="polite">
-          The sample didn’t play. Check the volume; prompts still use the phone’s voice if a recording won’t play.
+          The sample didn’t play. Check the volume.
         </Text>
       )}
       <Text style={styles.meta}>
-        Used for EMER callsigns and fixed prompts such as “Turn left now” and “Re-routing”. Road names and distances
-        are still said by the phone’s voice.
+        For EMER callsigns and set phrases. The phone’s voice says road names and distances.
       </Text>
     </View>
   );

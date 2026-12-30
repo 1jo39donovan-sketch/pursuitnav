@@ -82,7 +82,7 @@ export function SetupFlow() {
   switch (step) {
     case "service":
       title = "Which service are you?";
-      lead = "It decides the vehicles offered, and whether Pursuit is shown.";
+      lead = "Sets your vehicles, and whether Pursuit is shown.";
       body = SERVICES.map((s) =>
         big(s.label, () => {
           session.setService(s.id);
@@ -160,15 +160,15 @@ export function SetupFlow() {
             setDesk(true);
             team.setPolicy("never");
             setStep("callsign");
-          }, { on: desk, detail: "Control room or office PC: no vehicle, and your position isn’t shared with a team" })}
+          }, { on: desk, detail: "No vehicle, and your position isn’t shared with a team" })}
         </>
       );
       break;
     case "callsign":
       title = "Your callsign";
       lead = desk
-        ? "Messages you send to crews go out under it, e.g. CONTROL-2. You can add it later on Session."
-        : "Optional. Shown at the top of the app; never sent anywhere.";
+        ? "Shown on messages you send, e.g. CONTROL-2."
+        : "Optional. Your team sees it if you join one.";
       body = (
         <TextInput
           accessibilityLabel="Callsign"
@@ -188,7 +188,7 @@ export function SetupFlow() {
     case "blueLight":
       title = "Blue-light routes";
       lead =
-        "Beside every standard route, a quicker one through bus gates and turn restrictions, when it saves time. Each restriction it uses is listed, and you choose. Only for drivers entitled to use them, on an authorised call.";
+        "A quicker route beside the standard one, through bus gates and turn restrictions. Each is listed, and you choose. Only for drivers entitled to use them, on an authorised call.";
       body = (
         <View style={styles.switchRow}>
           <Text style={styles.switchLabel} nativeID="setup-blue-label">
@@ -238,7 +238,7 @@ export function SetupFlow() {
       <Pressable accessibilityRole="button" onPress={tryDemo} hitSlop={8} style={styles.demo}>
         <Text style={styles.demoText}>Just looking? Try the demo drive</Text>
       </Pressable>
-      <Text style={styles.small}>Everything here can be changed later, in Account or on Session.</Text>
+      <Text style={styles.small}>You can change all of this later.</Text>
     </View>
   );
 }

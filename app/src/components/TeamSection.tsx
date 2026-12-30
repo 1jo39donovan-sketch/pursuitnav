@@ -24,8 +24,8 @@ const STATUS: Record<string, string> = {
   connecting: "Connecting…",
   live: "Live: sharing every 15 seconds",
   offline: "No signal: will share again when it's back",
-  notfound: "Team not found. Check the code with whoever started it: it shows here once they share.",
-  ended: "Couldn't rejoin your team. If its code was changed, ask for the new one. Or tap to retry.",
+  notfound: "Team not found. Check the code with whoever started it.",
+  ended: "Couldn't rejoin your team. Tap to retry, or ask for the new code.",
 };
 
 /** The message sent with the code. Pasting all of it into Join works too. */
@@ -82,13 +82,11 @@ export function TeamSection() {
       <View style={styles.field}>
         {team.teamEnded && (
           <Text style={styles.error}>
-            Your last team ended 12 hours after it started. Everything shared in it has been deleted from this phone and
-            the server. Start or join a new one.
+            Your last team ended after 12 hours, and everything shared in it has been deleted.
           </Text>
         )}
         <Text style={styles.meta}>
-          On a job with others? See each other on the map, and follow a colleague’s way in to somewhere hard to find.
-          A team lasts 12 hours from when it’s started.
+          See each other on the map, send messages and EMERs, and follow a colleague’s way in. A team lasts 12 hours.
         </Text>
         {joining ? (
           <View style={styles.joinRow}>
@@ -119,10 +117,9 @@ export function TeamSection() {
         )}
         <Text style={styles.small}>
           {Platform.OS !== "web"
-            ? "Shares while BlueRoute is open or you’re signed on (on duty, with the screen locked too)."
+            ? "Shares while BlueRoute is open, or signed on with the screen locked."
             : "Shares only while BlueRoute is open."}{" "}
-          Positions are encrypted on your phone; the server can’t read them. Not an official system: follow your
-          organisation’s policy, and use your radio.
+          Positions are encrypted. Not an official system: follow your organisation’s policy.
         </Text>
       </View>
     );
@@ -233,8 +230,8 @@ export function TeamSection() {
       )}
       {error && <Text style={styles.error}>{error}</Text>}
       <Text style={styles.small}>
-        Follow in drives you to the nearest point of the way they came, then along it. It may use bus lanes or ignore
-        turn bans as they did; each one is listed. It won’t follow them the wrong way down a one-way street.
+        Follow in takes you along the way they came. It may use bus lanes or banned turns as they did: each is listed.
+        Never the wrong way down a one-way street.
       </Text>
     </View>
   );
@@ -261,7 +258,7 @@ function TeamPhones() {
       await team.changeCode(remove);
       setSaid({
         ok: true,
-        text: `${remove ? `${remove.callsign} removed. ` : ""}The team has a new code, shown above. Colleagues move to it by themselves; anyone who doesn’t appear again in a minute or two needs the new code from you.`,
+        text: `${remove ? `${remove.callsign} removed. ` : ""}New code shown above. Colleagues move to it by themselves: give it to anyone who isn’t back in a minute or two.`,
       });
     } catch (e) {
       setSaid({ ok: false, text: (e as Error).message });
@@ -273,9 +270,8 @@ function TeamPhones() {
   const confirm = (what: string, label: string, go: () => void) => (
     <View style={styles.settings}>
       <Text style={styles.meta}>
-        {what} The code changes and the old one stops working. Everyone else moves to the new code by themselves, and
-        live EMERs and messages carry on. A phone on an older version of BlueRoute, or closed for a while, may need the
-        new code from you.
+        {what} The old code stops working and everyone else moves to the new one by themselves. A phone that’s been
+        closed may need it from you.
       </Text>
       <View style={styles.row}>
         <Button label={busy ? "Changing…" : label} variant="danger" onPress={go} />
@@ -288,7 +284,7 @@ function TeamPhones() {
       {team.unknownPhones === 1 ? "1 phone" : `${team.unknownPhones} phones`} in the team can’t be named.{" "}
       {team.lead
         ? "Change the team code to leave it out."
-        : "Tell whoever started the team: they can change the team code to leave it out."}
+        : "Whoever started the team can change the code to leave it out."}
     </Text>
   );
   if (!team.lead) return unknown || null;
@@ -333,7 +329,7 @@ function ReceivedLine({ m }: { m: TeamMessage }) {
   const state = ackState(m, team.receipts, now);
   if (!state) return null;
   if (state.overdue) {
-    return <Text style={styles.error}>{`Not confirmed by ${m.toCs ?? "them"}: check by radio`}</Text>;
+    return <Text style={styles.error}>{`Not confirmed by ${m.toCs ?? "them"}`}</Text>;
   }
   if (state.confirmedBy.length) return <Text style={styles.small}>{`Received ✓ ${state.confirmedBy.join(", ")}`}</Text>;
   return <Text style={styles.small}>{m.to ? `Waiting for ${m.toCs ?? "them"} to confirm` : "No one has confirmed yet"}</Text>;
@@ -351,7 +347,7 @@ function TeamMessages() {
       <Text style={styles.label}>Team messages</Text>
       {team.messages.length === 0 ? (
         <Text style={styles.meta}>
-          None. Send a place to go or a caution from the map or Search (Send to team), or a note here.
+          None. Send a note here, or a place or caution from Search.
         </Text>
       ) : (
         team.messages.map((m) => (
@@ -437,7 +433,7 @@ export function ShareSettings() {
           <Text style={styles.toggleName} nativeID="battery-label">
             Battery saver
           </Text>
-          <Text style={styles.meta}>Shares only while navigating, and once a minute when you’re standing still.</Text>
+          <Text style={styles.meta}>Shares only while navigating.</Text>
         </View>
         <Switch
           accessibilityLabelledBy="battery-label"
@@ -452,8 +448,8 @@ export function ShareSettings() {
             Allow Locate
           </Text>
           <Text style={styles.meta}>
-            On: anyone in your team can ask your phone for its position now, whatever you chose above. You’re told each
-            time. Never while you’re signed off; at a police station it says so instead of giving the spot.
+            Anyone in your team can ask where you are now, whatever you chose above. You’re told each time. Never
+            while signed off; at a police station it says only that.
           </Text>
         </View>
         <Switch
@@ -469,8 +465,7 @@ export function ShareSettings() {
             Share at police stations
           </Text>
           <Text style={styles.meta}>
-            Off: at a police station (public OpenStreetMap locations) you’re hidden from the team, and your drive there
-            isn’t kept.
+            Off: you’re hidden at police stations, and your drive there isn’t kept.
           </Text>
         </View>
         <Switch

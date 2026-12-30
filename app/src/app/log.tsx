@@ -90,14 +90,13 @@ export default function LogScreen() {
             )}
             <Text style={styles.title}>Search log</Text>
             <Text style={styles.hint}>
-              Every address searched and route picked, kept on this phone so you can refer back. Never cleared
-              automatically.
+              Kept on this phone until you delete it.
             </Text>
           </View>
         }
         renderSectionHeader={({ section }) => <Text style={styles.day}>{section.title}</Text>}
         renderItem={({ item }) => <Entry entry={item} />}
-        ListEmptyComponent={<Text style={styles.empty}>Nothing logged yet. Searches appear here once you pick a destination.</Text>}
+        ListEmptyComponent={<Text style={styles.empty}>Nothing logged yet.</Text>}
         ListFooterComponent={
           entries.length > 0 ? (
             <View style={styles.footer}>

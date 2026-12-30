@@ -72,6 +72,6 @@ describe("with the screen locked", () => {
   it("says Android carries on while signed on, and other phones don't", () => {
     expect(lockedLine("android")).toContain("on duty");
     expect(lockedLine("ios")).toContain("Signed on, it carries on with the screen locked");
-    expect(lockedLine("web")).toBe("Only while BlueRoute is open: a locked phone shares nothing.");
+    expect(lockedLine("web")).toBe("A locked phone shares nothing.");
   });
 });
