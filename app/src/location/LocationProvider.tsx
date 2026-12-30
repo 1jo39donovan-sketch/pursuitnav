@@ -56,6 +56,9 @@ interface LocationState {
   requestPermission: () => Promise<void>;
 }
 
+/** How often to look again while the phone's location is switched off and the app is open. */
+const SERVICES_CHECK_MS = 5000;
+
 const LocationContext = createContext<LocationState | null>(null);
 
 /**
@@ -161,6 +164,16 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       stopWatching();
     };
   }, [simulated, refresh, stopWatching]);
+
+  // Location switched back on from the phone's quick settings, which doesn't
+  // count as leaving the app: an EMER may be waiting for its position.
+  useEffect(() => {
+    if (simulated || status !== "services-off") return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") refresh(false).catch(() => {});
+    }, SERVICES_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [simulated, status, refresh]);
 
   // The compass, only while there's permission and no direction of travel
   // yet to go on: it costs battery, and once moving GPS says which way.
