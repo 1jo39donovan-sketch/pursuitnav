@@ -14,7 +14,8 @@ For a force's IT security team, data protection officer (DPO) or information man
 | Where data lives | Searches, the log, settings and saved spots stay on the phone. The server keeps no positions, addresses or request logs |
 | Server | One virtual server at Hetzner (EU: Germany or Finland), run by OPSVALE LTD. HTTPS only |
 | Team sessions | Opt-in. End-to-end encrypted (XChaCha20-Poly1305) with a key from the team code. The server holds only sealed data, in memory, with a saved copy on its own disk so a restart doesn't break up a team; deleted when the team ends (12 hours at most) |
-| Background location | None. Location is used only while the app is open. On Android, a foreground service ("BlueRoute: directions on") keeps GPS and voice running while navigating or in Pursuit, and stops with them |
+| Background location | No "all the time" permission. While navigating, in a pursuit, or signed on in a team, the phone apps keep using location with the screen locked: Android shows a notification, iPhone its location indicator. It stops when the user finishes, signs off or closes the app |
+| Push notifications | iPhone only, for an EMER while signed on in a team, if the user allows them. Sent through Apple with fixed wording: no callsign, place or team |
 | Platforms | Android app (`com.blueroute.patrol`: a test APK now, Google Play once OPSVALE's developer account exists); iPhone app (same ID: built and checked weekly, App Store once the Apple account exists); web app at https://bluerouteapp.com/app for desks |
 | Certifications | **None yet.** Cyber Essentials is planned (see "Not in place yet") |
 
@@ -23,7 +24,8 @@ For a force's IT security team, data protection officer (DPO) or information man
 | Permission | Why | When |
 |---|---|---|
 | Location while in use (precise) | Routes start from where the crew is; Pursuit shows the road, speed and limit | Asked after the crew accepts the terms on first launch |
-| Android foreground service (location) | Keeps directions and voice going with the screen locked, during navigation and Pursuit only | Shown as a notification while running |
+| Android foreground service (location) | Keeps directions, voice and (signed on in a team) team alerts going with the screen locked | Shown as a notification while running |
+| Notifications | Android: shows that notification. iPhone: an EMER can reach a phone with BlueRoute closed | The first time it runs with the screen off (Android 13 or later); on signing on in a team (iPhone) |
 
 It does **not** ask for background ("all the time") location, contacts, camera, microphone, photos, calendar or notifications for marketing.
 

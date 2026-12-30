@@ -13,7 +13,7 @@ const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
 // The terms' date. Change TERMS_VERSION in app/src/legal/termsState.ts with it, so crews agree again.
 const UPDATED = "4 December 2026";
 /** The privacy policy's own date: it can change without crews agreeing to the terms again. */
-const PRIVACY_UPDATED = "29 December 2026";
+const PRIVACY_UPDATED = "30 December 2026";
 
 function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -119,7 +119,7 @@ ${COMPANY}</p>
 has no database of users. Connections use HTTPS.</p>
 
 <h2>Team sessions (only if you start or join one)</h2>
-<p>In a team, while BlueRoute is open (on Android, also with the screen locked while you’re signed on: see “Location
+<p>In a team, while BlueRoute is open (in the phone apps, also with the screen locked while you’re signed on: see “Location
 permission”), your phone shares your callsign, position (and how accurate it is) and the way you’ve
 driven in the last two hours with the others in the team, every 15 seconds. It’s encrypted on your phone with a key that’s part of the team
 code and is never sent to the server, so the server holds only data it can’t read. It keeps that in memory, with a copy
@@ -127,11 +127,11 @@ of the same sealed data on its own disk so that restarting the server doesn’t 
 sent anywhere else. It drops your entry when you leave, and ends the team 12 hours after it was started, deleting
 everything shared in it, the saved copy included: positions, drives, messages, Locates, EMERs and area searches. Its code can’t be used again.
 Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
-<p>You choose when it shares (Account → Location sharing): always (while BlueRoute is open, or signed on on Android), only while navigating, or only once
+<p>You choose when it shares (Account → Location sharing): always (while BlueRoute is open, or you’re signed on in the phone app), only while navigating, or only once
 you’re within 150 m of where you navigated to. Battery saver shares only while navigating, and less often when you’re
 standing still. <strong>Sign off</strong>, at the top of Session, stops all sharing at once until you sign on again. At a police station (public locations from OpenStreetMap) you’re hidden from the team and your drive
 there isn’t kept, unless you turn on sharing there. When you’re not sharing, your position isn’t sent and you drop off
-the others’ maps and team list. Nothing is shared while BlueRoute isn’t open on screen.</p>
+the others’ maps and team list. Nothing is shared once BlueRoute is closed.</p>
 
 <h2>Team messages (only in a team)</h2>
 <p>Anyone in a team can send a place to go, a caution or a short note to one callsign or to the whole team. A message
@@ -158,8 +158,15 @@ asked. It never answers while you’re signed off or with Locate turned off (Acc
 station, unless you share there, it says only that you’re at a police station.</p>
 <p><strong>EMER.</strong> Anyone in a team can send an emergency location to the whole team: their own position, a
 colleague’s last shared position, or a place. Everyone in the team sees it until someone stands it down or an hour
-passes. EMER is not an emergency service: it only reaches team phones with BlueRoute open, and can be late. Always use
-your radio.</p>
+passes. EMER is not an emergency service: it can be late, or not arrive at all. Always use your radio.</p>
+<p><strong>Push alerts (iPhone).</strong> If you allow notifications, an EMER also sends a notification to your iPhone
+while you’re signed on in the team, so it can reach you when BlueRoute is closed. For this, Apple gives your phone a
+push token, an ID for BlueRoute on that phone, and the app gives it to our server, which keeps it with your place in
+the team. The server deletes it when you sign off, leave the team or the team ends, 12 hours at most; if your phone has
+no signal when you sign off, when the team ends. The sender’s phone tells the server that the message should alert the team, so the server learns that an alert was
+sent and by which random member ID, but not what it says. The notification goes through Apple and always says the same:
+“Team alert: open BlueRoute”, with no callsign, place or team. Apple handles it under its own privacy policy. To stop
+these, turn off BlueRoute’s notifications in your iPhone’s Settings.</p>
 <p><strong>Area searches.</strong> When you join an area search, your position and the times of the roads you drive
 are shared with the team while you’re in it, whatever you chose for sharing, so everyone can see which roads have been
 searched. Leave the search, or sign off, to stop.</p>
@@ -233,15 +240,18 @@ be disclosable: follow your organisation's policy on using and keeping it.</p>
 
 <h2>Location permission</h2>
 <p>The app asks for your location only while you’re using it, to give journey times and directions from where you
-are. On Android, while directions are on or after you tap Start pursuit, it keeps directions and voice going if the
-screen locks or you switch app, and shows a “BlueRoute: directions on” notification while it does; that stops when you
+are. In the phone apps, while directions are on or after you tap Start pursuit, it keeps directions and voice going if the
+screen locks or you switch app. While it does, Android shows a “BlueRoute: directions on” notification, and iPhone
+shows that BlueRoute is using your location; that stops when you
 finish directions, tap End pursuit or close the app. Opening the Pursuit tab alone doesn’t start it.</p>
-<p><strong>On duty (Android).</strong> While you’re signed on in a team, the app also keeps running with the screen
-locked, and shows a “BlueRoute: on duty” notification all the time it does. While it shows, your phone keeps checking
+<p><strong>On duty.</strong> While you’re signed on in a team, the phone apps also keep running with the screen
+locked, using your location. Android shows a “BlueRoute: on duty” notification all the time it does, and iPhone shows
+that BlueRoute is using your location. While you’re on duty, your phone keeps checking
 the team, so an EMER still sounds and a Locate is still answered, and it shares your position with the team exactly as
 your sharing choice says, with the screen locked too. That’s the same data, sent to the same team, as with the app open:
 nothing more is collected or kept. It stops when you sign off, leave the team, the team ends, or you close the app.
-On iPhone and in a browser, a locked phone shares nothing and doesn’t hear the team.</p>
+iPhone versions from before this was added, and the web app, share nothing while the phone is locked and don’t hear
+the team.</p>
 <p>On Android 13 and later, the first time the app runs with the screen off it asks to show notifications, so these
 notices can appear. The app never asks for location “all the time”, and doesn’t use location at any other time.</p>
 
@@ -354,7 +364,7 @@ don’t agree, don’t use it.</p>
     results from police or other official systems, or anything your service treats as sensitive, unless your service
     has authorised you to.</li>
   <li>Team messages are not an emergency, command or officer-safety system. They can arrive late, out of order or not
-    at all, and only reach a phone while BlueRoute is open. Never rely on them for anything urgent: use your radio and
+    at all, and may not reach a phone that’s locked or has BlueRoute closed. Never rely on them for anything urgent: use your radio and
     your control room.</li>
   <li>Everyone with the team code can read every team message, whoever it’s addressed to. Share the code only with
     colleagues on the job.</li>

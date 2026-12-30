@@ -69,7 +69,7 @@ export function routeTo(place: MessagePlace, from: string, note?: string) {
   });
 }
 
-const RADIO = "Use your radio first: EMER only reaches team phones with BlueRoute open.";
+const RADIO = "Use your radio first: EMER may not reach a phone that has BlueRoute closed.";
 
 /** Lists longer than this start folded: a team can have many callsigns (4 Dec). */
 export const FOLD_OVER = 3;
@@ -260,7 +260,7 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
         <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
           <Text style={styles.sheetTitle}>Send EMER to the team</Text>
           <Text style={styles.meta}>
-            Officers need urgent assistance. Every team phone with BlueRoute open gets an alert and a route. {RADIO}
+            Officers need urgent assistance. Team phones with BlueRoute open or signed on get an alert and a route. {RADIO}
           </Text>
           {!team.code && <Text style={styles.warn}>You’re not in a team: start or join one in Session → Team.</Text>}
           {option("me", "On me", fix ? "Your position now" : "No position yet", !fix)}
