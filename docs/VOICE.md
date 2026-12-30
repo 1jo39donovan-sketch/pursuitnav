@@ -15,7 +15,7 @@ The v4 clips, approved by ear, fix the levels and have 5 ms fades built in. Play
 - **Web app:** every word of a prompt is scheduled up front with Web Audio, sample-accurate. Chromium honours the files' trim data and decodes exactly the listed lengths; a browser that keeps the padding has it cut off.
 - **Phone (30 Dec 2026):** the words are joined into one sound file first, exactly as the web app joins them, and one player plays it (`joinedClip.ts`, `joinPcm.ts`).
   - **Why:** with a player for each word, an iPhone took 0.27 to 0.65 s to start each one. In two screen recordings from build 9 every word was there in full, with that much silence before each, so callsigns came out in jumps.
-  - **Where the sound comes from:** a phone can't decode the clips' AAC for the app, so `emma.dat` and `george.dat` (2.5 and 2.9 MB) hold the same recordings as plain sound, cut to their exact lengths. `npm run clips:pack` writes them: run it after `npm run clips`.
+  - **Where the sound comes from:** a phone can't decode the clips' AAC for the app, so `emma.dat` and `george.dat` (2.5 and 2.9 MB) hold the same recordings as plain sound, cut to their exact lengths. `node scripts/pack-clips.mjs` writes them: run it after `npm run clips`.
   - **Files:** made the first time a prompt is said, kept for the last 40 prompts while the app is open, in the phone's cache. Names are numbers, never a callsign.
   - **If one can't be made** within 0.7 s, the words play one by one as before (`playWords`): each on its own player, started on a timer 5 ms before the last ends and ended by how far its player has got.
   - **If it stops getting anywhere** for 2.5 s (EMER) or 3 s, the phone's voice says the prompt.

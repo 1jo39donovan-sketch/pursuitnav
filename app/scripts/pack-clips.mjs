@@ -4,7 +4,9 @@
 // (src/navigation/joinedClip.ts). Each clip is cut to its exact length from
 // clip-lengths.json, 8-bit mu-law at 24 kHz, one after another in the order of
 // clipLengths.ts. Run after `npm run clips`. Needs ffmpeg.
-//   npm run clips:pack
+//   node scripts/pack-clips.mjs
+// Not a package.json script: any change to those changes the native fingerprint,
+// and phones would then need a new build instead of an update.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
