@@ -21,12 +21,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { boroughAt } from "../area/area";
 import { formatDistance } from "../format";
 import { distanceM } from "../geo";
 import { useLocation } from "../location/LocationProvider";
 import type { MessagePlace } from "../team/messages";
-import { emerHeadline, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
+import { placeNow } from "../team/placeNow";
+import { emerBlocked, emerHeadline, emerPlaceText, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
 import { ALREADY_ASKING, locateRow } from "../team/locateRow";
 import { failedText } from "../team/sendOnce";
 import { useSession } from "../session/SessionProvider";
@@ -44,16 +44,6 @@ import { useColors, useTextStyles } from "../textSize";
 import { Button } from "./Button";
 import { useNoTextSelect } from "./noSelect";
 import { ago, useNow } from "./TeamSection";
-
-/**
- * A place for a position, from what the phone knows by itself: "near <area>",
- * never raw coordinates (UX26). Nothing to wait for: an EMER or a search goes
- * at once, and its address follows (team/sendOnce.ts, sendThenAddress).
- */
-export function placeNow(lat: number, lng: number): MessagePlace {
-  const area = boroughAt(lat, lng);
-  return { lat, lng, label: area ? `near ${area}` : "near here" };
-}
 
 /** Opens Search with a route to a place (both routes, blue light too when it's on). */
 export function routeTo(place: MessagePlace, from: string, note?: string) {
@@ -142,18 +132,25 @@ export function HoldToSend({ label, onSend, disabled }: { label: string; onSend:
 
 // ---------- EMER on Session ----------
 
+const NO_POSITION_SENT = "EMER sent. Your position follows when there’s GPS.";
+
 export function EmerButton() {
   const styles = useTextStyles(baseStyles);
   const team = useTeam();
   const { fix } = useLocation();
   const [open, setOpen] = useState(false);
+  const { callsign } = useSession();
+  const blocked = emerBlocked(!!team.code, callsign);
   const [quick, setQuick] = useState<string | null>(null);
   const noSelect = useNoTextSelect();
   const progress = useState(() => new Animated.Value(0))[0];
   const quickSend = async () => {
-    if (!team.code) return setQuick("Join or start a team first: EMER goes to your team.");
-    if (!fix) return setQuick("No position yet: open EMER and pick a callsign or a place.");
+    if (blocked) return setQuick(`Not sent. ${blocked}.`);
     try {
+      if (!fix) {
+        await team.raiseEmer({});
+        return setQuick(NO_POSITION_SENT);
+      }
       await team.raiseEmer({ place: placeNow(fix.lat, fix.lng), lookUp: true, onCs: undefined, fixAt: fix.timestamp });
       setQuick("EMER sent on your position.");
     } catch (e) {
@@ -164,8 +161,12 @@ export function EmerButton() {
     <View style={styles.emerWrap}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="EMER: send an emergency location to the team. Tap for choices; press and hold 2 seconds to send on your own position."
-        onPress={() => setOpen(true)}
+        accessibilityLabel={
+          blocked
+            ? `EMER. ${blocked}`
+            : "EMER: send an emergency location to the team. Tap for choices; press and hold 2 seconds to send on your own position."
+        }
+        onPress={() => (blocked ? setQuick(`Not sent. ${blocked}.`) : setOpen(true))}
         onPressIn={() => Animated.timing(progress, { toValue: 1, duration: 2000, useNativeDriver: false }).start()}
         onPressOut={() => {
           progress.stopAnimation();
@@ -174,7 +175,7 @@ export function EmerButton() {
         delayLongPress={2000}
         onLongPress={() => void quickSend()}
         ref={noSelect}
-        style={styles.emerButton}
+        style={[styles.emerButton, blocked && styles.emerButtonOff]}
       >
         <Animated.View
           style={[
@@ -186,11 +187,11 @@ export function EmerButton() {
           EMER
         </Text>
         <Text style={styles.emerSub} selectable={false}>
-          Tap for choices · hold 2 s to send on you
+          {blocked ? blocked : "Tap for choices · hold 2 s to send on you"}
         </Text>
       </Pressable>
       {quick && (
-        <Text style={styles.meta} accessibilityRole="alert">
+        <Text style={blocked ? styles.warn : styles.meta} accessibilityRole="alert">
           {quick}
         </Text>
       )}
@@ -205,26 +206,32 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
   const styles = useTextStyles(baseStyles);
   const palette = useColors();
   const team = useTeam();
+  const { callsign } = useSession();
+  const blocked = emerBlocked(!!team.code, callsign);
   const { fix } = useLocation();
   const now = useNow();
   const [on, setOn] = useState<On>(place ? "place" : "me");
   const [who, setWho] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const [state, setState] = useState<{ status: "idle" | "sending" | "sent" | "error"; error?: string }>({
+  const [state, setState] = useState<{ status: "idle" | "sending" | "sent" | "error"; error?: string; note?: string }>({
     status: "idle",
   });
   const others = team.members.filter((m) => !m.me && m.callsign && m.callsign !== "No callsign");
   const picked = others.find((m) => m.memberId === who);
   const ready =
-    !!team.code &&
+    !blocked &&
     state.status !== "sending" &&
     state.status !== "sent" &&
-    (on === "me" ? !!fix : on === "callsign" ? !!picked : !!place);
+    (on === "me" || (on === "callsign" ? !!picked : !!place));
   const send = async () => {
     setState({ status: "sending" });
     try {
       if (on === "me" && fix) {
         await team.raiseEmer({ place: placeNow(fix.lat, fix.lng), lookUp: true, fixAt: fix.timestamp, text });
+      } else if (on === "me") {
+        await team.raiseEmer({ text });
+        // Left open: they need to read it.
+        return setState({ status: "sent", note: NO_POSITION_SENT });
       } else if (on === "callsign" && picked) {
         await team.raiseEmer({
           place: placeNow(picked.lat, picked.lng),
@@ -262,8 +269,8 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
           <Text style={styles.meta}>
             Officers need urgent assistance. Team phones with BlueRoute open or signed on get an alert and a route. {RADIO}
           </Text>
-          {!team.code && <Text style={styles.warn}>You’re not in a team: start or join one in Session → Team.</Text>}
-          {option("me", "On me", fix ? "Your position now" : "No position yet", !fix)}
+          {blocked && <Text style={styles.warn}>{blocked}.</Text>}
+          {option("me", "On me", fix ? "Your position now" : "No position yet: it follows")}
           {option(
             "callsign",
             "On a callsign",
@@ -306,7 +313,7 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
             style={styles.input}
           />
           {state.status === "sent" ? (
-            <Text style={styles.sent}>EMER sent to the team.</Text>
+            <Text style={styles.sent}>{state.note ?? "EMER sent to the team."}</Text>
           ) : (
             <HoldToSend
               label={state.status === "sending" ? "Sending…" : "Hold 2 seconds to send EMER"}
@@ -315,7 +322,7 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
             />
           )}
           {state.error && <Text style={styles.warn}>{state.error}</Text>}
-          <Button label="Cancel" onPress={onClose} />
+          <Button label={state.status === "sent" ? "Close" : "Cancel"} onPress={onClose} />
         </ScrollView>
       </View>
     </Modal>
@@ -561,7 +568,7 @@ function EmerRow({
     <View style={[styles.card, styles.emerCard]}>
       <Text style={styles.emerCardTitle}>EMER {e.who}</Text>
       <Text style={styles.metaLight}>
-        {e.emer.place?.label} · raised by {e.emer.cs} {ago(now - e.emer.at)}
+        {emerPlaceText(e.emer)} · raised by {e.emer.cs} {ago(now - e.emer.at)}
         {e.emer.text ? ` · “${e.emer.text}”` : ""}
       </Text>
       <Text style={styles.metaLight}>
@@ -578,11 +585,11 @@ function EmerRow({
         ) : (
           <>
             <Button
-              label={e.imResponding ? "Route there" : "Respond"}
+              label={e.imResponding && e.emer.place ? "Route there" : "Respond"}
               variant="primary"
               onPress={() => {
                 if (!e.imResponding) void team.respond(e.emer.id).catch((x: Error) => onError(x.message));
-                routeTo(e.emer.place!, `emer-${e.emer.id}`, `EMER ${e.who}`);
+                if (e.emer.place) routeTo(e.emer.place, `emer-${e.emer.id}`, `EMER ${e.who}`);
               }}
             />
             <Button label="Stand down…" onPress={onStandDown} />
@@ -708,7 +715,7 @@ export function TeamAlerts() {
                 EMER
               </Text>
               <Text style={styles.alertHeadline}>{emerHeadline(alert)}</Text>
-              <Text style={styles.alertText}>{alert.emer.place?.label}</Text>
+              <Text style={styles.alertText}>{emerPlaceText(alert.emer)}</Text>
               <Text style={styles.alertMeta}>
                 {[
                   fix && alert.emer.place ? formatDistance(distanceM(fix, alert.emer.place)) : null,
@@ -735,7 +742,7 @@ export function TeamAlerts() {
                       style={styles.alertSecondary}
                     >
                       <Text style={styles.alertSecondaryText}>
-                        EMER {e.who} · {e.emer.place?.label} ›
+                        EMER {e.who} · {emerPlaceText(e.emer)} ›
                       </Text>
                     </Pressable>
                   ))}
@@ -765,11 +772,11 @@ export function TeamAlerts() {
                       void team
                         .respond(alert.emer.id)
                         .catch((x: unknown) => team.notify(failedText("Responding", x, "Use your radio.")));
-                      routeTo(alert.emer.place!, `emer-${alert.emer.id}`, `EMER ${alert.who}`);
+                      if (alert.emer.place) routeTo(alert.emer.place, `emer-${alert.emer.id}`, `EMER ${alert.who}`);
                     }}
                     style={styles.alertPrimary}
                   >
-                    <Text style={styles.alertPrimaryText}>Respond: route there</Text>
+                    <Text style={styles.alertPrimaryText}>{alert.emer.place ? "Respond: route there" : "Respond"}</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
@@ -991,6 +998,8 @@ const baseStyles = StyleSheet.create({
     overflow: "hidden",
     paddingVertical: 10,
   },
+  // Not ready to use: outlined, not filled red.
+  emerButtonOff: { backgroundColor: "transparent", borderColor: colors.muted, borderStyle: "dashed" },
   emerTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 24, letterSpacing: 4 },
   emerSub: { color: "#ffb3ae", fontFamily: fonts.body, fontSize: 13 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },

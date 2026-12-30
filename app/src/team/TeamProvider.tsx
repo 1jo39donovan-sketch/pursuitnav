@@ -33,7 +33,7 @@ import {
 import { keepLinked } from "./instantLink";
 import { useDutyService } from "../location/drivingService";
 import { everyWithFixes, onTick, pauseWithFixes, stayAwake } from "../location/fixClock";
-import { deliverOnce, newRequestId, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
+import { deliverOnce, failedText, newRequestId, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
 import { ageText, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
@@ -73,6 +73,7 @@ import {
   type TeamMessage,
 } from "./messages";
 import { withoutBlocked } from "./moderation";
+import { placeNow } from "./placeNow";
 import { atPoliceStation, shareDecision, type SharePolicy } from "./sharePolicy";
 import {
   autoEndedText,
@@ -96,6 +97,7 @@ import {
   type SignalKind,
   type Freshness,
   withAddresses,
+  withPositions,
 } from "./signals";
 import { addFix, decodeTrack, encodeTimes, encodeTrack, withTimes, type TrackPoint } from "./track";
 import { fetchWhere } from "../api/where";
@@ -200,7 +202,8 @@ interface TeamValue {
   /** Live EMERs, newest first. */
   emers: EmerState[];
   /** Sent at once. `lookUp`: the place is a bare position, so its address follows as an update. */
-  raiseEmer: (e: { place: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) => Promise<void>;
+  /** Without a place: sent at once, and this phone's position follows when it has one. */
+  raiseEmer: (e: { place?: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) => Promise<void>;
   standDown: (emerId: string) => Promise<void>;
   respond: (emerId: string) => Promise<void>;
   /** EMERs this phone has seen and acknowledged (the alert is put away). */
@@ -422,6 +425,17 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // team, and actions sent but not yet confirmed (H1, stress test 4 Dec).
   const seenRids = useRef(new Set<string>());
   const pending = useRef(new Map<string, PendingAction>());
+  /** EMERs and searches not confirmed yet, each keeping a locked phone awake. */
+  const awakeFor = useRef(new Map<string, () => void>());
+  const letDoze = useCallback(() => {
+    for (const [rid, end] of awakeFor.current)
+      if (!pending.current.has(rid)) {
+        awakeFor.current.delete(rid);
+        end();
+      }
+  }, []);
+  /** An EMER sent before this phone had a position: it follows with the first one. */
+  const needsPosition = useRef<{ rid: string; raisedAt: number; text?: string } | null>(null);
   // Go here and Caution messages whose sender has been told they're unconfirmed.
   const chased = useRef(new Set<string>());
   // Share at the next check even if one went recently: remaking a team the
@@ -516,6 +530,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     blocked.current = new Set();
     // Nothing from the last team is retried or reported in this one (finding 67).
     pending.current.clear();
+    letDoze();
+    needsPosition.current = null;
     seenRids.current.clear();
     chased.current.clear();
     setEarlier([]);
@@ -528,7 +544,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setTeamEnded(false);
     setStatus("connecting");
     setCode(normalised);
-  }, [setEarlier]);
+  }, [setEarlier, letDoze]);
   // The team has a new code: this phone carries on in it as it was (same
   // member, messages, end time), and shares again at once with the new code.
   const follow = useCallback(
@@ -596,6 +612,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     warned.current = new Set();
     blocked.current = new Set();
     pending.current.clear();
+    letDoze();
+    needsPosition.current = null;
     seenRids.current.clear();
     chased.current.clear();
     setMembers([]);
@@ -618,7 +636,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setExpiresAt(null);
     setStatus("off");
     setCode(null);
-  }, [setEarlier]);
+  }, [setEarlier, letDoze]);
   const leave = useCallback(() => {
     if (code) void deleteMember(teamKeys(code).teamId, me.current.memberId, me.current.token);
     setTeamEnded(false);
@@ -797,11 +815,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         // no signal still shows cautions and places sent to this crew.
         keepMessages(team.messages.filter((m) => msgs.some((x) => x.id === m.id)));
         for (const m of msgs) if (m.mine && m.rid) seenRids.current.add(m.rid);
-        const sigs = withAddresses(
-          team.messages
-            .map((m) => toSignal(m, openMsg(m.blob), me.current.memberId, Date.now()))
-            .filter((s): s is Signal => s !== null),
-        );
+        const each = team.messages
+          .map((m) => toSignal(m, openMsg(m.blob), me.current.memberId, Date.now()))
+          .filter((s): s is Signal => s !== null);
+        const sigs = withPositions(withAddresses(each));
         // A new EMER from a colleague is heard at once, voice on or off.
         const freshEmers = liveEmers(sigs, Date.now()).filter(
           (e) => !e.emer.mine && !announced.current.has(e.emer.id),
@@ -814,7 +831,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           void announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first), playEmerBeeps, BEEPS);
         sigs.forEach((s) => announced.current.add(s.id));
         setSignals(sigs);
-        for (const s of sigs) if (s.mine && s.rid) seenRids.current.add(s.rid);
+        for (const s of each) if (s.mine && s.rid) seenRids.current.add(s.rid);
         saveAnnounced(announced.current);
         // An EMER that vanished because its hour ran out (not stood down) is said (B15).
         const liveNow = new Map(liveEmers(sigs, Date.now()).map((e) => [e.emer.id, e.emer]));
@@ -878,10 +895,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     // posted again (stored once, whatever) until they do or 2 min pass. Run
     // after every check, answered or not, so an action that can't be
     // confirmed offline is reported on time (finding 13).
-    const settle = () =>
+    const settle = () => {
       settlePending(pending.current, seenRids.current, (id, text) =>
         setNotices((n) => [{ id, text, at: Date.now(), kind: "info" }, ...n]),
       );
+      letDoze();
+    };
     // One check at a time (finding 13).
     const check = oneAtATime(tick);
     const first = check();
@@ -923,7 +942,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       stopEvery();
       link.stop();
     };
-  }, [code, follow, setEarlier]);
+  }, [code, follow, setEarlier, letDoze]);
 
   // A Go here or Caution to one callsign that hasn't been confirmed in time:
   // the sender is told once, so they can check by radio.
@@ -976,18 +995,16 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         return seenRids.current.has(rid);
       };
       // An EMER on a phone that locks before it's confirmed: kept awake until it is, or given up.
-      const doze = urgent ? stayAwake(2 * PENDING_MS) : undefined;
+      if (urgent) awakeFor.current.set(rid, stayAwake(2 * PENDING_MS));
       try {
         await deliverOnce(pending.current, rid, words, post, arrived, urgent);
-        doze?.();
-      } catch (err) {
-        // Not confirmed yet: it's posted again at each check until PENDING_MS is up.
-        if (!pending.current.has(rid)) doze?.();
-        throw err;
+      } finally {
+        // Not confirmed yet: it's posted again at each check, and let go there.
+        letDoze();
       }
       void refreshNow.current();
     },
-    [],
+    [letDoze],
   );
 
   const send = useCallback(
@@ -1117,14 +1134,18 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   );
   /** An EMER or search at a bare position: sent at once, its address after it (sendThenAddress). */
   const sendAtPosition = useCallback(
-    (body: Omit<SignalBody, "v" | "cs" | "to"> & { sig: "emer" | "search"; place: MessagePlace }, lookUp: boolean) => {
+    (
+      body: Omit<SignalBody, "v" | "cs" | "to"> & { sig: "emer" | "search"; place: MessagePlace },
+      lookUp: boolean,
+      raisedAt = Date.now(),
+      keepMs?: number,
+    ) => {
       if (!lookUp) return sendSignal(body);
       const rid = newRequestId();
       const { lat, lng } = body.place;
       const addressRid = newRequestId();
-      const raisedAt = Date.now();
       return sendThenAddress(
-        () => sendSignal(body, rid),
+        () => sendSignal(body, rid, keepMs),
         async () => addressOf(await fetchWhere(lat, lng)),
         async (label) => {
           // Deleted with its EMER or search, however late it goes.
@@ -1144,18 +1165,64 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     },
     [sendSignal],
   );
-  const raiseEmer = useCallback(
-    (e: { place: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) =>
-      sendAtPosition({
-        sig: "emer",
-        place: e.place,
-        ...(e.onCs ? { onCs: e.onCs } : {}),
-        ...(e.fixAt ? { fixAt: e.fixAt } : {}),
-        ...(e.text?.trim() ? { text: e.text.trim().slice(0, 140) } : {}),
-      }, !!e.lookUp),
-    [sendAtPosition],
+  const notify = useCallback(
+    (text: string) => setNotices((n) => [{ id: `note:${newRequestId()}`, text, at: Date.now(), kind: "info" }, ...n]),
+    [],
   );
-  const standDown = useCallback((ref: string) => sendSignal({ sig: "emer-end", ref }), [sendSignal]);
+  const raiseEmer = useCallback(
+    async (e: { place?: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) => {
+      const text = e.text?.trim() ? { text: e.text.trim().slice(0, 140) } : {};
+      if (e.place)
+        return sendAtPosition({
+          sig: "emer",
+          place: e.place,
+          ...(e.onCs ? { onCs: e.onCs } : {}),
+          ...(e.fixAt ? { fixAt: e.fixAt } : {}),
+          ...text,
+        }, !!e.lookUp);
+      const rid = newRequestId();
+      const waiting = { rid, raisedAt: Date.now(), ...text };
+      needsPosition.current = waiting;
+      try {
+        await sendSignal({ sig: "emer", ...text }, rid);
+      } catch (err) {
+        // Refused, not just unconfirmed: there's no EMER for a position to follow.
+        if (!(err instanceof TeamError && err.unsure) && needsPosition.current === waiting) needsPosition.current = null;
+        throw err;
+      }
+    },
+    [sendAtPosition, sendSignal],
+  );
+  // The first position after an EMER that went without one.
+  useEffect(() => {
+    const w = needsPosition.current;
+    if (!fix || !w) return;
+    needsPosition.current = null;
+    const first = signals.find((s) => s.sig === "emer" && s.mine && s.rid === w.rid);
+    if (first && signals.some((s) => s.sig === "emer-end" && s.ref === first.id)) return;
+    // Gone when the EMER itself is.
+    const keepMs = addressKeepMs("emer", w.raisedAt, Date.now());
+    if (keepMs == null) return;
+    const { rid, raisedAt, ...text } = w;
+    sendAtPosition(
+      { sig: "emer", ref: rid, place: placeNow(fix.lat, fix.lng), fixAt: fix.timestamp, ...text },
+      true,
+      raisedAt,
+      keepMs,
+    ).then(
+      () => notify("EMER: position sent"),
+      (err: unknown) => notify(failedText("Position", err, "Tell the team where you are.")),
+    );
+  }, [fix, signals, sendAtPosition, notify]);
+  const standDown = useCallback(
+    async (ref: string) => {
+      // An app that only shows the one with the position ends it too.
+      const also = signals.find((s) => s.id === ref)?.positionId;
+      if (also) void sendSignal({ sig: "emer-end", ref: also }).catch(() => {});
+      await sendSignal({ sig: "emer-end", ref });
+    },
+    [sendSignal, signals],
+  );
   const respond = useCallback((ref: string) => sendSignal({ sig: "responding", ref }), [sendSignal]);
   const acknowledge = useCallback((id: string) => setAcknowledged((a) => new Set(a).add(id)), []);
   /** "Seen, can't attend": put away here, and shown to the team as "Seen by …" (B7). */
@@ -1203,10 +1270,6 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     void refreshNow.current();
   }, []);
   const dismissNotice = useCallback((id: string) => setNotices((n) => n.filter((x) => x.id !== id)), []);
-  const notify = useCallback(
-    (text: string) => setNotices((n) => [{ id: `note:${newRequestId()}`, text, at: Date.now(), kind: "info" }, ...n]),
-    [],
-  );
 
   // Answering a Locate: one position, sent once, and the crew is told. Not
   // while signed off or with Locate turned off; at a police station (unless
