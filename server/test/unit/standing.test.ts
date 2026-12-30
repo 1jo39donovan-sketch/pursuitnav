@@ -8,7 +8,7 @@ import { buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
 import { DoorStore } from "../../src/doors.js";
 import { ASK_MS, INVITE_MS, LAPSE_DAYS, MAX_NEW_TEAMS_PER_HOUR, StandingStore } from "../../src/standing.js";
-import { NEW_TEAMS_PER_HOUR } from "../../src/standingRoutes.js";
+import { NEW_TEAMS_PER_HOUR, NEW_TEAMS_PER_SITE } from "../../src/standingRoutes.js";
 import { randomId, TeamStore } from "../../src/teams.js";
 
 const config = { bounds: [-1, 51, 1, 52], placesFile: "/nonexistent", rateLimitPerMinute: 0 } as unknown as ServerConfig;
@@ -94,7 +94,11 @@ describe("starting permanent teams in bulk", () => {
     const codes = [];
     for (let i = 1; i <= NEW_TEAMS_PER_HOUR + 1; i++) codes.push(await start(`2001:db8:1:2::${i}`));
     expect(codes).toEqual([...Array(NEW_TEAMS_PER_HOUR).fill(200), 429]);
-    expect(await start("2001:db8:1:3::1")).toBe(200);
+    // The rest of its /48 shares a second limit; the next /48 has its own.
+    const site = [];
+    for (let i = 0; i <= NEW_TEAMS_PER_SITE - NEW_TEAMS_PER_HOUR; i++) site.push(await start(`2001:db8:1:${i + 3}::1`));
+    expect(site).toEqual([...Array(NEW_TEAMS_PER_SITE - NEW_TEAMS_PER_HOUR).fill(200), 429]);
+    expect(await start("2001:db8:2:1::1")).toBe(200);
   });
 });
 

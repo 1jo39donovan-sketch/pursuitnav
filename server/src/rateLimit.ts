@@ -46,8 +46,11 @@ export class RateLimiter {
   }
 }
 
-/** The address to count by: one home or phone has a whole IPv6 /64 to pick from, so its first four groups stand for it. */
-export function network(ip: string): string {
+/**
+ * The address to count by: one home or phone has a whole IPv6 /64 to pick from, so its first four groups stand for it.
+ * A site or a hosting customer can have a /48: three groups.
+ */
+export function network(ip: string, groupsKept = 4): string {
   if (isIP(ip) !== 6) return ip;
   const [head = "", tail] = ip.toLowerCase().split("%")[0]!.split("::");
   const groups = head ? head.split(":") : [];
@@ -58,5 +61,5 @@ export function network(ip: string): string {
     while (groups.length + after < 8) groups.push("0");
     groups.push(...(tail ? tail.split(":") : []));
   }
-  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":");
+  return groups.slice(0, groupsKept).map((g) => parseInt(g, 16).toString(16)).join(":");
 }

@@ -39,6 +39,8 @@ const memberParams = { type: "object", required: ["id", "memberId"], properties:
 export const STANDING_CHANGES_PER_MINUTE = 30;
 /** New teams an hour from one address. The store has a limit for everyone together (standing.ts). */
 export const NEW_TEAMS_PER_HOUR = 10;
+/** And from one IPv6 /48, so one site can't use up everyone's. */
+export const NEW_TEAMS_PER_SITE = 20;
 
 export function standingRoutes(app: FastifyInstance, store: StandingStore, perMinute: number) {
   const limiter = perMinute > 0 ? new RateLimiter(Math.min(STANDING_CHANGES_PER_MINUTE, perMinute)) : undefined;
@@ -50,8 +52,9 @@ export function standingRoutes(app: FastifyInstance, store: StandingStore, perMi
       .send({ error: "rate-limited", message: "Too many team changes. Try again in a minute." });
   };
   const starts = perMinute > 0 ? new RateLimiter(NEW_TEAMS_PER_HOUR, Date.now, 3600_000) : undefined;
+  const sites = new RateLimiter(NEW_TEAMS_PER_SITE, Date.now, 3600_000);
   const limitedStarts = async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!starts || starts.allow(network(req.ip))) return;
+    if (!starts || (starts.allow(network(req.ip)) && sites.allow(network(req.ip, 3)))) return;
     return reply
       .code(429)
       .header("retry-after", "3600")
