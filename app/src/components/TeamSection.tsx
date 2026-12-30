@@ -6,8 +6,9 @@ import { ActivityIndicator, Platform, Pressable, Share, StyleSheet, Switch, Text
 import { boroughAt } from "../area/area";
 import { formatDistance } from "../format";
 import { distanceM } from "../geo";
+import { useSession } from "../session/SessionProvider";
 import { useLocation } from "../location/LocationProvider";
-import { MAX_NAME } from "../team/standing";
+import { inviteIn, MAX_NAME } from "../team/standing";
 import { accuracyText, roughFix, useTeam } from "../team/TeamProvider";
 import { lockedLine, SHARE_POLICIES } from "../team/sharePolicy";
 import type { TeamPhone } from "../team/codeChange";
@@ -262,6 +263,29 @@ function StartOrJoin() {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { ownName, setOwnName } = useSession();
+  const [name, setName] = useState(ownName);
+  /** Kept only once it's used, so a half-typed name goes nowhere. */
+  const keepName = () => {
+    if (!name.trim()) throw new Error("Put your name or badge number in first.");
+    setOwnName(name.trim());
+    return name.trim();
+  };
+  const nameInput = (
+    <TextInput
+      accessibilityLabel="Your name or badge number"
+      value={name}
+      onChangeText={(t) => {
+        setName(t);
+        setError(null);
+      }}
+      placeholder="Your name or badge number"
+      placeholderTextColor={palette.muted}
+      autoCorrect={false}
+      maxLength={MAX_WHO}
+      style={styles.input}
+    />
+  );
   const show = (what: "start" | "join" | null) => {
     setOpen(what);
     setTyped("");
@@ -309,11 +333,12 @@ function StartOrJoin() {
       {open === "join" ? (
         <>
           <View style={styles.joinRow}>{input("Paste the code, invite or whole message", "Code or invite", "characters")}</View>
+          {inviteIn(typed) !== null && <View style={styles.joinRow}>{nameInput}</View>}
           <View style={styles.row}>
             <Button
               label={busy ? "Joining…" : "Join"}
               variant="primary"
-              onPress={() => void run(async () => ((await team.join(typed)) ? null : "No team code or invite found in that."))}
+              onPress={() => void run(async () => ((await team.join(typed, inviteIn(typed) !== null ? keepName() : undefined)) ? null : "No team code or invite found in that."))}
             />
             <Button label="Cancel" onPress={() => show(null)} />
           </View>
@@ -325,10 +350,11 @@ function StartOrJoin() {
               <Text style={styles.label}>Permanent</Text>
               <Text style={styles.meta}>Join once, then sign on and off. You let people in.</Text>
               <View style={styles.joinRow}>{input("Team name", "Team name", "words", MAX_NAME)}</View>
+              <View style={styles.joinRow}>{nameInput}</View>
               <Button
                 label={busy ? "Starting…" : "Start permanent team"}
                 variant="primary"
-                onPress={() => void run(() => team.createStanding(typed).then(() => null))}
+                onPress={() => void run(async () => team.createStanding(typed, keepName()).then(() => null))}
               />
             </>
           )}

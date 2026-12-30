@@ -108,6 +108,7 @@ import {
 import { addFix, decodeTrack, encodeTimes, encodeTrack, withTimes, type TrackPoint } from "./track";
 import { fetchWhere } from "../api/where";
 import { addressOf } from "../location/whereDetails";
+import { distanceM } from "../geo";
 import { boroughAt } from "../area/area";
 
 export interface TeamMember {
@@ -246,7 +247,7 @@ interface TeamValue extends StandingActions {
   changeCode: (remove?: TeamPhone) => Promise<void>;
   create: () => void;
   /** Joins with a code or an invite, as typed or pasted. False if there isn't one in it; throws if it can't be used. */
-  join: (typed: string) => Promise<boolean>;
+  join: (typed: string, myName?: string) => Promise<boolean>;
   leave: () => void;
 }
 
@@ -742,8 +743,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [standing.load, standing.seenRev]);
   const { joinInvite } = standing;
   const join = useCallback(
-    async (typed: string) => {
-      if (await joinInvite(typed)) return true;
+    async (typed: string, myName = "") => {
+      if (await joinInvite(typed, myName)) return true;
       const normalised = codeIn(typed);
       if (!normalised) return false;
       if (normalised !== code) {

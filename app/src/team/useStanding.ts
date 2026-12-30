@@ -64,7 +64,7 @@ export interface StandingState {
 }
 
 export interface StandingActions {
-  createStanding: (name: string) => Promise<void>;
+  createStanding: (name: string, mine: string) => Promise<void>;
   /** The message to send someone, with an invite in it. */
   invite: () => Promise<string>;
   approve: (memberId: string) => Promise<void>;
@@ -223,8 +223,8 @@ export function useStanding(deps: Deps) {
       if (!s?.code) throw new TeamError("You're not in a permanent team.");
       return { ...s, code: s.code };
     };
-    const named = () => {
-      const cs = now.current.deps.name.trim();
+    const named = (name: string) => {
+      const cs = name.trim();
       if (!cs) throw new TeamError("Put your name or badge number in first.");
       return cs.slice(0, 20);
     };
@@ -249,10 +249,10 @@ export function useStanding(deps: Deps) {
       }
     };
     return {
-      createStanding: async (name) => {
+      createStanding: async (name, myName) => {
         free();
         if (!name.trim()) throw new TeamError("Give the team a name.");
-        const { saved: s, first } = newStanding(name, named(), newPhoneKeys(random), random);
+        const { saved: s, first } = newStanding(name, named(myName), newPhoneKeys(random), random);
         await twice(() => createStanding(s.id, s, first));
         setSaved(s);
       },
@@ -310,11 +310,11 @@ export function useStanding(deps: Deps) {
 
   /** Answers an invite in what was typed or pasted; false if there's none in it. */
   const joinInvite = useCallback(
-    async (typed: string): Promise<boolean> => {
+    async (typed: string, myName: string): Promise<boolean> => {
       const secret = inviteIn(typed);
       if (!secret) return false;
       if (now.current.saved) throw new TeamError("You can be in one permanent team at a time: leave yours first.");
-      const cs = now.current.deps.name.trim().slice(0, 20);
+      const cs = myName.trim().slice(0, 20);
       if (!cs) throw new TeamError("Put your name or badge number in first.");
       const { me, inviteId, blob } = newAsk(secret, cs, newPhoneKeys(random), random);
       const post = () => answerInvite(me, inviteId, blob);
