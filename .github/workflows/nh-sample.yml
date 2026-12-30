@@ -16,24 +16,25 @@ permissions:
 jobs:
   sample:
     runs-on: ubuntu-24.04
-    # The keys are in the "server" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
-    environment: server
+    # The key is in the "highways" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
+    environment: highways
     timeout-minutes: 20
-    env:
-      KEY: ${{ secrets.NATIONAL_HIGHWAYS_KEY }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: Install
+        working-directory: server
+        run: npm ci --no-audit --no-fund >/dev/null
       - name: The server's own parser on the live feed
         working-directory: server
         env:
           NATIONAL_HIGHWAYS_KEY: ${{ secrets.NATIONAL_HIGHWAYS_KEY }}
-        run: |
-          npm ci --no-audit --no-fund >/dev/null
-          npx tsx scripts/highways-check.ts
+        run: npx tsx scripts/highways-check.ts
       - name: Fetch planned and unplanned closures and describe them
+        env:
+          KEY: ${{ secrets.NATIONAL_HIGHWAYS_KEY }}
         run: |
           sleep 70  # the parser's reads above, within the 10-a-minute limit
           [ -n "$KEY" ] || { echo "No NATIONAL_HIGHWAYS_KEY secret yet."; exit 1; }
@@ -84,6 +85,8 @@ jobs:
           PY
           done
       - name: Counts across the whole feed (all pages)
+        env:
+          KEY: ${{ secrets.NATIONAL_HIGHWAYS_KEY }}
         run: |
           python3 <<'PY'
           import json, os, urllib.request, collections, datetime

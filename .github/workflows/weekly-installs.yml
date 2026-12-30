@@ -29,8 +29,8 @@ jobs:
   email:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # The keys are in the "server" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
-    environment: server
+    # The keys are in the "reports" environment, which only main may use (DEPLOY.md, "Where the keys are kept").
+    environment: reports
     steps:
       - name: Only at 07:00 UK time
         id: when
