@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Alert, AppState, Platform } from "react-native";
 
 import { setPush, type TeamMe } from "../api/teams";
-import { keepPushOn, pushToken, type PushDeps } from "./pushAlerts";
+import { keepPushOn, nextAt, pushToken, turnPushOff, type PushDeps } from "./pushAlerts";
 
 /** Loaded on iPhone only: it isn't in the Android build, and the web has no use for it. */
 function notifications() {
@@ -45,11 +45,18 @@ export function usePushAlerts(teamId: string | null, me: () => TeamMe, on: boole
     latest.current = { me, alerted };
   });
   useEffect(() => {
-    if (Platform.OS !== "ios" || !teamId || !on) return;
-    const who = latest.current.me();
+    if (Platform.OS !== "ios" || !teamId) return;
+    const who = { ...latest.current.me() };
+    // Told each time a team is opened signed off, as last time it may not have
+    // got through. Not sent when the team's code changes while signed on: the
+    // server moves the alerts to the new code.
+    if (!on) {
+      const at = nextAt();
+      return turnPushOff(() => setPush(teamId, who, null, at));
+    }
     const stop = keepPushOn(
       () => pushToken(deps),
-      (token) => setPush(teamId, who, token),
+      (token) => setPush(teamId, who, token, nextAt()),
     );
     const got = notifications().addNotificationReceivedListener(() => latest.current.alerted());
     // Seen now: old alerts don't stay on the lock screen.
@@ -62,7 +69,6 @@ export function usePushAlerts(teamId: string | null, me: () => TeamMe, on: boole
       stop();
       got.remove();
       appState.remove();
-      void setPush(teamId, who, null).catch(() => {});
     };
   }, [teamId, on]);
 }

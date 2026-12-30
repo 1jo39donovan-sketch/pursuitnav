@@ -74,6 +74,10 @@ export function drivingHolds(service: DrivingService) {
       holders.add(who);
       return settle();
     },
+    /** Tries again if the service isn't doing what the holders want. */
+    check() {
+      return settle();
+    },
     release(who: string) {
       holders.delete(who);
       return settle();

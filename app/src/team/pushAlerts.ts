@@ -12,6 +12,33 @@ export const PUSH_REASON =
 export const TELL_EVERY_MS = 10 * 60_000;
 /** After a failure, tried again after this. */
 export const TELL_RETRY_MS = 15_000;
+/** Signing off is told again until the server answers, this many times (5 minutes). */
+export const OFF_TRIES = 20;
+
+let lastAt = 0;
+/** The order of this phone's push requests (setPush): always later than the one before, whatever the clock does. */
+export function nextAt(now = Date.now()): number {
+  lastAt = Math.max(lastAt + 1, now);
+  return lastAt;
+}
+
+/** Signed off: tells the server, trying again with no signal. Returns a function that stops it. */
+export function turnPushOff(tell: () => Promise<void>): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = async (left: number) => {
+    try {
+      await tell();
+    } catch {
+      if (!stopped && left > 1) timer = setTimeout(() => void run(left - 1), TELL_RETRY_MS);
+    }
+  };
+  void run(OFF_TRIES);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
 
 export interface PushDeps {
   permission: () => Promise<{ granted: boolean; canAsk: boolean }>;

@@ -15,6 +15,7 @@ const phone = (c: string) => c.repeat(64);
 
 describe("push alerts from a team", () => {
   let now = 1_000_000;
+  let at = 0;
   const setUp = (file?: string) => {
     const teams = new TeamStore(() => now, file);
     const sent = vi.fn();
@@ -28,8 +29,8 @@ describe("push alerts from a team", () => {
 
   it("alerts every phone that asked, bar the sender's, and only when the sender says so", () => {
     const { teams, sent, team, a, b, c } = setUp();
-    teams.setPush(team, a, T, phone("a"));
-    teams.setPush(team, b, T, phone("b"));
+    teams.setPush(team, a, T, phone("a"), ++at);
+    teams.setPush(team, b, T, phone("b"), ++at);
     teams.postMessage(team, a, T, "note");
     expect(sent).not.toHaveBeenCalled();
     const m = teams.postMessage(team, a, T, "emer", 3600_000, "request-1", true);
@@ -48,7 +49,7 @@ describe("push alerts from a team", () => {
 
   it("still alerts a phone locked so long it dropped off the list", () => {
     const { teams, sent, team, a, b } = setUp();
-    teams.setPush(team, b, T, phone("b"));
+    teams.setPush(team, b, T, phone("b"), ++at);
     now += MEMBER_STALE_MS + 60_000;
     teams.put(team, a, T, "blob");
     expect(teams.get(team).members.map((m) => m.memberId)).toEqual([a]);
@@ -62,18 +63,18 @@ describe("push alerts from a team", () => {
       now += ALERT_EVERY_MS;
       teams.postMessage(team, a, T, "emer", 3600_000, randomId(), true);
     };
-    teams.setPush(team, b, T, phone("b"));
-    teams.setPush(team, b, T, null);
-    teams.setPush(team, c, T, phone("c"));
+    teams.setPush(team, b, T, phone("b"), ++at);
+    teams.setPush(team, b, T, null, ++at);
+    teams.setPush(team, c, T, phone("c"), ++at);
     teams.remove(team, c, T);
     emer();
     teams.put(team, c, T, "blob");
-    teams.setPush(team, c, T, phone("c"));
+    teams.setPush(team, c, T, phone("c"), ++at);
     teams.forgetPush([phone("c")]);
     emer();
     expect(sent).not.toHaveBeenCalled();
-    teams.setPush(team, b, T, phone("b"));
-    teams.setPush(team, c, T, phone("c"));
+    teams.setPush(team, b, T, phone("b"), ++at);
+    teams.setPush(team, c, T, phone("c"), ++at);
     now += ALERT_EVERY_MS;
     const next = randomId();
     teams.move(team, { memberId: a, token: T }, next, [b], "sealed", "before");
@@ -82,11 +83,33 @@ describe("push alerts from a team", () => {
     expect(sent).toHaveBeenCalledWith([phone("b")], expect.any(Number));
   });
 
+  it("signing off holds when an earlier request arrives after it, across a code change and a restart too", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "push-")), "teams.json");
+    const { teams, sent, team, a, b } = setUp(file);
+    teams.setPush(team, b, T, null, 20);
+    teams.setPush(team, b, T, phone("b"), 10);
+    const next = randomId();
+    teams.move(team, { memberId: a, token: T }, next, [b], "sealed", "before");
+    teams.setPush(next, b, T, phone("b"), 11);
+    teams.saveNow();
+    const again = new TeamStore(() => now, file);
+    again.onAlert = sent;
+    again.setPush(next, b, T, phone("b"), 12);
+    again.postMessage(next, a, T, "emer", 3600_000, "request-1", true);
+    expect(sent).not.toHaveBeenCalled();
+    // Signed on again after the change: an "off" for the old code that turns up now is ignored.
+    again.setPush(next, b, T, phone("b"), 30);
+    again.setPush(team, b, T, null, 25);
+    now += ALERT_EVERY_MS;
+    again.postMessage(next, a, T, "emer", 3600_000, "request-2", true);
+    expect(sent).toHaveBeenCalledWith([phone("b")], expect.any(Number));
+  });
+
   it("only the phone itself can turn its alerts on, and it isn't alerted twice after joining again", () => {
     const { teams, sent, team, a, b, c } = setUp();
-    expect(() => teams.setPush(team, b, "x".repeat(48), phone("b"))).toThrow("Not in this team.");
-    teams.setPush(team, b, T, phone("b"));
-    teams.setPush(team, c, T, phone("b"));
+    expect(() => teams.setPush(team, b, "x".repeat(48), phone("b"), ++at)).toThrow("Not in this team.");
+    teams.setPush(team, b, T, phone("b"), ++at);
+    teams.setPush(team, c, T, phone("b"), ++at);
     teams.postMessage(team, a, T, "emer", 3600_000, "request-1", true);
     expect(sent.mock.calls[0]![0]).toEqual([phone("b")]);
   });
@@ -94,7 +117,7 @@ describe("push alerts from a team", () => {
   it("comes back after a restart, and goes from the saved file when the team ends", () => {
     const file = join(mkdtempSync(join(tmpdir(), "push-")), "teams.json");
     const { teams, team, a, b } = setUp(file);
-    teams.setPush(team, b, T, phone("b"));
+    teams.setPush(team, b, T, phone("b"), ++at);
     teams.saveNow();
     const again = new TeamStore(() => now, file);
     const sent = vi.fn();
@@ -111,9 +134,9 @@ describe("push alerts from a team", () => {
     const { teams, sent, team, a, b } = setUp();
     const app = buildApp({ bounds: [-1, 50, 2, 53] } as never, {} as never, undefined, undefined, undefined, teams);
     const put = (payload: object, id = b) => app.inject({ method: "PUT", url: `/v1/teams/${team}/members/${id}/push`, payload });
-    expect((await put({ token: T, push: "../evil" })).statusCode).toBe(400);
-    expect((await put({ token: "x".repeat(48), push: phone("b") })).statusCode).toBe(403);
-    expect((await put({ token: T, push: phone("b") })).statusCode).toBe(200);
+    expect((await put({ token: T, push: "../evil", at: 1 })).statusCode).toBe(400);
+    expect((await put({ token: "x".repeat(48), push: phone("b"), at: 1 })).statusCode).toBe(403);
+    expect((await put({ token: T, push: phone("b"), at: 1 })).statusCode).toBe(200);
     const load = await app.inject({ url: `/v1/teams/${team}`, headers: { authorization: `Bearer ${a}.${T}` } });
     expect(load.statusCode).toBe(200);
     expect(load.body).not.toContain(phone("b"));
@@ -124,7 +147,7 @@ describe("push alerts from a team", () => {
     });
     expect(post.statusCode).toBe(200);
     expect(sent).toHaveBeenCalledTimes(1);
-    expect((await put({ token: T, push: null })).statusCode).toBe(200);
+    expect((await put({ token: T, push: null, at: 2 })).statusCode).toBe(200);
     await app.close();
   });
 });

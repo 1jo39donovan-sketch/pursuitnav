@@ -16,7 +16,8 @@ import { AppState, Platform } from "react-native";
 
 import { colors } from "../theme";
 import { drivingHolds, DUTY } from "./drivingHold";
-import { positionArrived, setTimersStopped } from "./fixClock";
+import { soundOffScreen } from "../navigation/clipPlayer";
+import { positionArrived, setOffScreen, setTimersStopped } from "./fixClock";
 import { askNotifications } from "./notifyPermission";
 import type { Fix } from "./LocationProvider";
 import { toFix } from "./locationSource";
@@ -42,6 +43,15 @@ if (Platform.OS === "android") {
   // Android's timers stop whenever the app isn't on screen. (An iPhone's carry on while the service runs.)
   setTimersStopped(AppState.currentState === "background");
   AppState.addEventListener("change", (next) => setTimersStopped(next === "background"));
+}
+
+if (Platform.OS === "ios") {
+  setOffScreen(AppState.currentState === "background");
+  AppState.addEventListener("change", (next) => {
+    setOffScreen(next === "background");
+    // "inactive" comes just before the lock: a word being said carries on.
+    if (next !== "active") soundOffScreen(next === "background");
+  });
 }
 
 /** What the screen-off notice says, and how often GPS is read, for each mode. */
@@ -92,6 +102,12 @@ const holds = drivingHolds({
 // (expo-task-manager, with RECEIVE_BOOT_COMPLETED), and an iPhone when the app
 // opens: one left from before is stopped as soon as BlueRoute opens.
 if (onPhone) void holds.clearLeftover();
+
+// One that couldn't start or stop (location was off, say) is put right when BlueRoute is opened.
+if (onPhone)
+  AppState.addEventListener("change", (next) => {
+    if (next === "active") void holds.check();
+  });
 
 /** Positions from the service, for when the app's own watch is held back in the background. */
 export function onDrivingFix(fn: (fix: Fix) => void): () => void {

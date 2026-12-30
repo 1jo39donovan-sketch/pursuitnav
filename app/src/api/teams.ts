@@ -141,11 +141,15 @@ export async function postMessage(
   if (!res.ok) throw new TeamError(`Not sent (${res.status}). Use your radio if it's urgent.`);
 }
 
-/** Asks for push alerts on this iPhone (Apple's token for it), or none (null: signed off). */
-export async function setPush(teamId: string, me: TeamMe, push: string | null): Promise<void> {
+/**
+ * Asks for push alerts on this iPhone (Apple's token for it), or none (null:
+ * signed off). `at` goes up with each one: the server ignores one that arrives
+ * after a later one, so a slow "on" can't undo signing off.
+ */
+export async function setPush(teamId: string, me: TeamMe, push: string | null, at: number): Promise<void> {
   const res = await call(`/v1/teams/${teamId}/members/${me.memberId}/push`, {
     method: "PUT",
-    body: JSON.stringify({ token: me.token, push }),
+    body: JSON.stringify({ token: me.token, push, at }),
   });
   if (!res.ok) throw new TeamError(`Couldn't set push alerts (${res.status}).`, true);
 }

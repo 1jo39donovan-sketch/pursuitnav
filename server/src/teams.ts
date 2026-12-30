@@ -153,8 +153,12 @@ interface Team {
   before?: string;
   /** Times its code has changed. */
   moves?: number;
-  /** Phones signed on that asked for push alerts: Apple's token for each, by member. */
-  push: Map<string, string>;
+  /**
+   * Phones signed on that asked for push alerts, by member: Apple's token for
+   * each, or none once signed off, and the phone's number for that request, so
+   * one that arrives late is ignored (setPush).
+   */
+  push: Map<string, { token?: string; at: number }>;
   /** When each member last alerted the team (ALERT_EVERY_MS). */
   alerted: Map<string, number>;
 }
@@ -197,7 +201,7 @@ interface SavedTeams {
     away?: [string, string][];
     before?: string;
     moves?: number;
-    push?: [string, string][];
+    push?: [string, { token?: string; at: number }][];
   }[];
   ended: [string, number][];
   moved?: {
@@ -597,22 +601,27 @@ export class TeamStore {
     const now = this.now();
     if (now - (team.alerted.get(from) ?? -Infinity) < ALERT_EVERY_MS) return;
     team.alerted.set(from, now);
-    const mine = team.push.get(from);
-    const tokens = new Set([...team.push.values()].filter((t) => t !== mine));
+    const mine = team.push.get(from)?.token;
+    const tokens = new Set<string>();
+    for (const { token } of team.push.values()) if (token && token !== mine) tokens.add(token);
     if (tokens.size) this.onAlert?.([...tokens], expiresAt);
   }
 
-  /** Turns push alerts on for a member's phone (Apple's token for it), or off (null: signed off). */
-  setPush(teamId: string, memberId: string, token: string, push: string | null) {
+  /**
+   * Turns push alerts on for a member's phone (Apple's token for it), or off
+   * (null: signed off). `at` goes up with each request from the phone: one
+   * older than the last is ignored, so an "on" that was held up on the way
+   * can't undo signing off, nor an old "off" undo signing on.
+   */
+  setPush(teamId: string, memberId: string, token: string, push: string | null, at: number) {
     this.sweep();
     teamId = this.nowAt(teamId, { memberId, token });
     const team = this.live(teamId);
     this.checkKnown(team, memberId, token);
-    if ((team.push.get(memberId) ?? null) === push) return;
+    if (at <= (team.push.get(memberId)?.at ?? -1)) return;
     // A phone that left and joined again has a new member ID: alerted once, not twice.
-    if (push) for (const [id, t] of team.push) if (t === push) team.push.delete(id);
-    if (push) team.push.set(memberId, push);
-    else team.push.delete(memberId);
+    if (push) for (const [id, p] of team.push) if (p.token === push && id !== memberId) team.push.delete(id);
+    team.push.set(memberId, { ...(push ? { token: push } : {}), at });
     this.changedSoSave();
   }
 
@@ -620,7 +629,7 @@ export class TeamStore {
   forgetPush(tokens: readonly string[]) {
     if (!tokens.length) return;
     for (const team of this.teams.values())
-      for (const [id, t] of team.push) if (tokens.includes(t)) team.push.delete(id);
+      for (const p of team.push.values()) if (p.token && tokens.includes(p.token)) delete p.token;
     this.changedSoSave();
   }
 

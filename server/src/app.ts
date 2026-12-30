@@ -689,22 +689,26 @@ export function buildApp(
   // Push alerts for an iPhone signed on in the team: Apple's token for it, or
   // null to stop them. Kept with the member, deleted when it signs off, leaves
   // or the team ends.
-  app.put<{ Params: { teamId: string; memberId: string }; Body: { token: string; push: string | null } }>(
+  app.put<{ Params: { teamId: string; memberId: string }; Body: { token: string; push: string | null; at: number } }>(
     "/v1/teams/:teamId/members/:memberId/push",
     {
       schema: {
         params: teamParams,
         body: {
           type: "object",
-          required: ["token", "push"],
+          required: ["token", "push", "at"],
           additionalProperties: false,
-          properties: { token, push: { type: ["string", "null"], pattern: "^[0-9a-f]{64,200}$" } },
+          properties: {
+            token,
+            push: { type: ["string", "null"], pattern: "^[0-9a-f]{64,200}$" },
+            at: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          },
         },
       },
     },
     async (req, reply) => {
       try {
-        teams.setPush(req.params.teamId, req.params.memberId, req.body.token, req.body.push);
+        teams.setPush(req.params.teamId, req.params.memberId, req.body.token, req.body.push, req.body.at);
         return { ok: true };
       } catch (err) {
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });

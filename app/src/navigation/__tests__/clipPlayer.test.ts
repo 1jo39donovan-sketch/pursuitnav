@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setOffScreen } from "../../location/fixClock";
 import { joinedLength, joinStartsMs } from "../clipJoin";
 import { teamMessageClips } from "../teamClips";
 import { CLIP_SAMPLES } from "../clipLengths";
@@ -14,6 +15,7 @@ import {
   setAudioForTests,
   setPlatformForTests,
   setRecordedVoice,
+  soundOffScreen,
   stopClips,
 } from "../clipPlayer";
 
@@ -193,7 +195,27 @@ describe("Emma on the web app (5 Dec 2026)", () => {
     stopClips();
     setPlatformForTests("ios");
     playPromptClip("Turn left now.", () => {}, () => {});
-    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: false, shouldPlayInBackground: true });
+    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: false, shouldPlayInBackground: false });
+  });
+
+  it("iPhone, off screen: directions are said whatever the silent switch, in a mode iOS allows", () => {
+    // expo-audio refuses background sound that follows the switch (AudioUtils.swift), and it was ignored (review, 30 Dec 2026).
+    const audio = fakeAudio(() => "finishes");
+    const modes = audio.module.setAudioModeAsync as unknown as ReturnType<typeof vi.fn>;
+    setAudioForTests(audio.module as never, WEB_SOURCES);
+    setPlatformForTests("ios");
+    // Locking with nothing being said changes nothing; mid-direction, it carries on.
+    soundOffScreen(false);
+    expect(modes).not.toHaveBeenCalled();
+    playPromptClip("Turn left now.", () => {}, () => {});
+    soundOffScreen(false);
+    expect(modes).toHaveBeenLastCalledWith({ playsInSilentMode: true, shouldPlayInBackground: true });
+    setOffScreen(true);
+    playPromptClip("Turn left now.", () => {}, () => {});
+    setOffScreen(false);
+    expect(modes).toHaveBeenLastCalledWith({ playsInSilentMode: true, shouldPlayInBackground: true });
+    for (const [m] of modes.mock.calls) expect(!m.playsInSilentMode && m.shouldPlayInBackground).toBe(false);
+    stopClips();
   });
 
   it("uses the voice until a tap has woken Web Audio, then plays Emma's clip", async () => {

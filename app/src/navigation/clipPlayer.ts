@@ -10,7 +10,7 @@
 import { Platform } from "react-native";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 
-import { later, timersStopped } from "../location/fixClock";
+import { later, offScreen, timersStopped } from "../location/fixClock";
 import { store } from "../storage/store";
 import { AAC_PRIMING_SAMPLES, CLIP_MIN_SAMPLES, joinStartsMs, STOP_RAMP_S } from "./clipJoin";
 import { CLIP_SAMPLE_RATE, CLIP_SAMPLES } from "./clipLengths";
@@ -91,10 +91,28 @@ function clipFiles(): Record<RecordedVoice, Record<string, number>> {
  * when it was unlocked, long out of date (review, 27 Dec 2026). The "directions
  * on" or "on duty" notice (location/drivingService.ts) keeps the app going, so
  * no media service or lock screen player is needed. iPhone needs the "audio"
- * background mode as well (app.json).
+ * background mode as well (app.json), and has no way to sound off screen but
+ * still follow the silent switch: expo-audio refuses the two together. So
+ * there, routine prompts follow the switch on screen, and off screen they're
+ * said whatever it's set to. Turning the voice off stops them either way.
  */
 function audioMode(silent: boolean) {
-  return { playsInSilentMode: silent, shouldPlayInBackground: true };
+  if (platformOs !== "ios") return { playsInSilentMode: silent, shouldPlayInBackground: true };
+  const loud = silent || offScreen();
+  return { playsInSilentMode: loud, shouldPlayInBackground: loud };
+}
+
+/**
+ * iPhone, as it locks or changes app, and before the phone's own voice speaks
+ * off screen: sound carries on. `always`: also when nothing is being said now.
+ */
+export function soundOffScreen(always: boolean) {
+  if (platformOs !== "ios" || (!always && !playing.size)) return;
+  try {
+    audioModule().setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true }).catch(() => {});
+  } catch {
+    // No audio module: nothing to carry on.
+  }
 }
 
 const players = new Map<string, AudioPlayer>();
@@ -418,7 +436,7 @@ function playJoined(
     });
   }
   try {
-    void audioModule().setAudioModeAsync(audioMode(silent));
+    audioModule().setAudioModeAsync(audioMode(silent)).catch(() => {});
   } catch {
     return null;
   }
@@ -543,7 +561,7 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
     // Android: always, as the phone's own voice does. With it off, Android
     // refused the clip on vibrate or silent, and each direction came 3 s late
     // from the fallback voice (review, 27 Dec 2026).
-    void audioModule().setAudioModeAsync(audioMode(platformOs === "android"));
+    audioModule().setAudioModeAsync(audioMode(platformOs === "android")).catch(() => {});
   } catch {
     return false;
   }

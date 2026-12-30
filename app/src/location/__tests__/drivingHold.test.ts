@@ -68,6 +68,28 @@ describe("iPhone", () => {
   });
 });
 
+it("a start or stop that failed is put right at the next check", async () => {
+  let works = false;
+  const calls: string[] = [];
+  const act = (name: string) => async () => {
+    if (!works) throw new Error("not now");
+    calls.push(name);
+  };
+  const h = drivingHolds({ start: act("start"), stop: act("stop") });
+  await h.hold(DUTY);
+  expect(h.running).toBe(false);
+  works = true;
+  await h.check();
+  await h.check();
+  expect(calls).toEqual(["start"]);
+  works = false;
+  await h.release(DUTY);
+  expect(h.running).toBe(true);
+  works = true;
+  await h.check();
+  expect(calls).toEqual(["start", "stop"]);
+});
+
 describe("on duty", () => {
   function modes() {
     const calls: string[] = [];

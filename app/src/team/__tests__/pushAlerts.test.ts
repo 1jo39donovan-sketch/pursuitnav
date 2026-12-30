@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { keepPushOn, PUSH_REASON, pushToken, TELL_EVERY_MS, TELL_RETRY_MS } from "../pushAlerts";
+import { keepPushOn, nextAt, OFF_TRIES, PUSH_REASON, pushToken, TELL_EVERY_MS, TELL_RETRY_MS, turnPushOff } from "../pushAlerts";
 
 const deps = (o: { granted?: boolean; canAsk?: boolean; allows?: boolean }) => ({
   permission: vi.fn(async () => ({ granted: !!o.granted, canAsk: !!o.canAsk })),
@@ -44,6 +44,28 @@ describe("keeping push alerts on", () => {
     stop();
     await vi.advanceTimersByTimeAsync(TELL_EVERY_MS * 3);
     expect(tell).toHaveBeenCalledTimes(3);
+  });
+
+  it("signing off is told again until it gets through, and no longer once signed on again", async () => {
+    const tell = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error("no signal")).mockResolvedValue();
+    turnPushOff(tell);
+    await vi.advanceTimersByTimeAsync(TELL_RETRY_MS * 5);
+    expect(tell).toHaveBeenCalledTimes(2);
+    const never = vi.fn(() => Promise.reject(new Error("no signal")));
+    turnPushOff(never);
+    await vi.advanceTimersByTimeAsync(TELL_RETRY_MS * OFF_TRIES * 2);
+    expect(never).toHaveBeenCalledTimes(OFF_TRIES);
+    never.mockClear();
+    const stop = turnPushOff(never);
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    await vi.advanceTimersByTimeAsync(TELL_RETRY_MS * 5);
+    expect(never).toHaveBeenCalledTimes(1);
+  });
+
+  it("numbers requests in order even if the clock goes back", () => {
+    const a = nextAt(5_000_000_000_000);
+    expect(nextAt(1)).toBe(a + 1);
   });
 
   it("signed off while waiting for the token: nothing is sent", async () => {
