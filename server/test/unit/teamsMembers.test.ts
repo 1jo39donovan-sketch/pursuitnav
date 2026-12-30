@@ -178,6 +178,28 @@ describe("changing the code, and removing someone", () => {
     expect(await blobs()).toEqual(["late emer"]);
   });
 
+  it("an EMER's address sent to the old ID after the change reaches the team once, and goes when the EMER does", () => {
+    let now = 0;
+    const store = new TeamStore(() => now);
+    const [team, to] = [randomId(), randomId()];
+    const [a, b, c] = [newMe(), newMe(), newMe()];
+    for (const m of [a, b, c]) store.put(team, m.memberId, m.token, "sealed", m === a);
+    const hour = 3600_000;
+    const emer = store.postMessage(team, b.memberId, b.token, "emer", hour, "rid-emer-0001");
+    store.move(team, a, to, [b.memberId], "x", "y");
+    now = 5000;
+    const send = () => store.postMessage(team, b.memberId, b.token, "address", hour - 5000 - 60_000, "rid-addr-0001");
+    send();
+    send();
+    const blobs = () => store.get(to).messages.map((m) => m.blob);
+    expect(blobs()).toEqual(["emer", "address"]);
+    expect(store.get(to).messages[1]!.expiresAt).toBeLessThan(emer.expiresAt);
+    // Someone removed can't add one.
+    expect(() => store.postMessage(team, c.memberId, c.token, "address", hour, "rid-addr-0002")).toThrow(NoSuchTeamError);
+    now = emer.expiresAt + 1;
+    expect(blobs()).toEqual([]);
+  });
+
   it("only the phone that started the team can, and a retry is done once", async () => {
     const { team, to, a, b } = await team3();
     expect((await b.move(team, to, [])).statusCode).toBe(403);

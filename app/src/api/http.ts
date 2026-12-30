@@ -5,6 +5,7 @@
 //   - no answer: it was sent, but nothing came back in time. Usually a slow
 //     server (a first request after a restart, a long blue-light check),
 //     sometimes a connection that has quietly died. Not called "No signal".
+import { later } from "../location/fixClock";
 
 /** Most calls: 8 seconds. */
 export const SERVER_TIMEOUT_MS = 8000;
@@ -87,7 +88,7 @@ export function serverRequest<T>(
     const finish = (settle: () => void) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cancelTimeout();
       outer?.removeEventListener("abort", onAbort);
       settle();
     };
@@ -96,7 +97,9 @@ export function serverRequest<T>(
       finish(() => reject(abortError()));
     };
     // Settled by the timer even if fetch ignores the abort (some do mid-body).
-    const timer = setTimeout(() => {
+    // With the screen locked (Android) positions stand in for the timer, so a
+    // dead request still ends and the next can go.
+    const cancelTimeout = later(() => {
       controller.abort();
       finish(() => {
         reject(new NoAnswerError());
@@ -107,6 +110,13 @@ export function serverRequest<T>(
 
     const headers = { ...(hooks.headers?.() ?? {}), ...((init.headers as Record<string, string> | undefined) ?? {}) };
     fetchFn(url, { ...init, headers, signal: controller.signal })
+      .catch((err: unknown) => {
+        // fetch itself failed: nothing was sent, or the connection broke. Not
+        // told by the kind of error: a browser's is a TypeError, but the phone
+        // app's (Expo's fetch) isn't, and an EMER sent with no signal was taken
+        // as refused and never sent again (emulator test, 30 Dec 2026).
+        throw (err as Error)?.name === "AbortError" ? err : new NoSignalError();
+      })
       .then(read)
       .then(
         (value) =>
@@ -116,8 +126,8 @@ export function serverRequest<T>(
           }),
         (err: unknown) =>
           finish(() =>
-            // fetch rejects with a TypeError when the network fails. (An abort
-            // here is ours, from the timer, which has already settled this.)
+            // Reading the answer: a TypeError is the network failing part-way. (An
+            // abort is ours, from the timer, which has already settled this.)
             reject(err instanceof TypeError ? new NoSignalError() : (err as Error)?.name === "AbortError" ? new NoAnswerError() : err),
           ),
       );

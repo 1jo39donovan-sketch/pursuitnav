@@ -686,6 +686,38 @@ export function buildApp(
     },
   );
 
+  // Push alerts for an iPhone signed on in the team: Apple's token for it, or
+  // null to stop them. Kept with the member, deleted when it signs off, leaves
+  // or the team ends.
+  app.put<{ Params: { teamId: string; memberId: string }; Body: { token: string; push: string | null; at: number } }>(
+    "/v1/teams/:teamId/members/:memberId/push",
+    {
+      schema: {
+        params: teamParams,
+        body: {
+          type: "object",
+          required: ["token", "push", "at"],
+          additionalProperties: false,
+          properties: {
+            token,
+            push: { type: ["string", "null"], pattern: "^[0-9a-f]{64,200}$" },
+            at: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      try {
+        teams.setPush(req.params.teamId, req.params.memberId, req.body.token, req.body.push, req.body.at);
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
+        if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-in-team", message: err.message });
+        throw err;
+      }
+    },
+  );
+
   // Changes the team's code, or removes someone: the team moves to a new ID
   // with the members listed. Only for the phone that started it. Both codes
   // are sealed on that phone; the server passes them on and can't read them.
@@ -781,7 +813,7 @@ export function buildApp(
   // after at most 12 hours. Nothing about them is logged.
   app.post<{
     Params: { teamId: string };
-    Body: { memberId: string; token: string; blob: string; keepMs?: number; requestId?: string };
+    Body: { memberId: string; token: string; blob: string; keepMs?: number; requestId?: string; alert?: boolean };
   }>(
     "/v1/teams/:teamId/messages",
     {
@@ -799,6 +831,8 @@ export function buildApp(
             keepMs: { type: "integer", minimum: 60_000, maximum: MESSAGE_MAX_MS },
             // Made on the phone per action (one EMER hold, one send); a retry reuses it.
             requestId: { type: "string", pattern: "^[A-Za-z0-9-]{8,64}$" },
+            // An EMER: iPhones that asked are sent a push alert (push.ts).
+            alert: { type: "boolean" },
           },
         },
       },
@@ -806,7 +840,7 @@ export function buildApp(
     async (req, reply) => {
       try {
         const b = req.body;
-        return teams.postMessage(req.params.teamId, b.memberId, b.token, b.blob, b.keepMs, b.requestId);
+        return teams.postMessage(req.params.teamId, b.memberId, b.token, b.blob, b.keepMs, b.requestId, b.alert === true);
       } catch (err) {
         if (err instanceof NoSuchTeamError) return reply.code(404).send({ error: "no-team", message: err.message });
         if (err instanceof TeamTokenError) return reply.code(403).send({ error: "not-in-team", message: err.message });

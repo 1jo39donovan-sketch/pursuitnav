@@ -75,11 +75,13 @@ export async function putMember(
   create: boolean,
   /** Remaking a team the server forgot: when it was due to end, so every phone keeps the same end time. */
   endsAt?: number | null,
+  signal?: AbortSignal,
 ): Promise<void> {
   const res = await call(`/v1/teams/${teamId}/members/${memberId}`, {
     method: "PUT",
     headers: asMember({ memberId, token }),
     body: JSON.stringify({ token, blob, create, ...(create && endsAt ? { endsAt: Math.round(endsAt) } : {}) }),
+    signal,
   });
   if (res.status === 404) throw new NoTeamError("No team with this code.");
   if (!res.ok) throw new TeamError(`Couldn't share with the team (${res.status}).`);
@@ -99,8 +101,8 @@ export interface SealedTeam {
   moved?: string;
 }
 
-export async function getMembers(teamId: string, me: TeamMe): Promise<SealedTeam> {
-  const res = await call(`/v1/teams/${teamId}`, { headers: asMember(me) });
+export async function getMembers(teamId: string, me: TeamMe, signal?: AbortSignal): Promise<SealedTeam> {
+  const res = await call(`/v1/teams/${teamId}`, { headers: asMember(me), signal });
   if (res.status === 404) throw new NoTeamError("This team has ended.");
   if (res.status === 403) throw new NotInTeamError("This phone isn't in the team yet.");
   if (!res.ok) throw new TeamError(`Couldn't load the team (${res.status}).`);
@@ -121,10 +123,12 @@ export async function postMessage(
   blob: string,
   keepMs: number,
   requestId?: string,
+  /** An EMER: iPhones in the team are sent a push alert, so it reaches one that's closed. */
+  alert = false,
 ) {
   const res = await call(`/v1/teams/${teamId}/messages`, {
     method: "POST",
-    body: JSON.stringify({ memberId, token, blob, keepMs, ...(requestId ? { requestId } : {}) }),
+    body: JSON.stringify({ memberId, token, blob, keepMs, ...(requestId ? { requestId } : {}), ...(alert ? { alert } : {}) }),
   });
   if (res.status === 404) throw new NoTeamError("This team has ended.");
   // Worth sending again with the same request ID (stored once whatever), so
@@ -135,6 +139,19 @@ export async function postMessage(
     throw new TeamError("Not sent yet: this phone is rejoining the team. Trying again.", true);
   if (res.status === 429 || res.status >= 500) throw new TeamError(`Not sent yet (${res.status}). Trying again.`, true);
   if (!res.ok) throw new TeamError(`Not sent (${res.status}). Use your radio if it's urgent.`);
+}
+
+/**
+ * Asks for push alerts on this iPhone (Apple's token for it), or none (null:
+ * signed off). `at` goes up with each one: the server ignores one that arrives
+ * after a later one, so a slow "on" can't undo signing off.
+ */
+export async function setPush(teamId: string, me: TeamMe, push: string | null, at: number): Promise<void> {
+  const res = await call(`/v1/teams/${teamId}/members/${me.memberId}/push`, {
+    method: "PUT",
+    body: JSON.stringify({ token: me.token, push, at }),
+  });
+  if (!res.ok) throw new TeamError(`Couldn't set push alerts (${res.status}).`, true);
 }
 
 /** Withdraws a message this phone sent. */

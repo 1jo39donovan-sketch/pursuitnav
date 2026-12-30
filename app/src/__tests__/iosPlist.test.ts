@@ -1,5 +1,5 @@
 // The iPhone build declares only what the app uses: location while in use,
-// no background modes from the Android-only driving service. Motion text is
+// background modes for location and sound only. Motion text is
 // there only because Apple insists (expo-location's native code can ask).
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -22,6 +22,13 @@ describe("iOS Info.plist", () => {
     expect(location?.[1].isIosBackgroundLocationEnabled).toBeFalsy();
   });
 
+  it("keeps running with the screen locked for location and sound, and nothing else", () => {
+    const { ios } = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo;
+    expect(ios.infoPlist.UIBackgroundModes).toEqual(["location", "audio"]);
+    // Said here too: Expo adds "development" by itself, which TestFlight phones can't use.
+    expect(ios.entitlements["aps-environment"]).toBe("production");
+  });
+
   it("drops the background fetch mode the task manager adds", () => {
     expect(plugins).toContain("./plugins/withoutIosBackgroundFetch");
     expect(withoutFetch({ UIBackgroundModes: ["fetch"] })).toEqual({});
@@ -39,6 +46,7 @@ describe("Info.plist check", () => {
     NSLocationWhenInUseUsageDescription: text.whenInUse,
     NSMotionUsageDescription: text.motion,
     ITSAppUsesNonExemptEncryption: false,
+    UIBackgroundModes: ["location", "audio"],
   };
 
   it("passes what the app should declare", () => {
@@ -46,9 +54,10 @@ describe("Info.plist check", () => {
     expect(plistProblems({ ...good, NSLocalNetworkUsageDescription: "dev" }, text)).toEqual([]);
   });
 
-  it("fails background modes, missing or changed motion text, always location and other wording", () => {
+  it("fails other background modes, missing or changed motion text, always location and other wording", () => {
     const { NSMotionUsageDescription: _, ...noMotion } = good;
-    expect(plistProblems({ ...good, UIBackgroundModes: ["fetch"] }, text)).toHaveLength(1);
+    for (const UIBackgroundModes of [undefined, ["location"], ["location", "audio", "fetch"], ["location", "audio", "remote-notification"]])
+      expect(plistProblems({ ...good, UIBackgroundModes }, text)).toHaveLength(1);
     expect(plistProblems(noMotion, text)).toHaveLength(1);
     expect(plistProblems({ ...good, NSMotionUsageDescription: "Allow BlueRoute to detect your motion" }, text)).toHaveLength(1);
     expect(plistProblems({ ...good, NSLocationAlwaysAndWhenInUseUsageDescription: "x" }, text)).toHaveLength(1);

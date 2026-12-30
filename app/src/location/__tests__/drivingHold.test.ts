@@ -51,6 +51,47 @@ describe("driving service holds", () => {
   });
 });
 
+describe("iPhone", () => {
+  it("changes between driving and duty without stopping, as it can't start again with the screen locked", async () => {
+    const calls: string[] = [];
+    const h = drivingHolds({
+      changesInPlace: true,
+      start: async (mode) => void calls.push(mode),
+      stop: async () => void calls.push("stop"),
+    });
+    await h.hold(DUTY);
+    await h.hold("navigate");
+    await h.release("navigate");
+    expect(calls).toEqual(["duty", "drive", "duty"]);
+    await h.release(DUTY);
+    expect(calls).toEqual(["duty", "drive", "duty", "stop"]);
+  });
+});
+
+it("a start or stop that failed is put right at the next check", async () => {
+  let works = false;
+  const calls: string[] = [];
+  const act = (name: string) => async () => {
+    if (!works) throw new Error("not now");
+    calls.push(name);
+  };
+  let failures = 0;
+  const h = drivingHolds({ start: act("start"), stop: act("stop"), failed: () => void failures++ });
+  await h.hold(DUTY);
+  expect(failures).toBe(1);
+  expect(h.running).toBe(false);
+  works = true;
+  await h.check();
+  await h.check();
+  expect(calls).toEqual(["start"]);
+  works = false;
+  await h.release(DUTY);
+  expect(h.running).toBe(true);
+  works = true;
+  await h.check();
+  expect(calls).toEqual(["start", "stop"]);
+});
+
 describe("on duty", () => {
   function modes() {
     const calls: string[] = [];

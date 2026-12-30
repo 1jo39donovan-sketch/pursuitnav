@@ -4,11 +4,14 @@
 import type { AudioPlayer } from "expo-audio";
 import { Platform } from "react-native";
 
+import { later, timersStopped } from "../location/fixClock";
 import { addStopHook } from "./speaker";
 
-const BEEPS = require("../../assets/sounds/emer-beeps.wav");
+export const BEEPS = require("../../assets/sounds/emer-beeps.wav");
 /** How long to wait after the beeps start before the callsign: the three beeps (0.96 s) and a short pause (5 Dec: quicker). */
 export const BEEPS_MS = 1050;
+/** With the screen locked, the callsign follows the beeps finishing, or this long after they start if they never do. */
+const BEEPS_STALLED_MS = 2500;
 
 /** On the web, Web Audio (webClips.ts): iPhone Safari blocks <audio> started without a tap. */
 type Audio = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
@@ -20,6 +23,8 @@ function audio(): Audio {
   /* eslint-enable @typescript-eslint/no-require-imports */
 }
 
+/** iPhone: the sound stays on after the beeps, as the callsign follows at once (clipPlayer.ts createPlayer). */
+const BEEPS_OPTIONS = { keepAudioSessionActive: true };
 let player: AudioPlayer | null = null;
 
 /**
@@ -28,7 +33,7 @@ let player: AudioPlayer | null = null;
  */
 export function readyEmerSound() {
   try {
-    player ??= audio().createAudioPlayer(BEEPS);
+    player ??= audio().createAudioPlayer(BEEPS, BEEPS_OPTIONS);
   } catch {
     // Loaded when an EMER comes instead.
   }
@@ -50,7 +55,8 @@ let beepRun = 0;
 export function stopEmerBeeps() {
   const p = player;
   if (!p) return;
-  if (Platform.OS === "web") {
+  // With the screen locked (Android) a fade's timers have stopped: paused at once.
+  if (Platform.OS === "web" || timersStopped()) {
     try {
       p.pause();
     } catch {
@@ -67,10 +73,10 @@ export function stopEmerBeeps() {
     }
   };
   set(0.4);
-  setTimeout(() => {
+  later(() => {
     if (run !== beepRun) return;
     set(0);
-    setTimeout(() => {
+    later(() => {
       if (run !== beepRun) return;
       try {
         p.pause();
@@ -85,21 +91,38 @@ addStopHook(stopEmerBeeps);
 
 /**
  * Starts the three beeps, then resolves BEEPS_MS (1.05 s) after they start:
- * the beeps last 0.96 s, so the callsign follows a short pause. Doesn't wait
- * for the file's end event. Resolves at once if the phone can't play them.
+ * the beeps last 0.96 s, so the callsign follows a short pause. With the
+ * screen locked (Android) that timer has stopped, so the beeps finishing
+ * starts the callsign. Resolves at once if the phone can't play them.
  */
 export async function playEmerBeeps(): Promise<void> {
+  let cancelWait = () => {};
+  let finished: { remove: () => void } | undefined;
+  let over = () => {};
+  const beepsOver = new Promise<void>((done) => (over = done));
   try {
     const { createAudioPlayer, setAudioModeAsync } = audio();
-    await setAudioModeAsync({ playsInSilentMode: true });
-    player ??= createAudioPlayer(BEEPS);
+    await setAudioModeAsync(
+      // With the screen locked too (clipPlayer.ts AUDIO_MODE).
+      { playsInSilentMode: true, shouldPlayInBackground: true },
+    );
+    player ??= createAudioPlayer(BEEPS, BEEPS_OPTIONS);
     beepRun++;
     player.volume = 1;
     await player.seekTo(0);
+    if (Platform.OS === "android")
+      finished = player.addListener("playbackStatusUpdate", (s) => {
+        if ((s.didJustFinish && timersStopped()) || s.error) over();
+      });
     player.play();
+    // Locked, only in case they never report finishing: slow to load, they'd still be sounding.
+    cancelWait = later(over, timersStopped() ? BEEPS_STALLED_MS : BEEPS_MS);
   } catch {
     // No sound (a browser that hasn't been tapped yet, say): the voice still speaks.
+    finished?.remove();
     return;
   }
-  await new Promise((done) => setTimeout(done, BEEPS_MS));
+  await beepsOver;
+  cancelWait();
+  finished?.remove();
 }

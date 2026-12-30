@@ -153,7 +153,18 @@ interface Team {
   before?: string;
   /** Times its code has changed. */
   moves?: number;
+  /**
+   * Phones signed on that asked for push alerts, by member: Apple's token for
+   * each, or none once signed off, and the phone's number for that request, so
+   * one that arrives late is ignored (setPush).
+   */
+  push: Map<string, { token?: string; at: number }>;
+  /** When each member last alerted the team (ALERT_EVERY_MS). */
+  alerted: Map<string, number>;
 }
+
+/** One member can set off the team's phones at most this often. */
+export const ALERT_EVERY_MS = 10_000;
 
 /** Members away remembered per team; over that, the longest away goes first. */
 export const MAX_AWAY = 200;
@@ -190,6 +201,7 @@ interface SavedTeams {
     away?: [string, string][];
     before?: string;
     moves?: number;
+    push?: [string, { token?: string; at: number }][];
   }[];
   ended: [string, number][];
   moved?: {
@@ -230,6 +242,11 @@ export class TeamStore {
   /** Teams that have moved to a new code, by their old ID, until they end. */
   private moved = new Map<string, Moved>();
   private sweptAt = 0;
+  /**
+   * Sends push alerts (server.ts sets it, with push.ts): the phones to alert,
+   * and when the message runs out. Never told whose they are.
+   */
+  onAlert: ((tokens: string[], expiresAt: number) => void) | undefined;
 
   /** A save is due (waiting SAVE_DELAY_MS so a burst of shares is one write). */
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -274,6 +291,7 @@ export class TeamStore {
         away: toHex(t.away),
         ...(t.before ? { before: t.before } : {}),
         ...(t.moves ? { moves: t.moves } : {}),
+        ...(t.push.size ? { push: [...t.push] } : {}),
       })),
       ended: [...this.ended],
       moved: [...this.moved].map(([id, m]) => ({
@@ -340,6 +358,8 @@ export class TeamStore {
         away: fromHex(t.away),
         ...(t.before ? { before: t.before } : {}),
         ...(t.moves ? { moves: t.moves } : {}),
+        push: new Map(t.push ?? []),
+        alerted: new Map(),
       });
     }
     for (const m of saved.moved ?? []) {
@@ -397,6 +417,8 @@ export class TeamStore {
         version: 0,
         lead: { memberId, tokenHash: hash(token) },
         away: new Map(),
+        push: new Map(),
+        alerted: new Map(),
       };
       this.teams.set(teamId, team);
     }
@@ -503,6 +525,8 @@ export class TeamStore {
       away: new Map(members),
       before,
       moves,
+      push: new Map([...team.push].filter(([id]) => members.has(id))),
+      alerted: new Map(team.alerted),
     });
     this.moved.set(teamId, { expiresAt: team.expiresAt, to, lead: team.lead, members, sealedCode });
     this.teams.delete(teamId);
@@ -545,6 +569,8 @@ export class TeamStore {
     blob: string,
     keepMs = MESSAGE_MAX_MS,
     requestId?: string,
+    /** The sender's phone asks for the team's other phones to be alerted (an EMER). */
+    alert = false,
   ): MessageView {
     this.sweep();
     teamId = this.nowAt(teamId, { memberId, token });
@@ -566,7 +592,47 @@ export class TeamStore {
     };
     team.messages = fairTrim([...team.messages.filter((m) => m.expiresAt > now), message], MAX_MESSAGES);
     this.changed(teamId, team);
+    if (alert) this.alert(team, memberId, message.expiresAt);
     return view(message);
+  }
+
+  /** Alerts every phone that asked, bar the sender's. A locked phone may have dropped off the list: it's still alerted. */
+  private alert(team: Team, from: string, expiresAt: number) {
+    const now = this.now();
+    if (now - (team.alerted.get(from) ?? -Infinity) < ALERT_EVERY_MS) return;
+    team.alerted.set(from, now);
+    const mine = team.push.get(from)?.token;
+    const tokens = new Set<string>();
+    for (const { token } of team.push.values()) if (token && token !== mine) tokens.add(token);
+    if (tokens.size) this.onAlert?.([...tokens], expiresAt);
+  }
+
+  /**
+   * Turns push alerts on for a member's phone (Apple's token for it), or off
+   * (null: signed off). `at` goes up with each request from the phone: one
+   * older than the last is ignored, so an "on" that was held up on the way
+   * can't undo signing off, nor an old "off" undo signing on.
+   */
+  setPush(teamId: string, memberId: string, token: string, push: string | null, at: number) {
+    this.sweep();
+    teamId = this.nowAt(teamId, { memberId, token });
+    const team = this.live(teamId);
+    this.checkKnown(team, memberId, token);
+    // No later than now, so a phone whose clock was ahead isn't ignored once it's put right.
+    at = Math.min(at, this.now());
+    if (at < (team.push.get(memberId)?.at ?? 0)) return;
+    // A phone that left and joined again has a new member ID: alerted once, not twice.
+    if (push) for (const [id, p] of team.push) if (p.token === push && id !== memberId) team.push.delete(id);
+    team.push.set(memberId, { ...(push ? { token: push } : {}), at });
+    this.changedSoSave();
+  }
+
+  /** Apple says these are no longer in use (BlueRoute was removed, say). */
+  forgetPush(tokens: readonly string[]) {
+    if (!tokens.length) return;
+    for (const team of this.teams.values())
+      for (const p of team.push.values()) if (p.token && tokens.includes(p.token)) delete p.token;
+    this.changedSoSave();
   }
 
   /** Withdraws a message: only its sender can. */
@@ -679,6 +745,7 @@ export class TeamStore {
     if (!matches(tokenHash, token)) throw new TeamTokenError("Not your entry.");
     team.members.delete(memberId);
     team.away.delete(memberId);
+    team.push.delete(memberId);
     this.changedSoSave();
   }
 
@@ -723,6 +790,7 @@ export class TeamStore {
         for (const oldest of team.away.keys()) {
           if (team.away.size <= MAX_AWAY) break;
           team.away.delete(oldest);
+          team.push.delete(oldest);
         }
       }
       team.messages = team.messages.filter((m) => m.expiresAt > now);

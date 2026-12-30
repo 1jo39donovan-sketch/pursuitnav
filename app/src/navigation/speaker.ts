@@ -5,9 +5,11 @@
 // "turn now" or arrival may interrupt.
 import * as Speech from "expo-speech";
 
+import { later } from "../location/fixClock";
 import { store } from "../storage/store";
 import {
   playEmerClips,
+  playEmerInOne,
   playPromptClip,
   playPromptClips,
   prepareClips,
@@ -138,7 +140,7 @@ export function setVoiceSettings(s: { voiceId?: string | null; voiceName?: strin
 function voicesSoon(): Promise<Speech.Voice[]> {
   return Promise.race([
     Speech.getAvailableVoicesAsync().catch(() => []),
-    new Promise<Speech.Voice[]>((done) => setTimeout(() => done([]), VOICES_WAIT_MS)),
+    new Promise<Speech.Voice[]>((done) => void later(() => done([]), VOICES_WAIT_MS)),
   ]);
 }
 const VOICES_WAIT_MS = 1500;
@@ -212,7 +214,7 @@ export function onSpeech(listener: Heard | null) {
 }
 /** If the phone never says a prompt finished, carry on after this. */
 const STUCK_MS = 12_000;
-let stuck: ReturnType<typeof setTimeout> | undefined;
+let cancelStuck = () => {};
 
 /**
  * Which prompt is current. Each prompt's callbacks (done, stopped, a clip
@@ -230,15 +232,15 @@ function sayNow(text: string, voice?: string, voiceName?: string | null, clips?:
   lookForVoice();
   const me = ++current;
   speaking = true;
-  clearTimeout(stuck);
+  cancelStuck();
   const done = () => {
     if (me !== current) return;
-    clearTimeout(stuck);
+    cancelStuck();
     if (!speaking) return;
     speaking = false;
     next();
   };
-  stuck = setTimeout(done, STUCK_MS);
+  cancelStuck = later(done, STUCK_MS);
   // A recorded clip for exactly this prompt, if there is one, started at
   // once. If it fails or runs too long, it's stopped and the voice says it.
   const clip: SpokenBy = { path: "clip", voice: null };
@@ -289,7 +291,7 @@ function speakWithVoice(text: string, me: number, done: () => void, voice?: stri
     onStopped: () => {
       heard?.("stopped", text, by);
       if (me !== current) return;
-      clearTimeout(stuck);
+      cancelStuck();
       speaking = false;
     },
     onError: () => {
@@ -316,7 +318,7 @@ export function addStopHook(stop: () => void) {
 /** Stops whatever is being said, by the voice or a clip, and the EMER beeps; the current prompt's callbacks no longer count. */
 function stopAll() {
   current++;
-  clearTimeout(stuck);
+  cancelStuck();
   speaking = false;
   stopClips();
   for (const stop of stopHooks) stop();
@@ -382,6 +384,8 @@ export async function announceEmer(
   clips: readonly string[] | null,
   spoken: string,
   beeps: () => Promise<void> = async () => {},
+  /** The beeps' file, to play in one go with the words on a locked Android phone. */
+  beepsFile?: number,
 ) {
   stopAll();
   // From here on, only hush() stops the beeps.
@@ -391,9 +395,15 @@ export async function announceEmer(
   // Loaded while the beeps play, so the callsign follows them without a wait.
   if (clips) prepareClips(clips);
   try {
-    await beeps();
+    const whole = clips && beepsFile != null ? playEmerInOne(beepsFile, clips) : null;
+    if (whole) result = await whole;
     if (run !== emerRun) return;
-    if (clips) result = await playEmerClips(clips);
+    // The usual way, also if that failed part-way: better twice than not at all.
+    if (!whole || result === "failed") {
+      await beeps();
+      if (run !== emerRun) return;
+      if (clips) result = await playEmerClips(clips);
+    }
   } finally {
     if (run === emerRun) emerPlaying = false;
   }

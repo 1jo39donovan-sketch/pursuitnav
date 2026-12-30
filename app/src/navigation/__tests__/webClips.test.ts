@@ -166,8 +166,9 @@ describe("seamless joins (PM, 5 Dec: crackles and breaks between words)", () => 
   });
 
   it("starts each word exactly 120 samples (5 ms) before the one before ends: no gap anywhere", async () => {
-    decoded.set(1, 9288 + 1496);
-    decoded.set(2, 11000 + 1496);
+    // Short ones have silence after them, to 0.8 s (scripts/pad-clips.mjs).
+    decoded.set(1, 19200 + 1280);
+    decoded.set(2, 19200 + 1280);
     decoded.set(3, 28200 + 1496);
     await awake();
     const seq = playSequence(
@@ -194,8 +195,8 @@ describe("seamless joins (PM, 5 Dec: crackles and breaks between words)", () => 
 
   it("scales the counts when the browser decodes at 48 kHz", async () => {
     decodeRate = 48000;
-    decoded.set(1, (9288 + 1496) * 2);
-    decoded.set(2, (11000 + 1496) * 2);
+    decoded.set(1, (19200 + 1280) * 2);
+    decoded.set(2, (19200 + 1280) * 2);
     await awake();
     FakeContext.last!.sampleRate = 48000;
     void playSequence(

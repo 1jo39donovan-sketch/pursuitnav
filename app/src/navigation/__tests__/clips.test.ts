@@ -1,10 +1,11 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { CLIP_KEYS, clipForText, emerClips, PHRASE_CLIPS, recordedVoiceOf } from "../clips";
 import { DIRECTION_CLIP_KEYS } from "../directionClips";
 import { TEAM_CLIP_KEYS } from "../teamClips";
+import { CLIP_MIN_SAMPLES } from "../clipJoin";
 import { CLIP_SAMPLES } from "../clipLengths";
 import { CLIP_MAX_MS } from "../clipPlayer";
 import { RECORDED_CLIPS } from "../clipsRecorded";
@@ -32,6 +33,12 @@ describe("recorded clips", () => {
       expect(files.sort()).toEqual([...CLIP_KEYS].sort());
       // Each has its exact length, for seamless joins.
       for (const k of CLIP_KEYS) expect(CLIP_SAMPLES[voice as "emma" | "george"][k], `${voice}/${k}`).toBeGreaterThan(0);
+      // And each file is long enough for Android to start its sound (npm run clips:pad).
+      for (const k of CLIP_KEYS) {
+        const data = readFileSync(join(dir, `${k}.m4a`));
+        const frames = data.readUInt32BE(data.indexOf("stsz") + 12);
+        expect((frames - 1) * 1024, `${voice}/${k}`).toBeGreaterThanOrEqual(CLIP_MIN_SAMPLES);
+      }
     }
     // 51 fixed phrases and callsign words, and the 50 direction phrases. The single
     // letters and digits are gone (5 Dec): callsigns use the NATO words.

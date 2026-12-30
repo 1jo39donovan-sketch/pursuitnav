@@ -3,6 +3,7 @@ import { avoidingClosures, ClosureFeed } from "./closures.js";
 import { combinedFeed, HighwaysFeed } from "./highwaysClosures.js";
 import { loadConfig } from "./config.js";
 import { LearningStore } from "./learning.js";
+import { ApnsSender } from "./push.js";
 import { TeamStore } from "./teams.js";
 import { UsageStore } from "./usage.js";
 import { AddressSearch, type Provider } from "./addressSearch.js";
@@ -52,6 +53,21 @@ const whereIs = nominatim ? (lat: number, lng: number) => nominatim.reverse(lat,
 // Live teams, saved so a deploy or restart brings them back as they were.
 const teams = new TeamStore(undefined, config.teamsFile);
 const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs);
+
+const push = openPush();
+if (push)
+  teams.onAlert = (tokens, expiresAt) => void push.alert(tokens, expiresAt).then((gone) => teams.forgetPush(gone));
+
+/** Push alerts to iPhones; teams carry on without them if the key isn't set or can't be read. */
+function openPush(): ApnsSender | undefined {
+  if (!config.apns) return undefined;
+  try {
+    return new ApnsSender(config.apns, (reason) => app.log.warn(reason));
+  } catch {
+    console.error("Push alerts are off: APNS_KEY isn't a key this server can read.");
+    return undefined;
+  }
+}
 
 /** The usage database; routing carries on without counts if it can't be opened. */
 function openUsage(file: string | undefined): UsageStore | undefined {

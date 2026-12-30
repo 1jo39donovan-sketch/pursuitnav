@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   autoEnded,
   autoEndedText,
+  emerBlocked,
+  emerPlaceText,
   coverageText,
   freshness,
   liveEmers,
@@ -13,6 +15,10 @@ import {
   signalFeatures,
   spokenEmer,
   toSignal,
+  withAddresses,
+  withPositions,
+  latePositions,
+  parseWaiting,
   type Signal,
   type SignalBody,
 } from "../signals";
@@ -40,8 +46,9 @@ describe("reading signals", () => {
     expect(toSignal({ ...m, expiresAt: NOW }, { v: 1, sig: "locate", cs: "X", to: "me" }, "me", NOW)).toBeNull();
     expect(toSignal(m, { v: 1, sig: "locate", cs: "X", to: "someone" }, "me", NOW)).toBeNull();
     expect(toSignal(m, { v: 1, sig: "locate", cs: "X", to: "me" }, "me", NOW)?.sig).toBe("locate");
-    // An EMER or a search needs a place; a stand-down needs what it stands down.
-    expect(toSignal(m, { v: 1, sig: "emer", cs: "X", to: null }, "me", NOW)).toBeNull();
+    // A search needs a place, an EMER can come before its own; a stand-down needs what it stands down.
+    expect(toSignal(m, { v: 1, sig: "search", cs: "X", to: null }, "me", NOW)).toBeNull();
+    expect(toSignal(m, { v: 1, sig: "emer", cs: "X", to: null }, "me", NOW)?.sig).toBe("emer");
     expect(toSignal(m, { v: 1, sig: "emer-end", cs: "X", to: null }, "me", NOW)).toBeNull();
     expect(toSignal(m, { v: 1, sig: "search", cs: "X", to: null, place: here, r: 99999 }, "me", NOW)?.r).toBe(2000);
   });
@@ -194,4 +201,64 @@ describe("stress-test fixes (4 Dec)", () => {
     expect(later.total).toBe(800);
     expect(later.text).toBe("800 m driven inside the area: no driving in the last 10 min");
   });
+});
+
+describe("an EMER sent before the phone had a position", () => {
+  const first = () => sig({ sig: "emer", rid: "r1", text: "2 suspects" }, "ni14", NOW - 60_000);
+  const second = (from = "ni14") => sig({ sig: "emer", rid: "r2", ref: "r1", place: here, fixAt: NOW }, from, NOW - 30_000);
+
+  it("alerts at once, says the position isn't known, and stays off the map", () => {
+    const [e] = liveEmers(withPositions([first()]), NOW);
+    expect(emerPlaceText(e!.emer)).toBe("Position not known yet");
+    expect(spokenEmer(e!)).toContain("needs urgent assistance");
+    expect(signalFeatures([e!], [])).toEqual([]);
+  });
+
+  it("gets its position and address from the one that follows, as the same EMER", () => {
+    const a = first();
+    const b = second();
+    const address = sig({ sig: "address", ref: "r2", place: { ...here, label: "1 Holloway Rd" } }, "ni14");
+    const live = liveEmers(withPositions(withAddresses([a, b, address])), NOW);
+    expect(live).toHaveLength(1);
+    // The same ID, so it isn't announced again, nor lost to anyone who has acknowledged it.
+    expect(live[0]!.emer).toMatchObject({ id: a.id, text: "2 suspects", place: { label: "1 Holloway Rd" }, positionId: b.id });
+  });
+
+  it("a position that arrives after its EMER was stood down is taken back, by its sender only", () => {
+    const a = { ...first(), mine: true };
+    const b = { ...second(), mine: true };
+    const end = (at: number) => sig({ sig: "emer-end", ref: a.id }, "ni31", at);
+    expect(latePositions(withPositions([a, b, end(b.at - 1)]))).toEqual([b.id]);
+    expect(latePositions(withPositions([a, b, end(b.at + 1)]))).toEqual([]);
+    expect(latePositions(withPositions([a, b]))).toEqual([]);
+    expect(latePositions(withPositions([{ ...a, mine: false }, { ...b, mine: false }, end(b.at - 1)]))).toEqual([]);
+  });
+
+  it("is still waiting for its position after a restart", () => {
+    const w = { rid: "r1", raisedAt: NOW, text: "2 suspects" };
+    expect(parseWaiting(JSON.stringify(w))).toEqual(w);
+    for (const bad of ["", "null", "{", '{"rid":1}']) expect(parseWaiting(bad)).toBeNull();
+  });
+
+  it("responding to, or standing down, either one counts for both", () => {
+    const a = first();
+    const b = second();
+    const going = sig({ sig: "responding", ref: b.id }, "ni31");
+    expect(liveEmers(withPositions([a, b, going]), NOW)[0]!.responders).toEqual(["NI31"]);
+    for (const ref of [a.id, b.id])
+      expect(liveEmers(withPositions([a, b, sig({ sig: "emer-end", ref }, "ni31")]), NOW)).toEqual([]);
+  });
+
+  it("only from the phone that sent the first; on its own it's an EMER like any other", () => {
+    const a = first();
+    const other = second("nw30");
+    expect(liveEmers(withPositions([a, other]), NOW)).toHaveLength(2);
+    expect(liveEmers(withPositions([second()]), NOW)[0]!.emer.place?.label).toBe("Holloway Rd");
+  });
+});
+
+it("says what's needed before an EMER can be sent", () => {
+  expect(emerBlocked(false, "NI14")).toBe("Join or start a team first");
+  expect(emerBlocked(true, " ")).toBe("Add your callsign first");
+  expect(emerBlocked(true, "NI14")).toBeNull();
 });

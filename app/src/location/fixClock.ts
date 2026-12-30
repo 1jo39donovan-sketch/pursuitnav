@@ -1,8 +1,9 @@
 // Timers that still run with the screen locked. On Android, React Native's
 // setTimeout and setInterval stop while the app is in the background, but
 // the screen-off service's positions still arrive (every 5 s on duty, every
-// second while driving). So each wait here ends at its time, or at the first
-// position after it, whichever comes first. Used by the team's checks and
+// second while driving), and with no GPS Android's own tick does (heartbeat.ts).
+// So each wait here ends at its time, or at the first of those after it,
+// whichever comes first. Used by the team's checks and
 // instant link, so an EMER or Locate still gets through to a locked phone.
 
 export type Subscribe = (fn: () => void) => () => void;
@@ -57,4 +58,102 @@ export function everyWithFixes(ms: number, fn: () => void, onFix: Subscribe, clo
     clock.clearTimeout(timer);
     off();
   };
+}
+
+// The same for a single wait anywhere in the app (a clip's time limit, a
+// request's timeout). The screen-off service reports here (drivingService.ts),
+// so this file, and what uses it, needs nothing from the phone and can be
+// tested. With no service (iPhone, the web) these are plain timers.
+const waiting = new Set<() => void>();
+let stopped = false;
+/** How often Android ticks with the screen locked. */
+export const BEAT_MS = 2_000;
+
+/** For `everyWithFixes` and `pauseWithFixes`: `fn` runs at each position from the service, and each tick. */
+export const onTick: Subscribe = (fn) => {
+  const one = () => fn();
+  waiting.add(one);
+  return () => void waiting.delete(one);
+};
+
+// While something short is awaited, or an EMER isn't confirmed, a locked phone
+// is kept from dozing: a dozing processor holds up the tick as well.
+let holdAwake: (ms: number) => void = () => {};
+const awake = new Set<{ until: number }>();
+/** Set by drivingService.ts (Android): keeps the processor awake for up to `ms`, or lets it doze (0). */
+export function setHoldAwake(fn: (ms: number) => void) {
+  holdAwake = fn;
+}
+function awakeAgain() {
+  const now = Date.now();
+  let left = 0;
+  for (const a of awake)
+    if (a.until <= now) awake.delete(a);
+    else left = Math.max(left, a.until - now);
+  holdAwake(stopped ? left : 0);
+}
+/** Whether something short is awaited, or an EMER isn't confirmed. */
+export function awaiting(): boolean {
+  const now = Date.now();
+  return [...awake].some((a) => a.until > now);
+}
+/** Keeps a locked phone awake for up to `ms`. Returns a function that ends it. */
+export function stayAwake(ms: number): () => void {
+  const a = { until: Date.now() + ms };
+  awake.add(a);
+  if (stopped) awakeAgain();
+  return () => {
+    if (awake.delete(a) && stopped) awakeAgain();
+  };
+}
+/** Waits up to this long keep the phone awake: a request (8 s) does, the open team link (30 s) doesn't. */
+const AWAKE_MAX_MS = 10_000;
+
+/** Runs `fn` once after `ms`: on its timer, or at the first position or tick after that. Returns a cancel function. */
+export function later(fn: () => void, ms: number): () => void {
+  const until = Date.now() + ms;
+  // The margin is for the tick that ends it.
+  const doze = ms <= AWAKE_MAX_MS ? stayAwake(ms + 2 * BEAT_MS) : undefined;
+  const cancel = () => {
+    doze?.();
+    clearTimeout(timer);
+    waiting.delete(onFix);
+  };
+  const run = () => {
+    cancel();
+    fn();
+  };
+  const onFix = () => {
+    if (Date.now() >= until) run();
+  };
+  const timer = setTimeout(run, ms);
+  waiting.add(onFix);
+  return cancel;
+}
+
+/** A position came from the screen-off service, or a tick: ends every wait that's due. */
+export function positionArrived() {
+  let failure: unknown;
+  let failed = false;
+  for (const fn of [...waiting]) {
+    if (!waiting.has(fn)) continue;
+    try {
+      fn();
+    } catch (err) {
+      // One failing mustn't leave the rest waiting for the next position.
+      failure = err;
+      failed = true;
+    }
+  }
+  if (failed) throw failure;
+}
+
+/** Set by drivingService.ts (Android): the app is in the background, so timers have stopped. */
+export function setTimersStopped(on: boolean) {
+  stopped = on;
+  awakeAgain();
+}
+/** Whether timers have stopped, so short waits (a fade, a pause) should be skipped, not waited for. */
+export function timersStopped(): boolean {
+  return stopped;
 }

@@ -8,10 +8,11 @@
 // says everything; a web clip that hasn't started within WEB_START_MS
 // counts as blocked, and the web app uses the voice from then on.
 import { Platform } from "react-native";
-import type { AudioPlayer, AudioStatus } from "expo-audio";
+import type { AudioPlayer, AudioPlaylist, AudioPlaylistStatus, AudioStatus } from "expo-audio";
 
+import { later, timersStopped } from "../location/fixClock";
 import { store } from "../storage/store";
-import { AAC_PRIMING_SAMPLES, joinStartsMs, STOP_RAMP_S } from "./clipJoin";
+import { AAC_PRIMING_SAMPLES, CLIP_MIN_SAMPLES, joinStartsMs, STOP_RAMP_S } from "./clipJoin";
 import { CLIP_SAMPLE_RATE, CLIP_SAMPLES } from "./clipLengths";
 import { clipForText, isRecorded, recordedVoiceOf, type RecordedVoice } from "./clips";
 
@@ -66,7 +67,8 @@ function webClipsModule(): typeof import("./webClips") | null {
 }
 
 /** The audio module, loaded only when a clip is played (so nothing else, nor the tests, loads audio). */
-type AudioModule = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync">;
+type AudioModule = Pick<typeof import("expo-audio"), "createAudioPlayer" | "setAudioModeAsync"> &
+  Partial<Pick<typeof import("expo-audio"), "createAudioPlaylist">>;
 let audio: AudioModule | null = null;
 /** Tests gave a stand-in audio module: the clips play through it, the web included. */
 let audioFaked = false;
@@ -83,6 +85,18 @@ function clipFiles(): Record<RecordedVoice, Record<string, number>> {
   files ??= (require("./clipFiles") as typeof import("./clipFiles")).CLIP_FILES;
   return files;
 }
+
+/**
+ * How every clip plays in the phone apps: whatever the silent switch or ringer
+ * is set to, as the phone's own voice does. On iPhone directions used to
+ * follow the switch: with it on, the ones from clips went unheard while those
+ * with a road name, said by the phone's voice, played (30 Dec 2026). Muting
+ * the voice in BlueRoute stops them. With the screen locked too: Android's
+ * "directions on" or "on duty" notice and iPhone's "audio" background mode
+ * (app.json) allow it. iPhone couldn't both follow the switch and sound while
+ * locked: expo-audio refuses the two together.
+ */
+const AUDIO_MODE = { playsInSilentMode: true, shouldPlayInBackground: true };
 
 const players = new Map<string, AudioPlayer>();
 /** Clips playing now, so they can be stopped (mute, navigation ending, an urgent prompt, an EMER). */
@@ -101,6 +115,17 @@ export function setAudioForTests(
   webClipsBlocked = false;
 }
 
+/** How often an Android player reports how far it has got: often enough to end a word on time with the screen locked. */
+const STATUS_MS = 50;
+function createPlayer(source: number): AudioPlayer {
+  if (platformOs === "android") return audioModule().createAudioPlayer(source, { updateInterval: STATUS_MS });
+  // iPhone: otherwise each word ending switches the phone's sound off 0.1 s
+  // later unless another is already heard, which could cut into the next word.
+  // Clips mix with other apps' sound, so leaving it on interrupts nothing.
+  if (platformOs === "ios") return audioModule().createAudioPlayer(source, { keepAudioSessionActive: true });
+  return audioModule().createAudioPlayer(source);
+}
+
 function playerFor(key: string, voice: RecordedVoice): AudioPlayer | null {
   try {
     const id = `${voice}/${key}`;
@@ -108,7 +133,7 @@ function playerFor(key: string, voice: RecordedVoice): AudioPlayer | null {
     if (!p) {
       const source = clipFiles()[voice]?.[key];
       if (source == null) return null;
-      p = audioModule().createAudioPlayer(source);
+      p = createPlayer(source);
       players.set(id, p);
     }
     return p;
@@ -135,7 +160,9 @@ const lowered = new WeakSet<AudioPlayer>();
  * Stops a player with a short fade (about 5 ms), never a hard cut, which
  * clicks; its volume is put back once it's paused. Only for stopping (mute,
  * hush, a prompt cut off). Timers are coarse on a phone, so the fade is in
- * two steps rather than a smooth ramp.
+ * two steps rather than a smooth ramp. With the screen locked, timers have
+ * stopped, so it's paused at once instead of playing on, quieter, under
+ * whatever cut it off.
  */
 function fadeOutPlayer(p: AudioPlayer) {
   const use = uses.get(p);
@@ -147,23 +174,38 @@ function fadeOutPlayer(p: AudioPlayer) {
       // No volume control (iPhone browsers): the pause still stops it.
     }
   };
+  const pause = () => {
+    try {
+      p.pause();
+    } catch {
+      // Already stopped.
+    }
+  };
+  if (timersStopped()) return pause();
   lowered.add(p);
   set(0.4);
-  setTimeout(() => {
+  later(() => {
     if (uses.get(p) !== use) return;
     set(0);
-    setTimeout(() => {
+    later(() => {
       if (uses.get(p) !== use) return;
-      try {
-        p.pause();
-      } catch {
-        // Already stopped.
-      }
+      pause();
       set(1);
       lowered.delete(p);
     }, step);
   }, step);
 }
+
+interface PlayingClip {
+  stop: (cancelled: boolean) => void;
+  /** How much of a joined word is still to be heard, in ms. Null if the player doesn't say. */
+  leftMs: () => number | null;
+}
+
+/** A word with no more than this left when its time is up is ended: its own fade has begun. */
+const TAIL_MS = 30;
+/** A word with more than this left when the next is due was late being heard: the next waits for it. */
+const BEHIND_MS = 150;
 
 /**
  * Plays one clip from its start. `onEnd(true)` once it finishes; `onEnd(false)`
@@ -187,21 +229,31 @@ function playClip(
     /** Its exact length in samples at 24 kHz (clipLengths.ts): it ends there, padding never heard. */
     samples?: number;
   },
-): { stop: (cancelled: boolean) => void } | null {
+): PlayingClip | null {
   const p = word?.player ?? playerFor(key, voice);
   if (!p) return null;
   uses.set(p, (uses.get(p) ?? 0) + 1);
   let over = false;
   let sub: { remove: () => void } | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelLimit = () => {};
   let startTimer: ReturnType<typeof setTimeout> | undefined;
   let started = false;
   let exactEnd: ReturnType<typeof setTimeout> | undefined;
+  let offsetS = 0;
   const entry = {
+    leftMs: () => {
+      if (!word?.samples) return null;
+      try {
+        const left = (word.samples / CLIP_SAMPLE_RATE - (p.currentTime - offsetS)) * 1000;
+        return Number.isFinite(left) ? left : null;
+      } catch {
+        return null;
+      }
+    },
     stop: (cancelled: boolean) => {
       if (over) return;
       over = true;
-      clearTimeout(timer);
+      cancelLimit();
       clearTimeout(startTimer);
       clearTimeout(exactEnd);
       sub?.remove();
@@ -223,11 +275,15 @@ function playClip(
   };
   playing.add(entry);
   // Until it's wound back and playing, a stuck seek still can't hold things up.
-  timer = setTimeout(() => end(false), maxMs);
+  cancelLimit = later(() => end(false), maxMs);
   try {
     sub = p.addListener("playbackStatusUpdate", (s: AudioStatus) => {
       if (s.playing || s.didJustFinish) started = true;
       if (s.didJustFinish) end(true);
+      else if (s.error) end(false);
+      // Screen locked, no timer to end it at its exact length: its player's
+      // reports do (STATUS_MS), so the silence after it isn't waited for.
+      else if (timersStopped() && s.playing && (entry.leftMs() ?? Infinity) <= TAIL_MS) end(true);
     });
   } catch {
     entry.stop(false);
@@ -236,7 +292,9 @@ function playClip(
   // Wound back to the start first. A player that didn't drop the AAC
   // encoder's priming (the file's own trim data) starts after it, so the
   // word itself starts on time. A failed seek is a failed start.
-  p.seekTo(startOffsetS(p, word?.samples)).then(
+  offsetS = startOffsetS(p, word?.samples);
+  // Exactly there: an iPhone may otherwise start from anywhere near it.
+  p.seekTo(offsetS, 0, 0).then(
     () => {
       if (over) return;
       try {
@@ -256,13 +314,23 @@ function playClip(
         // Ends at its exact length: the trailing padding is never heard, and
         // it's paused where its own 5 ms fade has already reached silence.
         // Only if it really started: a stalled player is still caught by maxMs.
-        if (word?.samples)
-          exactEnd = setTimeout(() => {
-            if (started || isPlaying(p)) end(true);
-          }, (word.samples / CLIP_SAMPLE_RATE) * 1000);
+        // Not with the screen locked: a timer still goes off now and then, and
+        // cut off a word that was slow to load; the clip's own finish ends it.
+        // A player can say it's playing well before it's heard, the first time
+        // above all: ended by the clock alone, a short word was never heard
+        // (Android emulator, 29 Dec 2026). So by how far it has got.
+        if (word?.samples) {
+          const atEnd = () => {
+            if (timersStopped() || !(started || isPlaying(p))) return;
+            const left = entry.leftMs();
+            if (left != null && left > TAIL_MS) exactEnd = setTimeout(atEnd, left);
+            else end(true);
+          };
+          exactEnd = setTimeout(atEnd, (word.samples / CLIP_SAMPLE_RATE) * 1000);
+        }
         // The time limit runs from when it actually starts playing.
-        clearTimeout(timer);
-        timer = setTimeout(() => end(false), maxMs);
+        cancelLimit();
+        cancelLimit = later(() => end(false), maxMs);
         if (start)
           startTimer = setTimeout(() => {
             if (started || over) return;
@@ -277,6 +345,9 @@ function playClip(
   );
   return entry;
 }
+
+/** A word this late after the one before finished has lost its timer (the phone has just locked). */
+const LATE_WORD_MS = 250;
 
 type JoinResult = "played" | "failed" | "cancelled";
 
@@ -303,7 +374,77 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
     return 0;
   }
   if (!Number.isFinite(duration) || duration <= 0) return 0;
-  return duration * CLIP_SAMPLE_RATE - samples >= AAC_PRIMING_SAMPLES ? AAC_PRIMING_SAMPLES / CLIP_SAMPLE_RATE : 0;
+  return duration * CLIP_SAMPLE_RATE - Math.max(samples, CLIP_MIN_SAMPLES) >= AAC_PRIMING_SAMPLES ? AAC_PRIMING_SAMPLES / CLIP_SAMPLE_RATE : 0;
+}
+
+/**
+ * Android with the screen locked: the phone's own player goes through the
+ * whole list, so the app being busy can't hold up the next word. Started one
+ * by one, each word waited while a position was dealt with, and an EMER took
+ * 18 s instead of 5 (Android emulator, 30 Dec 2026). Null if it can't start.
+ */
+function playList(sources: number[], samples: (number | undefined)[], maxMs: number): Promise<JoinResult> | null {
+  let list: AudioPlaylist;
+  try {
+    const made = audioModule().createAudioPlaylist?.({ sources });
+    if (!made) return null;
+    list = made;
+  } catch {
+    return null;
+  }
+  return new Promise<JoinResult>((resolve) => {
+    let over = false;
+    let sub: { remove: () => void } | undefined;
+    let cancelLimit = () => {};
+    const finish = (r: JoinResult) => {
+      if (over) return;
+      over = true;
+      cancelLimit();
+      playing.delete(entry);
+      try {
+        sub?.remove();
+        list.pause();
+        list.destroy();
+        list.release();
+      } catch {
+        // Already gone.
+      }
+      resolve(r);
+    };
+    const entry = { stop: (cancelled: boolean) => finish(cancelled ? "cancelled" : "failed") };
+    playing.add(entry);
+    // Each word's file, its silence included, and one word's limit for starting.
+    const wholeS = samples.reduce<number>((sum, n) => sum + Math.max(n ?? 0, CLIP_MIN_SAMPLES), 0) / CLIP_SAMPLE_RATE;
+    cancelLimit = later(() => finish("failed"), wholeS * 1000 + maxMs);
+    try {
+      // Android reports an error here too, though the types leave it out.
+      sub = list.addListener("playlistStatusUpdate", (s: AudioPlaylistStatus & { error?: unknown }) => {
+        if (s.error) finish("failed");
+        else if (s.didJustFinish) finish("played");
+      });
+      list.play();
+    } catch {
+      finish("failed");
+    }
+  });
+}
+
+/**
+ * An EMER's beeps and words as one list, on Android with the screen locked, so
+ * nothing the app does can come between them. Null anywhere else, or if it
+ * can't start: the beeps, then playEmerClips.
+ */
+export function playEmerInOne(beeps: number, keys: readonly string[]): Promise<EmerClipsResult> | null {
+  if (platformOs !== "android" || !timersStopped() || !naturalPromptsOn() || !keys.length) return null;
+  const voice = recordedVoice();
+  const sources = keys.map((k) => clipFiles()[voice]?.[k]);
+  if (sources.some((s) => s == null)) return null;
+  try {
+    void audioModule().setAudioModeAsync(AUDIO_MODE);
+  } catch {
+    return null;
+  }
+  return playList([beeps, ...(sources as number[])], [undefined, ...keys.map((k) => CLIP_SAMPLES[voice]?.[k])], EMER_CLIP_MAX_MS);
 }
 
 /**
@@ -316,7 +457,13 @@ function startOffsetS(p: AudioPlayer, samples: number | undefined): number {
  * - Phone: each word's player is started on a timer, 5 ms before the one
  *   before ends by its exact length (clipLengths.ts), rather than after it
  *   reports finishing. Close, but not sample-accurate: a phone's timers and
- *   players can be a few milliseconds late (docs/VOICE.md).
+ *   players can be a few milliseconds late (docs/VOICE.md). If a word is late
+ *   being heard, the rest each follow the one before finishing.
+ * - Android with the screen locked: those timers have stopped, bar the odd
+ *   moment when a position arrives (an EMER's callsign lost words to them on
+ *   an emulator, 29 Dec 2026), so they're not used: the words go to the phone
+ *   as one list (playList). If it locks part-way through, each word left
+ *   starts when the one before reports finishing.
  */
 function playJoined(
   keys: readonly string[],
@@ -342,9 +489,13 @@ function playJoined(
     });
   }
   try {
-    void audioModule().setAudioModeAsync({ playsInSilentMode: silent });
+    void audioModule().setAudioModeAsync(AUDIO_MODE);
   } catch {
     return null;
+  }
+  if (platformOs === "android" && timersStopped()) {
+    const list = playList(sources as number[], samples, maxMs);
+    if (list) return list;
   }
   for (const k of keys) playerFor(k, voice);
   // A word said twice in one prompt ("one one" in CN11E, "then" twice) gets
@@ -356,7 +507,7 @@ function playJoined(
   keys.forEach((k, i) => {
     if (seen.has(k)) {
       try {
-        extra.set(i, audioModule().createAudioPlayer(sources[i]!));
+        extra.set(i, createPlayer(sources[i]!));
       } catch {
         // Can't make one: the word plays on the shared player after the first ends.
       }
@@ -365,7 +516,7 @@ function playJoined(
   });
   const release = () => {
     // After any 5 ms fade has finished with them.
-    setTimeout(() => {
+    later(() => {
       for (const p of extra.values())
         try {
           p.remove();
@@ -379,7 +530,7 @@ function playJoined(
   return new Promise<JoinResult>((resolve) => {
     let over = false;
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const live: { stop: (cancelled: boolean) => void }[] = [];
+    const live: PlayingClip[] = [];
     const finish = (r: JoinResult) => {
       if (over) return;
       over = true;
@@ -389,8 +540,13 @@ function playJoined(
       resolve(r);
     };
     let ended = 0;
+    let begun = 0;
+    /** The timers have been dropped: each word now follows the one before finishing. */
+    let following = !starts;
     const startWord = (i: number) => {
-      if (over) return;
+      // Once each: by its timer, or by the word before it finishing.
+      if (over || i < begun) return;
+      begun = i + 1;
       const entry = playClip(
         keys[i]!,
         voice,
@@ -398,15 +554,40 @@ function playJoined(
         (ok) => {
           if (!ok) return finish("failed");
           ended++;
-          if (!starts && i + 1 < keys.length) startWord(i + 1);
-          if (ended === keys.length) finish("played");
+          if (ended === keys.length) return finish("played");
+          if (i + 1 >= keys.length) return;
+          // Not started by its timer: start it now. The other timers are out
+          // of step, and would all go off together on unlocking, so they're
+          // dropped.
+          const follow = () => {
+            if (over || begun !== i + 1) return;
+            following = true;
+            timers.forEach(clearTimeout);
+            startWord(i + 1);
+          };
+          if (following || timersStopped()) follow();
+          // Timers running: the next word's own is due about now. If the
+          // phone locked in that instant, the next position starts it.
+          else later(follow, LATE_WORD_MS);
         },
         () => finish("cancelled"),
         undefined,
         i === 0 && starts
           ? () => {
               // The rest timed from the first word's start.
-              for (let j = 1; j < keys.length; j++) timers.push(setTimeout(() => startWord(j), starts[j]));
+              if (timersStopped()) return void (following = true);
+              for (let j = 1; j < keys.length; j++)
+                timers.push(
+                  setTimeout(() => {
+                    // Locked since: late, and due with others. The word before finishing starts it.
+                    if (timersStopped() || begun !== j) return;
+                    // Still being said: the rest are all late too, so each now follows the last.
+                    if ((live[j - 1]?.leftMs() ?? 0) > BEHIND_MS) {
+                      following = true;
+                      timers.forEach(clearTimeout);
+                    } else startWord(j);
+                  }, starts[j]),
+                );
             }
           : undefined,
         { player: extra.get(i), samples: samples[i] },
@@ -433,11 +614,7 @@ export function playPromptClip(text: string, done: () => void, failed: () => voi
   if (!key) return false;
   if (web && !audioFaked) return runPrompt([key], voice, done, failed);
   try {
-    // iPhone: routine prompts follow the silent switch; only EMER plays on silent.
-    // Android: always, as the phone's own voice does. With it off, Android
-    // refused the clip on vibrate or silent, and each direction came 3 s late
-    // from the fallback voice (review, 27 Dec 2026).
-    void audioModule().setAudioModeAsync({ playsInSilentMode: platformOs === "android" });
+    void audioModule().setAudioModeAsync(AUDIO_MODE);
   } catch {
     return false;
   }

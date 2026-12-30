@@ -14,6 +14,13 @@ export const DUTY = "duty";
 export interface DrivingService {
   start(mode: DrivingMode): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * `start` while running changes the mode (iPhone, where stopping first
+   * with the screen locked would mean it couldn't be started again).
+   */
+  changesInPlace?: boolean;
+  /** A start or stop didn't work: `check` it again later. */
+  failed?(): void;
 }
 
 /** What the service should be doing for these holders: driving beats duty. */
@@ -32,7 +39,7 @@ export function drivingHolds(service: DrivingService) {
       const want = modeFor(holders);
       if (want === mode) return;
       try {
-        if (mode) {
+        if (mode && !(want && service.changesInPlace)) {
           await service.stop();
           mode = null;
         }
@@ -43,6 +50,7 @@ export function drivingHolds(service: DrivingService) {
       } catch {
         // Not allowed just now (Android won't start one from the background,
         // or location is off): the screen-on lock still holds while open.
+        service.failed?.();
       }
     });
     return queue;
@@ -67,6 +75,10 @@ export function drivingHolds(service: DrivingService) {
     },
     hold(who: string) {
       holders.add(who);
+      return settle();
+    },
+    /** Tries again if the service isn't doing what the holders want. */
+    check() {
       return settle();
     },
     release(who: string) {

@@ -118,7 +118,7 @@ export function TeamSection() {
           <Text style={styles.error}>No team code found: it’s 24 letters and numbers, in groups of four.</Text>
         )}
         <Text style={styles.small}>
-          {Platform.OS === "android"
+          {Platform.OS !== "web"
             ? "Shares while BlueRoute is open or you’re signed on (on duty, with the screen locked too)."
             : "Shares only while BlueRoute is open."}{" "}
           Positions are encrypted on your phone; the server can’t read them. Not an official system: follow your

@@ -2,6 +2,7 @@
 // door the crew picked. Empty with no signal, no server or no answer in time:
 // the route then goes to the door's point, as before.
 import { API_URL } from "../config";
+import { later } from "../location/fixClock";
 import { serverJson } from "./http";
 
 export interface Entrance {
@@ -26,6 +27,6 @@ export async function fetchEntrances(lat: number, lng: number, waitMs = 1200): P
   })
     .then((res) => (res.ok && Array.isArray(res.body?.entrances) ? res.body.entrances : []))
     .catch(() => []);
-  const late = new Promise<Entrance[]>((done) => setTimeout(() => done([]), waitMs));
+  const late = new Promise<Entrance[]>((done) => void later(() => done([]), waitMs));
   return Promise.race([ask, late]);
 }

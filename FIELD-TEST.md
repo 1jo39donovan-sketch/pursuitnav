@@ -36,6 +36,18 @@ Tick each one; note anything odd with time and place, and send the notes back.
 - [ ] Chose police, then go somewhere with no faster police route: it says it's following the standard route.
 - [ ] Screen stays on while navigating; landscape works.
 
+### Screen locked (Android)
+
+Sign on in a team with a second phone, start directions, then lock the screen. "BlueRoute: directions on" should be showing.
+
+- [ ] Directions in two or more parts ("In 200 yards" + "turn right" + "then" + "turn left") are said in full, and keep coming for at least 10 minutes.
+- [ ] Lock the phone while a direction is being said: it finishes. Unlock: nothing old is said.
+- [ ] Miss a turn with the screen locked: "Re-routing", then directions for the new route.
+- [ ] Send an EMER from the second phone: three beeps, the whole callsign, "needs urgent assistance", within a few seconds. Directions carry on afterwards.
+- [ ] End directions but stay signed on ("BlueRoute: on duty" showing), lock, and send another EMER: the same.
+- [ ] Repeat one direction and one EMER with the phone on vibrate, and with music playing.
+- [ ] Lose signal for a minute with the screen locked: directions carry on, and team messages come through once it's back.
+
 ### Pursuit mode
 - [ ] Speed matches the car's speedometer (GPS reads a little lower is normal).
 - [ ] Speed limit roundel matches the signs; speed turns red over it.

@@ -4,6 +4,7 @@ import { File, Paths } from "expo-file-system";
 
 import { serverRequest } from "../api/http";
 import { API_URL } from "../config";
+import { keepFilesOutOfBackups } from "../storage/backups";
 import { store } from "../storage/store";
 
 export type DataKind = "places" | "roads" | "lines";
@@ -38,7 +39,11 @@ export async function fetchNewer(kind: DataKind, force = false): Promise<string 
     if (res.status !== 200) return null;
     const text = await res.text();
     if (!text.startsWith(`#blueroute-${kind}`)) return null;
-    cached(kind).write(text);
+    try {
+      cached(kind).write(text);
+    } finally {
+      keepFilesOutOfBackups();
+    }
     const newEtag = res.headers.get("etag");
     if (newEtag) store.setSetting(`${kind}Etag`, newEtag);
     return text;

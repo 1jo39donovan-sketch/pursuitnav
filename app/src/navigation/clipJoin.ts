@@ -10,6 +10,13 @@ import { CLIP_OVERLAP_SAMPLES, CLIP_SAMPLE_RATE } from "./clipLengths";
 
 /** The AAC encoder's priming at the start of every file, in samples at 24 kHz. */
 export const AAC_PRIMING_SAMPLES = 1024;
+/**
+ * Every clip file is at least this long, in samples at 24 kHz (0.8 s): silence
+ * follows the shorter recordings (scripts/pad-clips.mjs), as Android may not
+ * start a sound until most of that has arrived. Never waited for: a word ends
+ * at its exact length.
+ */
+export const CLIP_MIN_SAMPLES = 19_200;
 
 /**
  * Which part of a decoded clip is the recording: `start` and `length` in the
@@ -23,7 +30,8 @@ export function trimRange(decodedLength: number, samples: number, rate: number):
   const scale = rate / CLIP_SAMPLE_RATE;
   const want = Math.round(samples * scale);
   const priming = Math.round(AAC_PRIMING_SAMPLES * scale);
-  const start = decodedLength - want >= priming ? priming : 0;
+  const inFile = Math.round(Math.max(samples, CLIP_MIN_SAMPLES) * scale);
+  const start = decodedLength - inFile >= priming ? priming : 0;
   return { start, length: Math.max(0, Math.min(want, decodedLength - start)) };
 }
 

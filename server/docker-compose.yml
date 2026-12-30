@@ -54,6 +54,10 @@ services:
       VERSION: ${VERSION:-}
       # Bearer token for GET /stats (usage counts); /stats is off without it.
       STATS_TOKEN: ${STATS_TOKEN:-}
+      # Push alerts to iPhones: the .p8 key in base64 on one line, its key ID and the Apple team ID (DEPLOY.md). Off without them.
+      APNS_KEY: ${APNS_KEY:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
       # Optional settings the API reads (src/config.ts). Empty means its default;
       # they used to stop here and never reach the API (review, 27 Dec 2026).
       REGION_BOUNDS: ${REGION_BOUNDS:-}

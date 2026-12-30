@@ -10,6 +10,7 @@ import {
   playEmerClips,
   playPromptClip,
   playPromptClips,
+  playVoiceSample,
   recordedVoice,
   setAudioForTests,
   setPlatformForTests,
@@ -24,7 +25,7 @@ vi.mock("../../storage/store", () => ({
   store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => settings.set(k, v) },
 }));
 
-type Listener = (s: { didJustFinish: boolean }) => void;
+type Listener = (s: { didJustFinish?: boolean; playing?: boolean }) => void;
 
 /** A stand-in player: `behaviour` decides what happens when it's asked to play. */
 function fakeAudio(behaviour: (key: string) => "finishes" | "stalls" | "seek-fails" | number) {
@@ -184,16 +185,21 @@ describe("Emma on the web app (5 Dec 2026)", () => {
     setPlatformForTests(null);
   });
 
-  it("plays routine clips on Android whatever the ringer mode, but follows the iPhone's silent switch", () => {
+  it("plays routine clips whatever the ringer or silent switch, on Android and iPhone, the Account sample too", () => {
     const audio = fakeAudio(() => "finishes");
     setAudioForTests(audio.module as never, WEB_SOURCES);
     setPlatformForTests("android");
     playPromptClip("Turn left now.", () => {}, () => {});
-    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: true });
+    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: true, shouldPlayInBackground: true });
     stopClips();
     setPlatformForTests("ios");
     playPromptClip("Turn left now.", () => {}, () => {});
-    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: false });
+    expect(audio.module.setAudioModeAsync).toHaveBeenLastCalledWith({ playsInSilentMode: true, shouldPlayInBackground: true });
+    stopClips();
+    void playVoiceSample(["turn-left-now"], "emma");
+    const modes = (audio.module.setAudioModeAsync as unknown as ReturnType<typeof vi.fn>).mock.calls;
+    expect(modes).toHaveLength(3);
+    for (const [m] of modes) expect(m.playsInSilentMode).toBe(true);
   });
 
   it("uses the voice until a tap has woken Web Audio, then plays Emma's clip", async () => {
@@ -380,9 +386,14 @@ describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off
   const SOURCES3 = { emma: Object.fromEntries(KEYS.map((k, i) => [k, i + 1])), george: {} };
   const ms = (k: string) => (CLIP_SAMPLES.emma[k]! / 24000) * 1000;
 
-  /** Each player plays its clip for the clip's exact length; logs starts and ends per instance. */
-  function pooledAudio() {
+  /**
+   * Each player plays its clip for the clip's exact length; logs starts and ends
+   * per instance. `firstPlayMs`: how long a player takes to be heard the first
+   * time, though it says it's playing at once, as Android's do.
+   */
+  function pooledAudio(firstPlayMs = 0) {
     const events: string[] = [];
+    const len = (k: string) => (CLIP_SAMPLES[recordedVoice()][k]! / 24000) * 1000;
     let made = 0;
     const removed: number[] = [];
     const live = new Set<number>();
@@ -394,12 +405,16 @@ describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off
         let listener: Listener | null = null;
         let t: ReturnType<typeof setTimeout> | undefined;
         let playingNow = false;
+        let heardAt: number | null = null;
+        let slow = firstPlayMs;
         return {
           id,
           get playing() {
             return playingNow;
           },
-          currentTime: 0,
+          get currentTime() {
+            return heardAt == null ? 0 : Math.min(len(key), Math.max(0, Date.now() - heardAt)) / 1000;
+          },
           duration: 0,
           set volume(_v: number) {},
           addListener: (_e: string, l: Listener) => {
@@ -409,20 +424,25 @@ describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off
           seekTo: () => {
             // Winding back a player that's mid-word would cut it off.
             if (playingNow) events.push(`CUT ${key}#${id}`);
+            heardAt = null;
             return Promise.resolve();
           },
           play: () => {
             events.push(`start ${key}#${id} @${Date.now()}`);
             playingNow = true;
             live.add(id);
+            heardAt = Date.now() + slow;
+            listener?.({ playing: true });
             t = setTimeout(() => {
               playingNow = false;
               live.delete(id);
               events.push(`end ${key}#${id}`);
               listener?.({ didJustFinish: true });
-            }, ms(key));
+            }, slow + len(key));
+            slow = 0;
           },
           pause: () => {
+            if (heardAt != null && Date.now() < heardAt + len(key) - 40) events.push(`LOST ${key}#${id}`);
             clearTimeout(t);
             playingNow = false;
             live.delete(id);
@@ -463,6 +483,22 @@ describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off
     await vi.advanceTimersByTimeAsync(100);
     expect(audio.removed).toEqual([Number(ones[1])]);
     expect(audio.live.size).toBe(0);
+  });
+
+  it("a word slow to be heard the first time is said in full, and the next waits for it", async () => {
+    // Android emulator, 29 Dec 2026: the first EMER after opening the app lost
+    // its shortest words, screen on or locked.
+    const audio = pooledAudio(300);
+    setAudioForTests(audio.module as never, SOURCES3 as never);
+    const keys = ["phonetic-charlie", "phonetic-november", "phonetic-one", "phonetic-one", "shift-earlies", "needs-urgent-assistance"];
+    const result = playEmerClips(keys);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(await result).toBe("played");
+    expect(audio.events.filter((e) => /^(LOST|CUT)/.test(e))).toEqual([]);
+    const starts = audio.events.filter((e) => e.startsWith("start"));
+    expect(starts.map((e) => e.split(" ")[1]!.split("#")[0])).toEqual(keys);
+    const at = starts.map((e) => Number(e.split("@")[1]));
+    for (let i = 1; i < keys.length; i++) expect(at[i]! - at[i - 1]!).toBeGreaterThanOrEqual(ms(keys[i - 1]!) + 300 - 40);
   });
 
   it("'then' twice in a direction: every word in full and in order", async () => {
@@ -536,5 +572,26 @@ describe("a word said twice in one prompt on a phone (PM, 5 Dec: repeats cut off
     const before = audio.events.length;
     await vi.advanceTimersByTimeAsync(3000);
     expect(audio.events.length).toBe(before);
+  });
+});
+
+describe("iPhone", () => {
+  it("keeps the sound on between words, and starts each exactly at its start", async () => {
+    setPlatformForTests("ios");
+    const seekTo = vi.fn((_s: number, _before?: number, _after?: number) => Promise.resolve());
+    const createAudioPlayer = vi.fn((_source: number, _options?: object) => ({
+      addListener: () => ({ remove: () => {} }),
+      seekTo,
+      play: () => {},
+      pause: () => {},
+    }));
+    setAudioForTests({ createAudioPlayer, setAudioModeAsync: () => Promise.resolve() } as never, { emma: { "turn-left": 1 }, george: {} });
+    playPromptClips(["turn-left"], () => {}, () => {});
+    await Promise.resolve();
+    expect(createAudioPlayer).toHaveBeenCalledWith(1, { keepAudioSessionActive: true });
+    expect(seekTo).toHaveBeenCalledWith(0, 0, 0);
+    stopClips();
+    setAudioForTests(null, null);
+    setPlatformForTests(null);
   });
 });

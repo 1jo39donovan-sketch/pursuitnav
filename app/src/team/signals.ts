@@ -19,6 +19,8 @@ export type SignalKind =
   | "responding"
   /** This crew has seen an EMER but can't attend (ref: the EMER). */
   | "emer-seen"
+  /** The address of an EMER or search already sent (ref: its request ID): neither waits for it. */
+  | "address"
   /** An area search: a centre and a radius, for the team to join. */
   | "search"
   | "search-join"
@@ -32,6 +34,7 @@ const KINDS: readonly SignalKind[] = [
   "emer-end",
   "responding",
   "emer-seen",
+  "address",
   "search",
   "search-join",
   "search-leave",
@@ -46,11 +49,27 @@ export const SIGNAL_KEEP_MS: Record<SignalKind, number> = {
   "emer-end": 60 * 60_000,
   responding: 60 * 60_000,
   "emer-seen": 60 * 60_000,
+  // The EMER's; sent with what's left of its EMER or search instead (addressKeepMs).
+  address: 60 * 60_000,
   search: 4 * 3600_000,
   "search-join": 4 * 3600_000,
   "search-leave": 4 * 3600_000,
   "search-end": 4 * 3600_000,
 };
+
+/** The shortest time the server keeps anything. */
+const KEEP_MIN_MS = 60_000;
+/**
+ * How long to keep the address that follows an EMER or search raised at
+ * `raisedAt`, so it's deleted with it and never outlasts it: what's left of
+ * its time, less a minute for a slow send. Null: too little left to send it.
+ */
+export function addressKeepMs(sig: "emer" | "search", raisedAt: number, now: number): number | null {
+  // Never more than the full time, whatever the phone's clock does meanwhile.
+  const gone = Math.max(0, now - raisedAt);
+  const left = SIGNAL_KEEP_MS[sig] - gone - KEEP_MIN_MS;
+  return left >= KEEP_MIN_MS ? left : null;
+}
 
 /** A Locate not answered in this long: probably not open on their phone. */
 export const LOCATE_WAIT_MS = 45_000;
@@ -65,7 +84,11 @@ export interface SignalBody {
   cs: string;
   /** A member ID, or null for everyone. */
   to: string | null;
-  /** The signal this one is about (a Locate answered, an EMER stood down, a search joined). */
+  /**
+   * The signal this one is about (a Locate answered, an EMER stood down, a
+   * search joined). On an EMER: the request ID of the same EMER sent before
+   * the phone had a position (withPositions).
+   */
   ref?: string;
   place?: MessagePlace;
   text?: string;
@@ -87,6 +110,9 @@ export interface Signal extends SignalBody {
   at: number;
   expiresAt: number;
   mine: boolean;
+  /** An EMER sent before its phone had a position: the one that brought it, and when. Stood down with it. */
+  positionId?: string;
+  positionAt?: number;
 }
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -102,8 +128,9 @@ export function toSignal(m: SealedMessage, raw: unknown, me: string, now: number
   const place =
     p && finite(p.lat) && finite(p.lng) ? { lat: p.lat, lng: p.lng, label: String(p.label ?? "").slice(0, 120) } : undefined;
   const sig = b.sig as SignalKind;
-  if ((sig === "emer" || sig === "search") && !place) return null;
-  if ((sig === "emer-end" || sig === "responding" || sig === "emer-seen" || sig.startsWith("search-")) && typeof b.ref !== "string")
+  // An EMER can come before its position: help is asked for at once, and the position follows.
+  if ((sig === "search" || sig === "address") && !place) return null;
+  if ((sig === "emer-end" || sig === "responding" || sig === "emer-seen" || sig === "address" || sig.startsWith("search-")) && typeof b.ref !== "string")
     return null;
   return {
     v: 1,
@@ -124,6 +151,84 @@ export function toSignal(m: SealedMessage, raw: unknown, me: string, now: number
     expiresAt: m.expiresAt,
     mine,
   };
+}
+
+/**
+ * EMERs and searches with the address that followed them. Only the words
+ * change, never the position, and only from whoever sent the EMER or search.
+ */
+export function withAddresses(signals: readonly Signal[]): Signal[] {
+  const labels = new Map<string, string>();
+  for (const s of signals) if (s.sig === "address" && s.place?.label) labels.set(`${s.from}|${s.ref}`, s.place.label);
+  return signals
+    .filter((s) => s.sig !== "address")
+    .map((s) => {
+      const label = (s.sig === "emer" || s.sig === "search") && s.rid ? labels.get(`${s.from}|${s.rid}`) : undefined;
+      return label && s.place ? { ...s, place: { ...s.place, label } } : s;
+    });
+}
+
+/**
+ * EMERs sent before the phone had a position, with the position that followed.
+ * It comes as a second EMER naming the first, so an app too old to show the
+ * first still alerts on it; here the two are one, under the first one's ID,
+ * and it isn't announced twice. Only from the phone that sent the first.
+ */
+export function withPositions(signals: readonly Signal[]): Signal[] {
+  const firsts = new Map<string, string>();
+  for (const s of signals) if (s.sig === "emer" && s.rid && !s.ref) firsts.set(`${s.from}|${s.rid}`, s.id);
+  const same = new Map<string, string>();
+  const position = new Map<string, Signal>();
+  for (const s of signals) {
+    if (s.sig !== "emer" || !s.ref || !s.place) continue;
+    const id = firsts.get(`${s.from}|${s.ref}`);
+    if (!id) continue;
+    same.set(s.id, id);
+    position.set(id, s);
+  }
+  return signals
+    .filter((s) => !same.has(s.id))
+    .map((s) => {
+      const p = position.get(s.id);
+      if (p) return { ...s, place: p.place, ...(p.fixAt ? { fixAt: p.fixAt } : {}), positionId: p.id, positionAt: p.at };
+      return s.ref && same.has(s.ref) ? { ...s, ref: same.get(s.ref) } : s;
+    });
+}
+
+/** Positions of this phone's EMERs that reached the team after the EMER was stood down, to be taken back. */
+export function latePositions(signals: readonly Signal[]): string[] {
+  return signals
+    .filter((s) => s.mine && s.positionId && signals.some((e) => e.sig === "emer-end" && e.ref === s.id && e.at <= s.positionAt!))
+    .map((s) => s.positionId!);
+}
+
+/** An EMER still waiting for a position to follow it. */
+export interface WaitingEmer {
+  rid: string;
+  raisedAt: number;
+  text?: string;
+}
+
+/** One kept over a restart, or null. */
+export function parseWaiting(kept: string): WaitingEmer | null {
+  try {
+    const w = JSON.parse(kept) as Partial<WaitingEmer> | null;
+    if (typeof w?.rid !== "string" || !finite(w.raisedAt)) return null;
+    return { rid: w.rid, raisedAt: w.raisedAt, ...(typeof w.text === "string" ? { text: w.text } : {}) };
+  } catch {
+    return null;
+  }
+}
+
+/** What to do before this phone can send an EMER, or null: said on the button before it's needed, not only once it's held. */
+export function emerBlocked(inTeam: boolean, callsign: string): string | null {
+  if (!inTeam) return "Join or start a team first";
+  return callsign.trim() ? null : "Add your callsign first";
+}
+
+/** Where an EMER is, or that it isn't known yet. */
+export function emerPlaceText(e: Signal): string {
+  return e.place?.label ?? "Position not known yet";
 }
 
 // ---- Locate ----
@@ -393,15 +498,17 @@ export function signalFeatures(
         properties: { line: p.freshness },
       });
   }
-  for (const e of emers)
+  for (const e of emers) {
+    if (!e.emer.place) continue;
     out.push({
       type: "Feature",
-      geometry: { type: "Point", coordinates: [e.emer.place!.lng, e.emer.place!.lat] },
+      geometry: { type: "Point", coordinates: [e.emer.place.lng, e.emer.place.lat] },
       // Just "EMER": its place may be where it was set, not where the sender is,
       // so a callsign there would put them in the wrong place (Josh, 5 Dec).
       // The banner, the list and the spoken alert still say who raised it.
       properties: { id: `emer:${e.emer.id}`, name: "EMER", emer: true },
     });
+  }
   return out;
 }
 

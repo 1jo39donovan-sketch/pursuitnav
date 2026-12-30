@@ -54,9 +54,18 @@ Hetzner is a German hosting company. Use only its own websites: **hetzner.com** 
 
 Using your own domain instead: set `SERVER_DOMAIN` to it, skip `DUCKDNS_TOKEN`, and when the deploy workflow prints the server IP, add an A record pointing at it.
 
-## 4. App signing password
+## 4. App signing key
 
-Add secret `ANDROID_KEYSTORE_PASSWORD`: a long random password (a password manager can make one). It protects the key that signs the app, so only your builds can update it on officers' phones. Keep it somewhere safe; if it's lost, phones have to uninstall and reinstall the app, which deletes their log.
+The Android app is signed with BlueRoute's own key, so only builds of `main` can update it on officers' phones. The key is kept in a GitHub environment that only `main` can use, and an offline copy; nothing in the repository or its releases holds it, and test builds never see it.
+
+1. On a Mac or Linux computer, run `bash tools/new-android-key.sh`. It makes a key and its password in a new folder in your home folder, and shows the key's fingerprint (not secret).
+2. In GitHub, go to **Settings → Environments → New environment** and name it `release`.
+3. Under **Deployment branches and tags**, choose **Selected branches and tags**, then add one rule, for the branch `main`.
+4. In the same environment, under **Environment secrets** (not repository secrets), add `ANDROID_SIGNING_KEY` with the contents of `ANDROID_SIGNING_KEY.txt`, and `ANDROID_SIGNING_KEY_PASSWORD` with the contents of `ANDROID_SIGNING_KEY_PASSWORD.txt`.
+5. Put the folder's files in your password manager with the fingerprint, check they open there, then delete the folder. GitHub never shows a secret again, so this is the only copy you can read.
+6. Set `KEY_SHA256` in `.github/workflows/android.yml` to the fingerprint. A build signed with any other key is never published.
+
+Without the two secrets or the fingerprint, a build of `main` publishes nothing. If the key is lost or changed, phones have to uninstall and reinstall the app, which deletes their log.
 
 ## 5. App updates (recommended, free)
 
@@ -85,6 +94,7 @@ After that, every change to `app/` merged into `main` runs **App update**: it ch
   The repository and its Actions logs are public, so the workflow prints no counts, no email and no secret, and the email only ever goes by SMTP. If `/stats` or the mailbox fails, the run fails with a one-line reason and GitHub emails the repo owner; it doesn't retry. Run it by hand any time from **Actions → Weekly installs → Run workflow**: it always reports the last complete week. Until any of the three secrets is added it does nothing; once one is, a missing one fails the run and says which.
 - Secret `TFL_APP_KEY` (optional): live road closures work without it, but TfL may throttle the server. Free from [api-portal.tfl.gov.uk](https://api-portal.tfl.gov.uk): sign up, then Products → subscribe to the free one, and copy the primary key. On a server that already exists, add `TFL_APP_KEY=...` to `/opt/blue-route/server/.env` instead and run `docker compose up -d` in that folder.
 - Secret `NATIONAL_HIGHWAYS_KEY` (optional): live closures on motorways and major A-roads, so routes in Kent and Essex avoid them too (TfL covers London only). Free from [developer.data.nationalhighways.co.uk](https://developer.data.nationalhighways.co.uk): sign up, Products → subscribe to **Road and Lane Closures**, and copy the Primary key from your Profile. On a server that already exists, add `NATIONAL_HIGHWAYS_KEY=...` to `/opt/blue-route/server/.env` and run `docker compose up -d` in that folder. The **National Highways sample** workflow checks the key and shows what the server would avoid.
+- **Push alerts to iPhones** (optional): without these, an EMER reaches an iPhone only while BlueRoute is running. They need an Apple Push Notifications key: a `.p8` file, its 10-character key ID, and the Apple team ID. They go only in the server's own settings, not in GitHub: in `/opt/blue-route/server/.env` add `APNS_KEY=` (the `.p8` file in base64 on one line: `base64 -i AuthKey_XXXXXXXXXX.p8 | tr -d '\n'`), `APNS_KEY_ID=` and `APNS_TEAM_ID=`, then run `docker compose up -d` in that folder. A server made again from scratch needs them added again.
 - Secret `SSH_PUBLIC_KEY`: your SSH public key, to log into the server yourself. Without it Hetzner emails you a root password.
 
 ## Where the keys are kept

@@ -1,6 +1,7 @@
 // Checks an iPhone build's Info.plist declares only what BlueRoute uses:
 // location while the app is in use (with app.json's wording), no "always"
-// location, no background modes, and in a Release build no local network
+// location, only the two background modes it uses (location and sound, while
+// signed on in a team, navigating or in a pursuit), and in a Release build no local network
 // access (that's Expo's development launcher). Motion text must be app.json's
 // too: the app never asks for motion, but expo-location's native code can, and
 // Apple refuses a build without the text (error 90683). Run by the iOS check
@@ -22,7 +23,9 @@ function plistProblems(plist, texts, { release = false } = {}) {
     if (has(k)) problems.push(`${k} is declared: the app only uses location while in use`);
   if (plist.NSMotionUsageDescription !== motion)
     problems.push(`NSMotionUsageDescription isn't app.json's text (Apple refuses a build without it): ${JSON.stringify(plist.NSMotionUsageDescription)}`);
-  if (has("UIBackgroundModes")) problems.push(`UIBackgroundModes is declared: ${JSON.stringify(plist.UIBackgroundModes)}`);
+  const modes = [...(plist.UIBackgroundModes ?? [])].sort().join();
+  if (modes !== "audio,location")
+    problems.push(`UIBackgroundModes should be location and audio only: ${JSON.stringify(plist.UIBackgroundModes)}`);
   if (release && has("NSLocalNetworkUsageDescription"))
     problems.push("NSLocalNetworkUsageDescription is in a Release build: it's only for the development launcher");
   // Any other usage text means a library asked for a permission nobody chose.

@@ -21,7 +21,9 @@
     "expo-linking": "~57.0.12",
     "expo-location": "~57.0.20",
     "expo-network": "~57.0.2",
+    "expo-notifications": "~57.0.26",
     "expo-router": "~57.0.25",
+    "expo-secure-store": "~57.0.4",
     "expo-sharing": "~57.0.22",
     "expo-speech": "~57.0.3",
     "expo-splash-screen": "~57.0.9",
@@ -55,7 +57,17 @@
     "typecheck": "tsc --noEmit",
     "build:demo": "EXPO_PUBLIC_DEMO=1 expo export --platform web --clear --output-dir dist-demo && node scripts/build-demo-page.mjs dist-demo dist-demo/blue-route-demo.html",
     "test": "vitest run",
-    "clips": "node scripts/clips-recorded.mjs"
+    "clips": "node scripts/clips-recorded.mjs",
+    "clips:pad": "node scripts/pad-clips.mjs"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "expo-notifications"
+        ]
+      }
+    }
+  }
 }
