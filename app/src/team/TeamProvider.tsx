@@ -95,9 +95,12 @@ import {
   type Signal,
   type SignalBody,
   type SignalKind,
+  type WaitingEmer,
   type Freshness,
   withAddresses,
   withPositions,
+  latePositions,
+  parseWaiting,
 } from "./signals";
 import { addFix, decodeTrack, encodeTimes, encodeTrack, withTimes, type TrackPoint } from "./track";
 import { fetchWhere } from "../api/where";
@@ -434,8 +437,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         end();
       }
   }, []);
-  /** An EMER sent before this phone had a position: it follows with the first one. */
-  const needsPosition = useRef<{ rid: string; raisedAt: number; text?: string } | null>(null);
+  /** An EMER sent before this phone had a position: it follows with the first one, also after a restart. */
+  const [firstWaiting] = useState(() => (code ? parseWaiting(getSecret("teamEmerWaiting")) : null));
+  const needsPosition = useRef<WaitingEmer | null>(firstWaiting);
+  const waitForPosition = useCallback((w: WaitingEmer | null) => {
+    needsPosition.current = w;
+    setSecret("teamEmerWaiting", w ? JSON.stringify(w) : "");
+  }, []);
   // Go here and Caution messages whose sender has been told they're unconfirmed.
   const chased = useRef(new Set<string>());
   // Share at the next check even if one went recently: remaking a team the
@@ -531,7 +539,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     // Nothing from the last team is retried or reported in this one (finding 67).
     pending.current.clear();
     letDoze();
-    needsPosition.current = null;
+    waitForPosition(null);
     seenRids.current.clear();
     chased.current.clear();
     setEarlier([]);
@@ -544,7 +552,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setTeamEnded(false);
     setStatus("connecting");
     setCode(normalised);
-  }, [setEarlier, letDoze]);
+  }, [waitForPosition, setEarlier, letDoze]);
   // The team has a new code: this phone carries on in it as it was (same
   // member, messages, end time), and shares again at once with the new code.
   const follow = useCallback(
@@ -613,7 +621,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     blocked.current = new Set();
     pending.current.clear();
     letDoze();
-    needsPosition.current = null;
+    waitForPosition(null);
     seenRids.current.clear();
     chased.current.clear();
     setMembers([]);
@@ -636,7 +644,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setExpiresAt(null);
     setStatus("off");
     setCode(null);
-  }, [setEarlier, letDoze]);
+  }, [waitForPosition, setEarlier, letDoze]);
   const leave = useCallback(() => {
     if (code) void deleteMember(teamKeys(code).teamId, me.current.memberId, me.current.token);
     setTeamEnded(false);
@@ -1116,7 +1124,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
 
   // ---- Locate, EMER and area searches ----
   const sendSignal = useCallback(
-    async (body: Omit<SignalBody, "v" | "cs" | "to"> & { to?: string | null }, rid = newRequestId(), keepMs = SIGNAL_KEEP_MS[body.sig]) => {
+    async (body: Omit<SignalBody, "v" | "cs" | "to"> & { to?: string | null }, rid = newRequestId(), keepMs = SIGNAL_KEEP_MS[body.sig], alert = body.sig === "emer") => {
       if (!code) throw new Error("Not in a team.");
       const cs = latest.current.callsign.trim();
       if (!cs) throw new Error("Put your callsign in first, so the team knows who it's from.");
@@ -1125,7 +1133,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       const sealed: SignalBody = { v: 1, cs, to: null, ...body, rid };
       const blob = seal(key, sealed, random);
       const post = () =>
-        postMessage(teamId, me.current.memberId, me.current.token, blob, keepMs, rid, body.sig === "emer");
+        postMessage(teamId, me.current.memberId, me.current.token, blob, keepMs, rid, alert);
       // An address is extra: nobody is told whether it went.
       if (body.sig === "address") return post();
       await deliver(rid, SIGNAL_WORDS[body.sig], post, body.sig === "emer" || body.sig === "search");
@@ -1139,13 +1147,15 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       lookUp: boolean,
       raisedAt = Date.now(),
       keepMs?: number,
+      /** False: these phones have been alerted to this EMER already. */
+      alert?: boolean,
     ) => {
       if (!lookUp) return sendSignal(body);
       const rid = newRequestId();
       const { lat, lng } = body.place;
       const addressRid = newRequestId();
       return sendThenAddress(
-        () => sendSignal(body, rid, keepMs),
+        () => sendSignal(body, rid, keepMs, alert),
         async () => addressOf(await fetchWhere(lat, lng)),
         async (label) => {
           // Deleted with its EMER or search, however late it goes.
@@ -1172,6 +1182,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const raiseEmer = useCallback(
     async (e: { place?: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) => {
       const text = e.text?.trim() ? { text: e.text.trim().slice(0, 140) } : {};
+      // This one replaces it (liveEmers): one per person.
+      if (e.place && !e.onCs) waitForPosition(null);
       if (e.place)
         return sendAtPosition({
           sig: "emer",
@@ -1182,22 +1194,26 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         }, !!e.lookUp);
       const rid = newRequestId();
       const waiting = { rid, raisedAt: Date.now(), ...text };
-      needsPosition.current = waiting;
+      waitForPosition(waiting);
       try {
         await sendSignal({ sig: "emer", ...text }, rid);
       } catch (err) {
         // Refused, not just unconfirmed: there's no EMER for a position to follow.
-        if (!(err instanceof TeamError && err.unsure) && needsPosition.current === waiting) needsPosition.current = null;
+        if (!(err instanceof TeamError && err.unsure) && needsPosition.current === waiting) waitForPosition(null);
         throw err;
       }
     },
-    [sendAtPosition, sendSignal],
+    [sendAtPosition, sendSignal, waitForPosition],
   );
   // The first position after an EMER that went without one.
   useEffect(() => {
     const w = needsPosition.current;
     if (!fix || !w) return;
-    needsPosition.current = null;
+    // Never ahead of the EMER itself, or phones would sound it twice. Given up
+    // on, this goes in its place; not after a restart, when nobody's waiting.
+    const arrived = seenRids.current.has(w.rid);
+    if (!arrived && (w === firstWaiting || pending.current.has(w.rid))) return;
+    waitForPosition(null);
     const first = signals.find((s) => s.sig === "emer" && s.mine && s.rid === w.rid);
     if (first && signals.some((s) => s.sig === "emer-end" && s.ref === first.id)) return;
     // Gone when the EMER itself is.
@@ -1209,19 +1225,36 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       true,
       raisedAt,
       keepMs,
+      !arrived,
     ).then(
       () => notify("EMER: position sent"),
       (err: unknown) => notify(failedText("Position", err, "Tell the team where you are.")),
     );
-  }, [fix, signals, sendAtPosition, notify]);
+  }, [fix, signals, sendAtPosition, notify, waitForPosition, firstWaiting]);
+  // A position that was on its way when its EMER was stood down: taken back,
+  // or an app that doesn't join the two shows it as a live EMER.
+  useEffect(() => {
+    if (!code) return;
+    for (const id of latePositions(signals))
+      void deleteMessage(teamKeys(code).teamId, id, me.current.memberId, me.current.token).catch(() => {});
+  }, [code, signals]);
   const standDown = useCallback(
     async (ref: string) => {
       // An app that only shows the one with the position ends it too.
-      const also = signals.find((s) => s.id === ref)?.positionId;
-      if (also) void sendSignal({ sig: "emer-end", ref: also }).catch(() => {});
-      await sendSignal({ sig: "emer-end", ref });
+      const emer = signals.find((s) => s.id === ref);
+      if (emer?.positionId) void sendSignal({ sig: "emer-end", ref: emer.positionId }).catch(() => {});
+      // Its position stays here from now on, unless this doesn't go.
+      const w = needsPosition.current;
+      const held = w && emer?.mine && emer.rid === w.rid ? w : null;
+      if (held) waitForPosition(null);
+      try {
+        await sendSignal({ sig: "emer-end", ref });
+      } catch (err) {
+        if (held && !needsPosition.current) waitForPosition(held);
+        throw err;
+      }
     },
-    [sendSignal, signals],
+    [sendSignal, signals, waitForPosition],
   );
   const respond = useCallback((ref: string) => sendSignal({ sig: "responding", ref }), [sendSignal]);
   const acknowledge = useCallback((id: string) => setAcknowledged((a) => new Set(a).add(id)), []);

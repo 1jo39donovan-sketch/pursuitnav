@@ -110,8 +110,9 @@ export interface Signal extends SignalBody {
   at: number;
   expiresAt: number;
   mine: boolean;
-  /** An EMER sent before its phone had a position: the one that brought it. Stood down with it. */
+  /** An EMER sent before its phone had a position: the one that brought it, and when. Stood down with it. */
   positionId?: string;
+  positionAt?: number;
 }
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -189,9 +190,34 @@ export function withPositions(signals: readonly Signal[]): Signal[] {
     .filter((s) => !same.has(s.id))
     .map((s) => {
       const p = position.get(s.id);
-      if (p) return { ...s, place: p.place, ...(p.fixAt ? { fixAt: p.fixAt } : {}), positionId: p.id };
+      if (p) return { ...s, place: p.place, ...(p.fixAt ? { fixAt: p.fixAt } : {}), positionId: p.id, positionAt: p.at };
       return s.ref && same.has(s.ref) ? { ...s, ref: same.get(s.ref) } : s;
     });
+}
+
+/** Positions of this phone's EMERs that reached the team after the EMER was stood down, to be taken back. */
+export function latePositions(signals: readonly Signal[]): string[] {
+  return signals
+    .filter((s) => s.mine && s.positionId && signals.some((e) => e.sig === "emer-end" && e.ref === s.id && e.at <= s.positionAt!))
+    .map((s) => s.positionId!);
+}
+
+/** An EMER still waiting for a position to follow it. */
+export interface WaitingEmer {
+  rid: string;
+  raisedAt: number;
+  text?: string;
+}
+
+/** One kept over a restart, or null. */
+export function parseWaiting(kept: string): WaitingEmer | null {
+  try {
+    const w = JSON.parse(kept) as Partial<WaitingEmer> | null;
+    if (typeof w?.rid !== "string" || !finite(w.raisedAt)) return null;
+    return { rid: w.rid, raisedAt: w.raisedAt, ...(typeof w.text === "string" ? { text: w.text } : {}) };
+  } catch {
+    return null;
+  }
 }
 
 /** What to do before this phone can send an EMER, or null: said on the button before it's needed, not only once it's held. */

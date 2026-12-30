@@ -141,7 +141,10 @@ export function EmerButton() {
   const [open, setOpen] = useState(false);
   const { callsign } = useSession();
   const blocked = emerBlocked(!!team.code, callsign);
-  const [quick, setQuick] = useState<string | null>(null);
+  const [said, setSaid] = useState<{ text: string; blocked: string | null } | null>(null);
+  const setQuick = (text: string) => setSaid({ text, blocked });
+  // Gone once it no longer applies: a team joined, say.
+  const quick = said?.blocked === blocked ? said.text : null;
   const noSelect = useNoTextSelect();
   const progress = useState(() => new Animated.Value(0))[0];
   const quickSend = async () => {
