@@ -36,6 +36,7 @@ const ID_KEY = "installId";
 export const PENDING_KEY = "usagePending";
 /** The same counts again, only while the crew shares theirs as evidence: nothing from before they agreed is in it. */
 export const EVIDENCE_KEY = "usageEvidence";
+export const EVIDENCE_ON_KEY = "usageEvidenceOn";
 
 /** The install ID, made on first use: 32 hex characters, from 16 random bytes. */
 export function installId(store: SettingsStore, randomHex: () => string): string {
@@ -80,6 +81,13 @@ export function sent(store: SettingsStore, report: Pending, key = PENDING_KEY) {
   }
   store.setSetting(key, JSON.stringify(p));
 }
+
+const ANSWERED_KEY = "usageEvidenceAnswered";
+/** "Share my counts as evidence" hasn't been answered yet, here or with the switch. A yes from before the question stands. */
+export const stillToAsk = (store: SettingsStore) =>
+  store.getSetting(ANSWERED_KEY) !== "1" && store.getSetting(EVIDENCE_ON_KEY) !== "1";
+/** Yes or no: not asked again. */
+export const answered = (store: SettingsStore) => store.setSetting(ANSWERED_KEY, "1");
 
 /** How long an EMER took to reach this phone. A phone's clock can be a little behind the server's: that's 0. */
 export function emerBand(tookMs: number): UsageEvent {

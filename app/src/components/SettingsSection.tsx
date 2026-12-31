@@ -59,6 +59,14 @@ export const settingsStyles = StyleSheet.create({
     fontSize: 22,
     textAlign: "right",
   },
+  questionCard: {
+    gap: 8,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: colors.panel,
+    borderColor: colors.line,
+    borderWidth: 1,
+  },
   dutyCard: {
     flexDirection: "row",
     alignItems: "center",

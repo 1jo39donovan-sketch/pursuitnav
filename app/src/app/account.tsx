@@ -26,7 +26,7 @@ import { setRecording, useRecorder } from "../fieldtest/instance";
 import { serverLearns } from "../learning/queue";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
-import { currentInstallId, evidenceOn, newInstallId, setEvidenceOn, setUsageOn, usageOn } from "../usage/usage";
+import { currentInstallId, evidenceOn, newInstallId, answerEvidence, setUsageOn, usageOn } from "../usage/usage";
 import { APPEARANCES, type Appearance } from "../theme";
 import { bcuFor } from "../search/boroughGroups";
 import { COUNCIL_CREDITS } from "../search/estates";
@@ -694,7 +694,7 @@ function UsageNote() {
             accessibilityLabelledBy="evidence-label"
             value={evidence}
             onValueChange={(v) => {
-              setEvidenceOn(v);
+              answerEvidence(v);
               setEvidence(v);
             }}
             trackColor={{ false: palette.line, true: palette.amber }}

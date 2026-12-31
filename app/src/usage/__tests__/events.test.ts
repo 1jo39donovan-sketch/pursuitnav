@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { count, emerBand, EVIDENCE_KEY, hasPending, installId, pending, resetInstallId, sent, type SettingsStore } from "../events";
+import { answered, count, emerBand, EVIDENCE_KEY, hasPending, installId, pending, resetInstallId, sent, stillToAsk, EVIDENCE_ON_KEY, type SettingsStore } from "../events";
 
 const memory = (): SettingsStore & { data: Map<string, string> } => {
   const data = new Map<string, string>();
@@ -66,5 +66,20 @@ describe("event counts", () => {
 
   it("band how long an EMER took, with a slow phone clock as no time", () => {
     expect([-5_000, 10_000, 10_001, 60_000, 60_001].map(emerBand)).toEqual(["emerIn10s", "emerIn10s", "emerIn30s", "emerIn60s", "emerLater"]);
+  });
+});
+
+describe("the evidence question", () => {
+  it("is asked until it's answered, either way", () => {
+    const store = memory();
+    expect(stillToAsk(store)).toBe(true);
+    answered(store);
+    expect(stillToAsk(store)).toBe(false);
+  });
+
+  it("isn't asked of someone who already switched it on", () => {
+    const store = memory();
+    store.setSetting(EVIDENCE_ON_KEY, "1");
+    expect(stillToAsk(store)).toBe(false);
   });
 });
