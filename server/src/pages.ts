@@ -1,6 +1,7 @@
 // The privacy policy and support pages the app stores ask for. Plain HTML,
 // served by the API so they live at the same address as the server.
-import type { Stats } from "./usage.js";
+import { KEEP_DAYS, PROBLEM_KINDS, type Problem } from "./problems.js";
+import { EVIDENCE_MIN_PHONES, type EvidenceWeek, type Metric, type Stats } from "./usage.js";
 
 /** Who makes BlueRoute, as named on its pages: the company's registered name. */
 const MAKER = "OPSVALE LTD";
@@ -14,7 +15,7 @@ const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
 // The terms' date. Change TERMS_VERSION in app/src/legal/termsState.ts with it, so crews agree again.
 const UPDATED = "30 December 2026";
 /** The privacy policy's own date: it can change without crews agreeing to the terms again. */
-const PRIVACY_UPDATED = "30 December 2026";
+const PRIVACY_UPDATED = "31 December 2026";
 
 function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -205,12 +206,14 @@ Turning it off deletes anything not yet sent.</p>
 <p>So we know how many crews use BlueRoute, every request to the server carries a random install ID, made on your
 phone the first time the app runs, and the app's version number. You can reset the ID in Account → Privacy and data, after which
 the app counts as a new install, or switch usage counting off there (Privacy and data → Count my usage): then no
-install ID is sent and the app reports nothing, and the server only adds each route planned to its daily total. The app also reports how many navigation and pursuit sessions were started and how
-many requests got no answer in time, as plain numbers. While the app is open on screen it also checks in every two
+install ID is sent and the app reports nothing, and the server only counts what it does itself (see below). The app also reports, as plain
+numbers: how many times it was opened, navigation and pursuit sessions started, requests that got no answer in time,
+screens that failed, team messages, Locates and area searches sent, EMERs sent or not sent, and how quickly colleagues’
+EMERs reached the phone (within 10, 30 or 60 seconds, or later). They say how many, never who, where or what. We use these to improve BlueRoute. While the app is open on screen it also checks in every two
 minutes, with only the install ID and app version, so we can see how many are using BlueRoute at that moment.</p>
-<p>The server keeps, for each day: how many different installs it heard from (and on which app versions), how many
-routes were planned, how many navigation and pursuit sessions were started, and how many requests timed out or
-failed. To count each install once a day, it keeps a scrambled form of the ID (a hash with a random “salt” made for
+<p>The server keeps, for each day: how many different installs it heard from (and on which app versions), the
+numbers the app reports, and what it counts itself: routes planned, requests that failed, how often a blue-light route was quicker and by how
+much on our own estimates, how many EMER notifications Apple accepted, and how many problem reports came in. To count each install once a day, it keeps a scrambled form of the ID (a hash with a random “salt” made for
 that day only), and to count it once a week, another (with a salt made for that week only). Neither can be turned back
 into the ID, and with a new salt each day and each week, one install can't be linked from one day, or week, to the
 next. Within an hour of a day ending, its totals are saved and its scrambled IDs and salt are deleted; the same when a
@@ -218,9 +221,22 @@ week ends. Nothing more than a week's worth is ever held. To count how many are 
 scrambled ID and the time it last heard from it, in memory only, and drops them within about six minutes of last hearing
 from that install. We see only the number. No positions, addresses,
 searches, callsigns or IP addresses are kept with these counts, and no third-party analytics service is used.</p>
+<p><strong>Share my counts as evidence (only if you turn it on).</strong> Off unless you turn it on in Account → Privacy and
+data. We may show totals to emergency services that are considering BlueRoute, and the numbers your app reports are
+included only if you agree. While it’s on, the server also adds them to separate weekly totals, and counts how many
+phones agreed with the same weekly scrambled ID. We show a week’s totals only if at least ${EVIDENCE_MIN_PHONES} phones are in them. Turn it
+off at any time and nothing more is added; numbers already in a total can’t be taken out, because nothing says which
+are yours. We may also show the totals the server counts itself, which don’t come from your phone’s own counts.</p>
+
+<h2>Problem reports</h2>
+<p><strong>Report a problem</strong> in Account sends what you type to our own server in Germany, with the kind of
+problem you pick, the app version, whether it’s an iPhone, Android or web app, and the code of the last error screen if
+there was one. We use it only to fix and improve BlueRoute. It’s kept with the day it arrived, and not with your name, callsign, install ID, position or IP address, so
+we can’t reply to it or tell which reports are yours. Only we can read it, and it’s deleted within ${KEEP_DAYS} days. Please don’t include names,
+addresses or anything about a job; we delete a report that does when we see it.</p>
 
 <h2 id="emails">Waitlist and emails to us</h2>
-<p><strong>Report a problem</strong> in the app opens an email in your own mail app, with the app version and a
+<p><strong>Reporting a route</strong> you flagged opens an email in your own mail app, with the app version and a
 summary of the route (length, time, vehicle and how many restrictions it used; no addresses, positions or road names). You can read and change it before you
 send it, and nothing is sent unless you do. If a screen fails, <strong>Email support</strong> on it does the same, with
 an error code, the app version, the screen's name and the error message; no location or anything about a job.</p>
@@ -458,7 +474,7 @@ service or its server, or to collect other people’s information. We may stop p
 }
 
 /** The private usage page (/usage): totals only, and it reloads itself, with no scripts. */
-export function usagePage(stats: Stats, activeNow: number): string {
+export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWeek[] = [], problems?: number): string {
   const today = stats.days[0];
   const week = stats.weeks[0];
   const n = (v: number | undefined) => (v ?? 0).toLocaleString("en-GB");
@@ -472,6 +488,25 @@ export function usagePage(stats: Stats, activeNow: number): string {
         `<tr><th scope="row">${day(d.day)}</th><td>${n(d.installs)}</td><td>${n(d.counts.routes_planned)}</td>` +
         `<td>${n(d.counts.navigation_sessions)}</td><td>${n(d.counts.pursuit_sessions)}</td></tr>`,
     )
+    .join("\n");
+  const sum = (m: Metric) => stats.days.reduce((a, d) => a + (d.counts[m] ?? 0), 0);
+  const line = (label: string, value: string) => `<tr><th scope="row">${label}</th><td>${value}</td></tr>`;
+  const compared = sum("routes_compared");
+  const offered = sum("blue_light_offered");
+  const mins = (s: number) => `${(s / 60).toFixed(1)} min`;
+  const emers = (count: (m: Metric) => number) => {
+    const bands = (["emer_in_10s", "emer_in_30s", "emer_in_60s", "emer_later"] as const).map(count);
+    return bands.some((b) => b > 0) ? bands.map(n).join(" / ") : "none";
+  };
+  const evidenceRows = evidence
+    .map((w) => {
+      const c = w.counts;
+      if (!c) return `<tr><th scope="row">${day(w.week)}</th><td>${n(w.phones)}</td><td colspan="4">too few phones to show</td></tr>`;
+      return (
+        `<tr><th scope="row">${day(w.week)}</th><td>${n(w.phones)}</td><td>${n(c.navigation_sessions)}</td>` +
+        `<td>${n(c.emers_sent)}</td><td>${emers((m) => c[m] ?? 0)}</td><td>${n(c.screen_errors)} in ${n(c.app_opens)}</td></tr>`
+      );
+    })
     .join("\n");
   return page(
     "Usage",
@@ -489,7 +524,42 @@ ${rows}
 </tbody>
 </table>
 <p class="muted">“Now” means heard from in the last 5 minutes. A phone here is one install; a browser counts too. Anyone
-who switched off “Count my usage” is left out, except for routes. Days run midnight to midnight UTC.</p>`,
+who switched off “Count my usage” is left out, except for routes. Days run midnight to midnight UTC.</p>
+${problems === undefined ? "" : `<p><a href="/problems">Problem reports: ${n(problems)}</a></p>`}
+<h2>To improve BlueRoute</h2>
+<p class="muted">The last 14 days. For us only: these phones weren’t asked if their counts could be shown to anyone else.</p>
+<table><tbody>
+${line("App opened", n(sum("app_opens")))}
+${line("Error screens", n(sum("screen_errors")))}
+${line("Requests with no answer", n(sum("timeouts")))}
+${line("Team messages", n(sum("messages_sent")))}
+${line("Locates", n(sum("locates_sent")))}
+${line("Area searches", n(sum("area_searches")))}
+${line("EMERs sent / not sent", `${n(sum("emers_sent"))} / ${n(sum("emers_unsent"))}`)}
+${line("EMERs reaching a phone: in 10 s / 30 s / 60 s / later", emers(sum))}
+</tbody></table>
+<h2>Can be shown to others</h2>
+<p class="muted">Counted by the server itself, the last 14 days.</p>
+<table><tbody>
+${line("Routes compared", n(compared))}
+${line("With a quicker blue-light route", compared ? `${n(offered)} (${Math.round((offered / compared) * 100)}%)` : "none")}
+${line("Standard route, average estimate", offered ? mins(sum("standard_s") / offered) : "none")}
+${line("Blue-light route, average estimate", offered ? mins(sum("blue_light_s") / offered) : "none")}
+${line("Failed routes", n(sum("route_failures")))}
+${line("Server errors", n(sum("server_errors")))}
+${line("EMER alerts Apple accepted / refused", `${n(sum("push_accepted"))} / ${n(sum("push_failed"))}`)}
+</tbody></table>
+<p class="muted">The two times are BlueRoute’s own estimates, and a blue-light route is offered only when it’s quicker, so they
+aren’t time saved. Don’t call them that until drives have been timed.</p>
+<p class="muted">From phones that chose “Share my counts as evidence”, by week. A week shows only with ${EVIDENCE_MIN_PHONES} phones or more.</p>
+<table>
+<thead><tr><th scope="col">Week of</th><th scope="col">Phones</th><th scope="col">Drives</th><th scope="col">EMERs</th><th scope="col">Reached in 10 / 30 / 60 s / later</th><th scope="col">Errors in opens</th></tr></thead>
+<tbody>
+${evidenceRows}
+</tbody>
+</table>
+<p class="muted">EMER times compare the server’s clock with the phone’s, so a phone with a wrong clock can be off. An EMER counts once
+for each phone it reached.</p>`,
     `
 <meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="30">
@@ -502,6 +572,34 @@ who switched off “Count my usage” is left out, except for routes. Days run m
   th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #232d45; }
   th:first-child { text-align: left; font-weight: 400; }
   thead th { color: #8a96ad; font-weight: 400; }
+</style>`,
+  );
+}
+
+/** The private page of problem reports (/problems), newest first. Crews' own words: always escaped. */
+export function problemsPage(problems: (Problem & { deleteKey: string })[]): string {
+  const day = (iso: string) =>
+    new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const platform = { ios: "iPhone", android: "Android", web: "Web" } as Record<string, string>;
+  const cards = problems.map(
+    (p) => `<article>
+<h2>${escape(PROBLEM_KINDS[p.kind] ?? p.kind)}</h2>
+<p class="muted">${day(p.day)} · ${escape(platform[p.platform] ?? p.platform)} · ${escape(p.version)}${p.error ? ` · last error ${escape(p.error)}` : ""}</p>
+<p class="said">${escape(p.text)}</p>
+<form method="post" action="/problems/${p.id}/delete"><input type="hidden" name="key" value="${p.deleteKey}"><button>Delete</button></form>
+</article>`,
+  );
+  return page(
+    "Problem reports",
+    `<p class="muted">Each is deleted by itself after ${KEEP_DAYS} days. Delete one now if it names a person, an address or a job.</p>
+${cards.join("\n") || "<p>None.</p>"}
+<p><a href="/usage">Usage</a></p>`,
+    `
+<meta name="robots" content="noindex">
+<style>
+  article { background: #151d30; border-radius: 12px; padding: 4px 16px 16px; margin: 16px 0; }
+  .said { white-space: pre-wrap; overflow-wrap: anywhere; }
+  button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #ff6b5e; background: none; color: #ff6b5e; font: inherit; }
 </style>`,
   );
 }

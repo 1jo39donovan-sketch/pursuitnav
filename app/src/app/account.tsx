@@ -26,7 +26,7 @@ import { setRecording, useRecorder } from "../fieldtest/instance";
 import { serverLearns } from "../learning/queue";
 import { useSearch } from "../search/SearchProvider";
 import { useSession } from "../session/SessionProvider";
-import { currentInstallId, newInstallId, setUsageOn, usageOn } from "../usage/usage";
+import { currentInstallId, evidenceOn, newInstallId, setEvidenceOn, setUsageOn, usageOn } from "../usage/usage";
 import { APPEARANCES, type Appearance } from "../theme";
 import { bcuFor } from "../search/boroughGroups";
 import { COUNCIL_CREDITS } from "../search/estates";
@@ -35,13 +35,14 @@ import { clock, day, summarise } from "../pursuit/record";
 import { SERVICES, VEHICLES, vehiclesFor } from "../vehicles";
 import { useTextStyles, useColors } from "../textSize";
 import type { ErrorBoundaryProps } from "expo-router";
+import { ReportProblem } from "../components/ReportProblem";
 import { ScreenError } from "../components/ScreenError";
 import { accountSummary } from "../session/account";
 
 /** The browser version is for testing (the store app is the real one): testing tools start open. */
 const TESTING_FIRST = Platform.OS === "web";
 
-type SectionId = "profile" | "sharing" | "notifications" | "map" | "offline" | "saved" | "pursuits" | "testing" | "privacy" | "about";
+type SectionId = "profile" | "sharing" | "notifications" | "map" | "offline" | "saved" | "pursuits" | "testing" | "report" | "privacy" | "about";
 
 /** Dark or light screens (the map has its own Day and Night). */
 // One choice for the screens and the map together (PM, item 8).
@@ -546,6 +547,12 @@ export default function AccountScreen() {
           </Section>
         )}
 
+        {API_URL !== "" && (
+          <Section id="report" title="Report a problem" summary="Tell us what went wrong" open={open} toggle={toggle}>
+            <ReportProblem />
+          </Section>
+        )}
+
         <Section
           id="privacy"
           title="Privacy and data"
@@ -628,14 +635,16 @@ function UsageNote() {
   const palette = useColors();
   const [id, setId] = useState(() => currentInstallId());
   const [on, setOn] = useState(() => usageOn());
+  const [evidence, setEvidence] = useState(() => evidenceOn());
   return (
     <View style={styles.field}>
       <Text style={styles.label}>Usage data</Text>
       <Text style={styles.placeMeta}>
         To see how many crews use BlueRoute, each request to the server carries a random install ID made on this phone
         and the app version, and the app checks in every two minutes while it&apos;s open. The server counts installs
-        using it now and, per day: installs, routes planned, navigation and pursuit sessions, and
-        requests that timed out or failed. Nothing else: no positions, addresses, searches or callsign. It keeps only a
+        using it now and, per day: installs, times opened, routes planned, navigation and pursuit sessions, team
+        messages, Locates, searches and EMERs sent, how fast EMERs arrive, errors, and
+        requests that timed out or failed. Only how many. Nothing else: no positions, addresses, searches or callsign. It keeps only a
         scrambled form of the ID, scrambled differently each day and each week so days can&apos;t be linked, and deletes
         it once the day (or week) is over, keeping just the totals.
       </Text>
@@ -649,10 +658,32 @@ function UsageNote() {
           onValueChange={(v) => {
             setUsageOn(v);
             setOn(v);
+            setEvidence(evidenceOn());
           }}
           trackColor={{ false: palette.line, true: palette.amber }}
         />
       </View>
+      {on && (
+        <View style={styles.toggleRow}>
+          <View style={styles.placeText}>
+            <Text style={styles.placeName} nativeID="evidence-label">
+              Share my counts as evidence
+            </Text>
+            <Text style={styles.placeMeta}>
+              Adds your counts to totals we may show emergency services considering BlueRoute. Never fewer than 10 phones together.
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabelledBy="evidence-label"
+            value={evidence}
+            onValueChange={(v) => {
+              setEvidenceOn(v);
+              setEvidence(v);
+            }}
+            trackColor={{ false: palette.line, true: palette.amber }}
+          />
+        </View>
+      )}
       {on ? (
         <View style={styles.toggleRow}>
           <Text style={[styles.placeMeta, styles.placeText]} selectable>

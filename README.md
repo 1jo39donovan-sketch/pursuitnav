@@ -20,6 +20,8 @@ BlueRoute counts how much it's used, with no third-party analytics and nothing p
   - Unique installs per day and per week, and per app version.
   - Routes planned. A search counts once; the quick standard-only request doesn't count again.
   - Navigation sessions and pursuit sessions.
+  - App opens, error screens, team messages, Locates, area searches, EMERs sent and not sent, and how quickly a colleague's EMER reached the phone (within 10, 30 or 60 seconds, or later).
+  - Counted by the server itself: how often a blue-light route was quicker and both routes' estimated times, EMER push alerts Apple accepted or refused, and problem reports. The two times are our own estimates, so the difference isn't time saved.
   - Timeouts, failed route plans and server errors. A "not set up here" answer (for example address search with no OS Places key) isn't counted as an error.
 - **How it keeps the IDs.** Unique installs are counted from salted hashes of the ID, never the ID itself.
   - Each UTC day has its own random salt, and each week (Monday to Sunday) has another.
@@ -27,8 +29,11 @@ BlueRoute counts how much it's used, with no third-party analytics and nothing p
   - Within an hour of a day ending, that day's unique total and per-version counts are saved, and its hashes and salt are deleted. The same happens for a week when it ends.
   - At most a week's hashes are ever held. After that, only totals remain.
 - **Using it now.** The server holds, in memory only, a separately salted hash of each install heard from in the last 5 minutes and when. A minute's timer drops the rest, and a restart clears it. Only the number is ever shown.
+- **Evidence for others is separate.** UK law lets an app count its use without asking only to improve the service (PECR, Schedule A1, paragraph 5). So the app's counts above are for us only. "Share my counts as evidence" (Account → Privacy and data, off unless switched on) adds a phone's counts, from then on, to separate weekly totals, shown only for weeks with 10 phones or more. What the server counts by itself reads nothing from the phone, so it can be shown too.
 - **What's never kept.** No positions, addresses, searches, callsigns or IP addresses.
 
 The counts are at `GET /stats` on the server, with the header `Authorization: Bearer <STATS_TOKEN>`. `GET /usage` shows them as a page that reloads every 30 seconds: open it in a browser, leave the name as anything and give the `STATS_TOKEN` as the password. Both are off unless the `STATS_TOKEN` secret is set. Code: `server/src/usage.ts` and `app/src/usage/`.
+
+**Problem reports.** "Report a problem" in Account sends what the crew typed (500 characters at most), its kind, the app version, the phone type and the last error screen's code to our own server. Never the log, a position, a callsign or the install ID. `GET /problems` lists them, with the same password as `/usage`, and each has a Delete button; they're deleted after 90 days. Without `STATS_TOKEN` the server refuses reports, as nobody could read them. Code: `server/src/problems.ts`, `server/src/problemRoutes.ts` and `app/src/problems/`.
 
 All six build steps are in: tabs and live map; standard and police routes; address and place search with borough filter and saved places; turn-by-turn navigation with re-routing; pursuit mode; and the search log. It has been tested on a synthetic street network and in a browser, not yet on real London streets.

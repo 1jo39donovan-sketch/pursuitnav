@@ -33,9 +33,9 @@ if (res.status === 404) fail("/stats answered 404: STATS_TOKEN isn't set on the 
 if (res.status === 401 || res.status === 403) fail(`/stats answered ${res.status}: the STATS_TOKEN secret doesn't match the server's.`);
 if (!res.ok) fail(`/stats answered ${res.status}.`);
 
-let stats: Stats;
+let stats: Stats & { problems?: number };
 try {
-  stats = (await res.json()) as Stats;
+  stats = (await res.json()) as typeof stats;
   if (!Array.isArray(stats.days) || !Array.isArray(stats.weeks)) throw new Error();
 } catch {
   fail("/stats didn't answer with the expected counts.");

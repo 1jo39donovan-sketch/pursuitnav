@@ -7,6 +7,7 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from
 
 import { BUILD_ID } from "../build";
 import { SUPPORT_EMAIL } from "../config";
+import { noteScreenError } from "../problems/lastError";
 import { errorEmail, errorReport } from "./errorReport";
 
 export function ScreenError({ error, retry, children }: ErrorBoundaryProps & { children?: ReactNode }) {
@@ -19,6 +20,7 @@ export function ScreenError({ error, retry, children }: ErrorBoundaryProps & { c
   const [details, setDetails] = useState(false);
   useEffect(() => {
     console.warn(`Screen error ${report.code}: ${report.summary}`);
+    noteScreenError(report.code);
   }, [report]);
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>

@@ -51,6 +51,8 @@ export class ApnsSender implements PushSender {
     private readonly settings: ApnsSettings,
     private readonly failed: (reason: string) => void = () => {},
     private readonly now = () => Date.now(),
+    /** Apple took an alert. Only counted: which phone isn't said. */
+    private readonly accepted: () => void = () => {},
   ) {
     const pem = settings.key.includes("BEGIN") ? settings.key : Buffer.from(settings.key, "base64").toString("utf8");
     this.key = createPrivateKey(pem);
@@ -69,7 +71,7 @@ export class ApnsSender implements PushSender {
             return this.send(token, expiresAt);
           });
           if (answer.status === 429 || answer.status >= 500) answer = await this.send(token, expiresAt);
-          if (answer.status === 200) return;
+          if (answer.status === 200) return this.accepted();
           if (answer.status === 410 || answer.reason === "BadDeviceToken" || answer.reason === "DeviceTokenNotForTopic") gone.push(token);
           if (answer.reason === "ExpiredProviderToken") this.jwt = undefined;
           this.failed(`Apple refused a push alert (${answer.status} ${answer.reason})`);
