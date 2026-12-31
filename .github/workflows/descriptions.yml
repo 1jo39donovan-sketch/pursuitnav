@@ -1,11 +1,11 @@
 # Takes AI tools' credit lines out of pull request descriptions, where the tools
-# add them back by themselves. It runs main's copy of the script, never the pull
-# request's code, because it is allowed to edit pull requests. Its own edit
-# starts no new run.
+# add them back by themselves. Its own edit starts no new run. GitHub blocks
+# pull_request_target on public repositories, so this uses pull_request, which
+# may only edit pull requests from this repository's own branches.
 name: Descriptions
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened]
 
 permissions:
@@ -16,6 +16,7 @@ concurrency: descriptions-${{ github.event.pull_request.number }}
 
 jobs:
   clean:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
