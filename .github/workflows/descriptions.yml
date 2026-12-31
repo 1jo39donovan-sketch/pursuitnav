@@ -1,0 +1,37 @@
+# Takes AI tools' credit lines out of pull request descriptions, where the tools
+# add them back by themselves. It runs main's copy of the script, never the pull
+# request's code, because it is allowed to edit pull requests. Its own edit
+# starts no new run.
+name: Descriptions
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency: descriptions-${{ github.event.pull_request.number }}
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          sparse-checkout: tools
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          gh api "$PR" --jq '.body // ""' >/tmp/before.md
+          python3 tools/clean-description.py </tmp/before.md >/tmp/after.md
+          if grep -vxFf /tmp/after.md /tmp/before.md | grep -q '[^[:space:]-]'; then
+            gh api -X PATCH "$PR" -F body=@/tmp/after.md --silent
+            echo "Cleaned."
+          else
+            echo "Nothing to clean."
+          fi
