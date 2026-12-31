@@ -18,7 +18,7 @@ BlueRoute counts how much it's used, with no third-party analytics and nothing p
   While it's open on screen, the app also checks in every 2 minutes with the install ID, the version and any counts not yet sent, so someone only reading the map counts as using it now.
 - **What the server keeps, per day.**
   - Unique installs per day and per week, and per app version.
-  - Routes asked for by the app or website. A search counts once; the quick standard-only request doesn't count again. Our own server checks (`check-server.sh`) and automatic test runs (a browser driven by a test, an Android emulator) are left out: `fromCrew` in `server/src/usage.ts`.
+  - Routes asked for by the app or website. A search counts once; the quick standard-only request doesn't count again. Our own server checks (`check-server.sh`) and automatic test runs (a browser driven by a test, an Android emulator) are left out, and so are phones with "Count my usage" off: `fromCrew` in `server/src/usage.ts`.
   - Navigation sessions and pursuit sessions.
   - App opens, error screens, team messages, Locates, area searches, EMERs sent and not sent, and how quickly a colleague's EMER reached the phone (within 10, 30 or 60 seconds, or later).
   - Counted by the server itself: how often a blue-light route was quicker and both routes' estimated times, EMER push alerts Apple accepted or refused, and problem reports. The two times are our own estimates, so the difference isn't time saved.
@@ -26,6 +26,7 @@ BlueRoute counts how much it's used, with no third-party analytics and nothing p
 - **What the server keeps, per week.** For each feature, setting, borough and phone type: how many phones, and how many times.
   - Each has its own salt for the week, so nothing links what one phone did, or the areas it went to.
   - A borough is named only with 3 phones or more. When the week ends, those with fewer are added together and their names dropped.
+  - Regular users: the phone notes when it was first used this week and this month, and says once that it was used and once that it came back at least 16 hours later (`app/src/usage/regular.ts`). The server adds these up by week and month, app and website apart, and keeps a salted hash until the week ends so a repeat isn't counted. It's an estimate of people: a reinstall or cleared browser counts again.
   - EMERs are only ever a total: never by borough, or by how many phones sent them.
 - **How it keeps the IDs.** Unique installs are counted from salted hashes of the ID, never the ID itself.
   - Each UTC day has its own random salt, and each week (Monday to Sunday) has another.

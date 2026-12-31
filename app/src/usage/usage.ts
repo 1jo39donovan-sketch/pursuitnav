@@ -8,6 +8,7 @@ import { API_URL } from "../config";
 import { store } from "../storage/store";
 import { startCheckIns } from "./checkIn";
 import { answered, count, EVIDENCE_KEY, EVIDENCE_ON_KEY, hasPending, installId, pending, PENDING_KEY, resetInstallId, sent, stillToAsk, type Pending, type UsageEvent } from "./events";
+import { clearRegular, said, noteInUse, type Regular } from "./regular";
 import { clearUsed, countUsed, pendingUsed, sentUsed, setup, type Feature, type Used } from "./used";
 
 const randomHex = () => Array.from(getRandomBytes(16), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -15,15 +16,16 @@ const APP_VERSION = Constants.expoConfig?.version ?? "unknown";
 
 /**
  * A browser driven by a test, or an Android emulator: not a crew, so it isn't
- * counted, and its version says so (the server counts routes by itself).
+ * counted.
  * An iPhone simulator can't be told apart here; ours use a local server.
  */
 const TEST_RUN =
   Platform.OS === "web"
     ? globalThis.navigator?.webdriver === true
     : Platform.OS === "android" && /sdk_gphone|emulator/i.test(`${Platform.constants.Model} ${Platform.constants.Fingerprint}`);
-const VERSION_SENT = TEST_RUN ? `${APP_VERSION}+test` : APP_VERSION;
 const counting = () => usageOn() && !TEST_RUN;
+/** Not counted: the version says so, so the server leaves its routes out too. */
+const versionSent = () => (counting() ? APP_VERSION : `${APP_VERSION}+test`);
 
 let sending = false;
 
@@ -37,6 +39,7 @@ export function setUsageOn(on: boolean) {
   // Nothing still waiting goes, now or if it's switched on again.
   store.setSetting(PENDING_KEY, "{}");
   clearUsed(store);
+  clearRegular(store);
   setupNoted = "";
 }
 
@@ -87,25 +90,27 @@ function noteSetup() {
 }
 
 /** What a report holds. With evidence on, that part is always there, so the server knows how many phones agreed. */
-const reportBody = (events: Pending, used: Used, evidence: Pending | null) =>
-  JSON.stringify({ events, used, platform: Platform.OS, ...(evidence ? { evidence } : {}) });
+const reportBody = (events: Pending, used: Used, regular: Regular[], evidence: Pending | null) =>
+  JSON.stringify({ events, used, platform: Platform.OS, ...(regular.length ? { regular } : {}), ...(evidence ? { evidence } : {}) });
 
 /** Sends counted events, if there are any (or `checkIn`: sent even with none) and nothing's already on its way. */
 async function flush(checkIn = false) {
+  const regular = counting() ? noteInUse(store, Date.now()) : [];
   const report = pending(store);
   const used = pendingUsed(store);
   const evidence = evidenceOn() ? pending(store, EVIDENCE_KEY) : null;
   if (sending || !API_URL || !counting() || !(checkIn || hasPending(report) || (evidence && hasPending(evidence)))) return;
   sending = true;
   try {
-    const res = await serverJson(
+    const res = await serverJson<{ regular?: boolean }>(
       `${API_URL}/v1/usage`,
-      { method: "POST", headers: { "content-type": "application/json" }, body: reportBody(report, used, evidence) },
+      { method: "POST", headers: { "content-type": "application/json" }, body: reportBody(report, used, regular, evidence) },
       { uncounted: true },
     );
     if (res.ok) {
       sent(store, report);
       sentUsed(store, used);
+      if (res.body?.regular) said(store, regular);
       if (evidence) sent(store, evidence, EVIDENCE_KEY);
     }
   } catch {
@@ -118,9 +123,9 @@ async function flush(checkIn = false) {
 /** Once, at start-up: every request carries the install ID and app version from now on. */
 export function startUsage() {
   setClientHooks({
-    // Switched off: only the app version, which every request needs to be answered right.
+    // Switched off: only the app version, marked as not counted.
     headers: (): Record<string, string> =>
-      counting() ? { "x-install-id": installId(store, randomHex), "x-app-version": VERSION_SENT } : { "x-app-version": VERSION_SENT },
+      counting() ? { "x-install-id": installId(store, randomHex), "x-app-version": versionSent() } : { "x-app-version": versionSent() },
     onTimeout: () => tally("timeout"),
     onAnswer: () => void flush(),
   });

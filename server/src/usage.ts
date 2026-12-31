@@ -22,6 +22,10 @@
 //     under Islington can't be matched to its hash under Camden, or to anything
 //     else it did. A borough with fewer than 3 phones is never named, and once
 //     the week is over it's only kept added together with the others like it;
+//   - per week and per month: how many phones and browsers used it, and how many
+//     came back. The phone works this out itself and says each once
+//     (app/src/usage/regular.ts), so nothing here follows one from week to week;
+//     a hash with its own salt, kept for the week, stops a repeat counting twice;
 //   - in memory only: a hash of each ID heard from in the last 5 minutes and
 //     when, to count how many are using it now. Never written to disk; the
 //     salt is this run's own, so it can't be matched to today's or this week's.
@@ -173,9 +177,23 @@ export interface UsedWeek {
   otherRoutes: number;
 }
 
+/** How many phones or browsers used it in a week or month, and how many of those came back at least 16 hours later. */
+export interface Visits {
+  used: number;
+  back: number;
+}
+export interface RegularPeriod {
+  /** A week by its Monday (yyyy-mm-dd), or a month (yyyy-mm). */
+  period: string;
+  /** Before this was counted: not known. */
+  known: boolean;
+  app: Visits;
+  web: Visits;
+}
+
 /** An install ID as the app makes it: 32 hex characters. */
 export const INSTALL_ID = /^[0-9a-f]{32}$/;
-/** Whether a request came from someone's app or website: every one says its version. Our server checks don't, and automatic test runs say so. */
+/** Whether a request came from someone's app or website: every one says its version. Our server checks don't, and automatic test runs, and phones with counting switched off, say so. */
 export const fromCrew = (version: unknown): boolean => typeof version === "string" && version !== "" && !version.endsWith("+test");
 /** An app version, e.g. 1.0.0 or 1.2.0-beta.3. */
 export const APP_VERSION = /^[0-9A-Za-z.+-]{1,32}$/;
@@ -244,11 +262,14 @@ export class UsageStore {
       CREATE TABLE IF NOT EXISTS since (what TEXT PRIMARY KEY, day TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS used (week TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL,
                                        phones INTEGER, PRIMARY KEY (week, kind, name));
+      CREATE TABLE IF NOT EXISTS regular (period TEXT NOT NULL, platform TEXT NOT NULL, uses INTEGER NOT NULL, n INTEGER NOT NULL,
+                                          PRIMARY KEY (period, platform, uses));
       -- No row numbers: they'd show which hashes came in together, so from one phone.
       CREATE TABLE IF NOT EXISTS seen_used (week TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, id TEXT NOT NULL,
                                             PRIMARY KEY (week, kind, name, id)) WITHOUT ROWID;
     `);
     this.db.prepare("INSERT OR IGNORE INTO since (what, day) VALUES ('routes', ?)").run(isoDay(this.now()));
+    this.db.prepare("INSERT OR IGNORE INTO since (what, day) VALUES ('regular', ?)").run(isoDay(this.now()));
   }
 
   /** The salt for one day, one week, or one thing used in a week, made the first time it's needed. It never leaves the server. */
@@ -341,6 +362,43 @@ export class UsageStore {
   /** The app's events that are features too (EMERs aren't: those are only ever a total). */
   addEventFeatures(installId: string | undefined, events: Record<string, number>) {
     this.addUsed(installId, "feature", Object.fromEntries(Object.entries(events).filter(([e]) => EVENT_FEATURES.has(e))));
+  }
+
+  /** A phone says it was used (1), or came back (2), in a week or month: this one, or one that ended yesterday. */
+  addRegular(installId: string | undefined, platform: string, said: { period: string; uses: number }[]) {
+    if (!installId || !INSTALL_ID.test(installId) || !USED_NAMES.platform.has(platform)) return;
+    const today = isoDay(this.now());
+    const open = new Set([today, isoDay(this.now() - DAY_MS)].flatMap((d) => [weekOf(d), d.slice(0, 7)]));
+    const week = weekOf(today);
+    for (const { period, uses } of said) {
+      if (!open.has(period)) continue;
+      const name = `${period}|${uses}`;
+      // Sent again because our answer got lost: not counted again.
+      const fresh = this.db
+        .prepare("INSERT INTO seen_used (week, kind, name, id) VALUES (?, 'regular', ?, ?) ON CONFLICT DO NOTHING")
+        .run(week, name, this.hash(installId, `${week}|regular|${name}`, "used"));
+      if (!fresh.changes) continue;
+      this.db
+        .prepare("INSERT INTO regular (period, platform, uses, n) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1")
+        .run(period, platform, uses);
+    }
+  }
+
+  /** How many used it and how many came back, in the last weeks or months, this one first. */
+  regulars(by: "week" | "month", count: number): RegularPeriod[] {
+    const today = isoDay(this.now());
+    const { day: since } = this.db.prepare("SELECT day FROM since WHERE what = 'regular'").get() as { day: string };
+    const first = by === "week" ? weekOf(since) : since.slice(0, 7);
+    return Array.from({ length: count }, (_, i) => {
+      const period =
+        by === "week"
+          ? weekOf(isoDay(this.now() - i * 7 * DAY_MS))
+          : new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - i, 1)).toISOString().slice(0, 7);
+      const out: RegularPeriod = { period, known: period >= first, app: { used: 0, back: 0 }, web: { used: 0, back: 0 } };
+      const rows = this.db.prepare("SELECT platform, uses, n FROM regular WHERE period = ?").all(period) as { platform: string; uses: number; n: number }[];
+      for (const r of rows) out[r.platform === "web" ? "web" : "app"][r.uses === 2 ? "back" : "used"] += r.n;
+      return out;
+    });
   }
 
   /** What was used in the last `weeks` weeks, this one first. Boroughs with too few phones aren't named. */

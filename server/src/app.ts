@@ -661,6 +661,7 @@ export function buildApp(
       evidence?: Record<string, number>;
       platform?: string;
       used?: Partial<Record<UsedKind, Record<string, number>>>;
+      regular?: { period: string; uses: number }[];
     };
   }>(
     "/v1/usage",
@@ -676,16 +677,28 @@ export function buildApp(
             evidence: eventCounts,
             platform: { type: "string", enum: Object.keys(PLATFORMS) },
             used: usedCounts,
+            // Said once each: used this week or month (1), and came back in it (2).
+            regular: {
+              type: "array",
+              maxItems: 4,
+              items: {
+                type: "object",
+                required: ["period", "uses"],
+                additionalProperties: false,
+                properties: { period: { type: "string", pattern: "^\\d{4}-\\d{2}(-\\d{2})?$" }, uses: { type: "integer", minimum: 1, maximum: 2 } },
+              },
+            },
           },
         },
       },
     },
     async (req) => {
       for (const [event, n] of Object.entries(req.body.events)) usage?.add(APP_EVENTS[event]!, n);
-      const { evidence, platform, used } = req.body;
+      const { evidence, platform, used, regular } = req.body;
       const header = req.headers["x-install-id"];
       const id = typeof header === "string" ? header : undefined;
       if (platform) usage?.addUsed(id, "platform", { [platform]: 1 });
+      if (platform && regular) usage?.addRegular(id, platform, regular);
       usage?.addEventFeatures(id, req.body.events);
       for (const [kind, counts] of Object.entries(used ?? {})) usage?.addUsed(id, kind as UsedKind, counts);
       if (evidence) {
@@ -694,7 +707,8 @@ export function buildApp(
           Object.fromEntries(Object.entries(evidence).map(([event, n]) => [APP_EVENTS[event]!, n])),
         );
       }
-      return { ok: true };
+      // The phone says these once, so it waits for a server that knows them.
+      return { ok: true, ...(regular ? { regular: true } : {}) };
     },
   );
 
@@ -707,7 +721,7 @@ export function buildApp(
     if (!bearerMatches(req.headers.authorization, statsToken)) {
       return reply.code(401).header("www-authenticate", "Bearer").send({ error: "unauthorized" });
     }
-    return { ...usage.stats(), activeNow: usage.activeNow(), evidence: usage.evidence(), used: usage.used(), problems: problems?.size() ?? 0, server: await machineMemory() };
+    return { ...usage.stats(), activeNow: usage.activeNow(), evidence: usage.evidence(), used: usage.used(), regulars: { week: usage.regulars("week", 5), month: usage.regulars("month", 3) }, problems: problems?.size() ?? 0, server: await machineMemory() };
   });
   // The same counts as a page, for a browser. It asks for the token as a password.
   const notForThem = (req: FastifyRequest, reply: FastifyReply) => {
@@ -747,7 +761,7 @@ export function buildApp(
   app.get("/usage", async (req, reply) => {
     const no = notForThem(req, reply);
     if (no) return no;
-    return reply.type("text/html; charset=utf-8").send(usagePage(usage!.stats(14), usage!.activeNow(), usage!.evidence(), problems?.size(), usage!.used()));
+    return reply.type("text/html; charset=utf-8").send(usagePage(usage!.stats(14), usage!.activeNow(), usage!.evidence(), problems?.size(), usage!.used(), { week: usage!.regulars("week", 4), month: usage!.regulars("month", 3) }));
   });
 
   // Team sessions. Blobs are sealed on the phones with a key the server never

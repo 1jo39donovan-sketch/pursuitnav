@@ -214,14 +214,15 @@ Turning it off deletes anything not yet sent.</p>
 <h2>Usage counts</h2>
 <p>So we know how many crews use BlueRoute, every request to the server carries a random install ID, made on your
 phone the first time the app runs, and the app's version number. You can reset the ID in Account → Privacy and data, after which
-the app counts as a new install, or switch usage counting off there (Privacy and data → Count my usage): then no
-install ID is sent and the app reports nothing, and the server only counts what it does itself (see below). The app also reports, as plain
+the server counts a new install, or switch usage counting off there (Privacy and data → Count my usage): then no
+install ID is sent, the app reports nothing and its routes aren’t counted. The server still counts its own errors and the EMER notifications it sends, with nothing about which phone. The app also reports, as plain
 numbers: how many times it was opened, navigation and pursuit sessions started, requests that got no answer in time,
 screens that failed, team messages, Locates and area searches sent, EMERs sent or not sent, and how quickly colleagues’
 EMERs reached the phone (within 10, 30 or 60 seconds, or later). So we can see what’s used and what isn’t, it also reports which
 features were used and how often, which map and voice settings are on, which boroughs or districts are picked as search areas, which borough or
 district each route went to, and whether it’s an iPhone, Android or the website. Never an address, a street, a position, what was searched for,
-a name or a callsign, and never where an EMER was. We use these only to improve BlueRoute. While the app is open on screen it also checks in every two
+a name or a callsign, and never where an EMER was. To tell people who use BlueRoute from people who opened it once, the app notes on
+the phone when it was first used that week and that month, and reports once that it was used and once that it was used again at least 16 hours later. The server only adds these up. We use these only to improve BlueRoute. While the app is open on screen it also checks in every two
 minutes, with the install ID, the app version and any of these numbers not yet sent, so we can see how many are using BlueRoute at that moment.</p>
 <p>For each week the server keeps how many phones used each feature, setting, borough and phone type, and how many times. Each one has its own salt, so
 the scrambled ID under one borough can’t be matched to the one under another, or to anything else that phone did. We see a
