@@ -14,7 +14,7 @@ import type { NewMemberKey, StandingAnswer } from "../api/standing";
 import { resealMapKey } from "../doors/teamDoors";
 import { openBox, sealTo, type PhoneKeys } from "./box";
 import { newCodeFor } from "./codeChange";
-import { newTeamCode, normaliseCode, open, randomHex, seal, teamKeys, type RandomBytes } from "./crypto";
+import { INVITE_MARK, newTeamCode, normaliseCode, open, randomHex, seal, teamKeys, type RandomBytes } from "./crypto";
 
 export const MAX_NAME = 30;
 
@@ -65,8 +65,6 @@ export function parseSaved(text: string): SavedStanding | null {
 
 // ---- Invites ----
 
-/** Before an invite, so it can't be taken for a 12-hour team's code. */
-const INVITE_MARK = "TEAM";
 const CODE = "[0-9A-Za-z]{4}(?:[-\\s]?[0-9A-Za-z]{4}){5}";
 
 export function newInvite(random: RandomBytes): string {
@@ -89,7 +87,11 @@ export function inviteKeys(secret: string): { inviteId: string; key: Uint8Array 
 }
 
 export const inviteMessage = (invite: string, name: string) =>
-  `Join ${name} on BlueRoute: go to Session → Team → Join, and paste this message. It works once, within 24 hours.\n\nInvite: ${invite}`;
+  `Join ${name} on BlueRoute: go to Session → Team → Join, and paste this message. It works once, within 24 hours. If it says the team isn’t found, update BlueRoute first.\n\nInvite: ${invite}`;
+
+/** Part of an invite: some of it was left out, or something else ran into it. */
+export const brokenInvite = (text: string) =>
+  inviteIn(text) === null && new RegExp(`(?:^|[^0-9A-Za-z])${INVITE_MARK}-[0-9A-Za-z]{4}(?:-|$)`, "i").test(text.trim());
 
 // ---- What's sealed ----
 

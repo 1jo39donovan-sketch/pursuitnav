@@ -17,8 +17,12 @@ const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_BYTES = 15;
 const CODE_CHARS = 24;
 
+/** Before a permanent team's invite (standing.ts): never how a code starts, so neither is taken for the other. */
+export const INVITE_MARK = "TEAM";
+
 export function newTeamCode(random: RandomBytes): string {
-  return formatCode(toBase32(random(CODE_BYTES)));
+  const code = toBase32(random(CODE_BYTES));
+  return code.startsWith(INVITE_MARK) ? newTeamCode(random) : formatCode(code);
 }
 
 /** "ABCD-EFGH-…": groups of four, for reading out or typing. */
@@ -37,13 +41,17 @@ export function normaliseCode(typed: string): string | null {
   return s;
 }
 
-/** The team code in pasted text (a whole shared message, say); null if there isn't one. */
+/**
+ * The team code in pasted text (a whole shared message, say); null if there
+ * isn't one. An invite cut short is as long as a code: taken for one, it
+ * said "Team not found" for a team that was there (Josh, 31 Dec 2026).
+ */
 export function codeIn(text: string): string | null {
   const whole = normaliseCode(text);
-  if (whole) return whole;
+  if (whole) return whole.startsWith(INVITE_MARK) ? null : whole;
   for (const m of text.matchAll(/[0-9A-Za-z]{4}(?:[-\s]?[0-9A-Za-z]{4}){5}/g)) {
     const code = normaliseCode(m[0]);
-    if (code) return code;
+    if (code && !code.startsWith(INVITE_MARK)) return code;
   }
   return null;
 }
