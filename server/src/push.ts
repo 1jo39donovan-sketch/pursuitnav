@@ -54,6 +54,8 @@ export class ApnsSender implements PushSender {
   ) {
     const pem = settings.key.includes("BEGIN") ? settings.key : Buffer.from(settings.key, "base64").toString("utf8");
     this.key = createPrivateKey(pem);
+    // Apple's push keys are all of this kind: another one would only fail at the first EMER.
+    if (this.key.asymmetricKeyDetails?.namedCurve !== "prime256v1") throw new Error("Not an Apple push key.");
   }
 
   async alert(tokens: readonly string[], expiresAt: number): Promise<string[]> {

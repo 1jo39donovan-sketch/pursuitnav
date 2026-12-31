@@ -236,4 +236,9 @@ describe("sending to Apple", () => {
     apple = createServer();
     await new Promise<void>((r) => apple.listen(0, "127.0.0.1", r));
   });
+
+  it("a key that isn't Apple's kind is refused at once, not at the first EMER", () => {
+    const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+    for (const key of [rsa, "not a key"]) expect(() => new ApnsSender({ key, keyId: "K", teamId: "T", topic: "app" })).toThrow();
+  });
 });

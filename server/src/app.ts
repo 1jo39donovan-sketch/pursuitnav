@@ -295,6 +295,9 @@ export function buildApp(
       addresses,
       learning: Boolean(learning),
       osMaps: Boolean(config.osMapsKey),
+      // Push alerts to iPhones are set up: all three APNS values, and a key this
+      // server can read (server.ts). Not that Apple accepts it: that shows on the first EMER.
+      push: teams.onAlert !== undefined,
       imagery: config.imagery !== false,
       ...(closures ? { closures: closures.summary().active } : {}),
       // Which feeds are being read (TfL, National Highways): null if one hasn't answered in the last hour.
