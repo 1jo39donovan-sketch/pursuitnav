@@ -10,6 +10,7 @@ import { useLog } from "../log/LogProvider";
 import { useNavigation } from "../navigation/NavigationProvider";
 import { useSession } from "../session/SessionProvider";
 import type { TeamMember } from "./TeamProvider";
+import { noteFeature } from "../usage/usage";
 
 export function useFollowIn() {
   const { fix } = useLocation();
@@ -34,6 +35,7 @@ export function useFollowIn() {
         lng: m.lng,
       });
       log.setRoute(id, "follow");
+      noteFeature("driveFollow");
       navigation.start(
         "follow",
         { standard: plan.route, police: plan.route },

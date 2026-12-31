@@ -35,7 +35,7 @@ import { useDutyService } from "../location/drivingService";
 import { everyWithFixes, onTick, pauseWithFixes, stayAwake } from "../location/fixClock";
 import { deliverOnce, EMER_UNCONFIRMED, failedText, newRequestId, PENDING_MS, sendThenAddress, settlePending, UnconfirmedError, type PendingAction } from "./sendOnce";
 import { emerBand } from "../usage/events";
-import { noteEvent } from "../usage/usage";
+import { noteEvent, noteFeature } from "../usage/usage";
 import { asVehicles, byLabel, readName, signature } from "./names";
 import { ageText, everyPerson, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
@@ -634,6 +634,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [code]);
   const create = useCallback(() => {
     stepOut();
+    noteFeature("teamStart");
     enter(normaliseCode(newTeamCode(random))!, true);
   }, [enter, stepOut]);
 
@@ -769,6 +770,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       }
       if (normalised !== code) {
         stepOut();
+        noteFeature("teamJoin");
         enter(normalised, false);
       }
       return true;

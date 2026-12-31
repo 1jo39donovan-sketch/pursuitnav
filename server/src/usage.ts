@@ -15,19 +15,28 @@
 //     The law lets an app count its use without asking only to improve the
 //     service (PECR, Schedule A1, paragraph 5), so only these, and what the
 //     server counts by itself, may be shown to anyone else;
+//   - per week, apart from all of those: how often each feature was used, which
+//     search areas and map settings were in use, and which borough routes went
+//     to, each with how many phones, and phones by iPhone, Android and website.
+//     Every one of these has its own salt for the week, so a phone's hash
+//     under Islington can't be matched to its hash under Camden, or to anything
+//     else it did. A borough with fewer than 3 phones is never named, and once
+//     the week is over it's only kept added together with the others like it;
 //   - in memory only: a hash of each ID heard from in the last 5 minutes and
 //     when, to count how many are using it now. Never written to disk; the
 //     salt is this run's own, so it can't be matched to today's or this week's.
 // Once a day is over its unique total and version counts are saved, and that
 // day's hashes and salt are deleted; the same for a week once it's over. A
 // new salt each day (and week) means one install can't be linked from one
-// day (or week) to the next. Nothing else is kept: no positions, no
+// day (or week) to the next. Nothing else is kept: nowhere finer than a borough, no
 // addresses, no searches, no IP addresses, and no count next to the request
 // it came from.
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+import { BOROUGH_NAMES } from "./boroughs.js";
 
 /** What's counted per day. */
 export const METRICS = [
@@ -81,6 +90,87 @@ export const APP_EVENTS: Record<string, Metric> = {
   emerIn60s: "emer_in_60s",
   emerLater: "emer_later",
 };
+
+/** Things a crew can use, by the name the app reports them under. Listed on /usage even when nobody used them. */
+export const FEATURES = {
+  driveStandard: "Drive on the standard route",
+  driveBlueLight: "Drive on the blue-light route",
+  driveFollow: "Follow a colleague in",
+  openExternal: "Open in Google Maps or Waze",
+  pursuit: "Pursuit screen",
+  findAddress: "Search: an address",
+  findRoad: "Search: a road",
+  findPlace: "Search: a place or building",
+  pasteJob: "Search: a pasted job",
+  nearest: "Nearest station, hospital or custody",
+  favourite: "Route to a favourite",
+  recent: "Route to a recent place",
+  mapTap: "Tap a building or point on the map",
+  mapHold: "Press and hold the map",
+  whereAmI: "Where am I",
+  saveFavourite: "Save a favourite",
+  addPlace: "Add a missing place",
+  addDoor: "Add a door number",
+  blockNote: "Write a note on a place",
+  teamStart: "Start a 12-hour team",
+  teamJoin: "Join a 12-hour team",
+  permanentStart: "Start a permanent team",
+  permanentJoin: "Ask to join a permanent team",
+  message: "Team message",
+  locate: "Locate",
+  areaSearch: "Area search",
+  offlineMap: "Download the offline map",
+} as const;
+
+/** Features the app already reports as events: counted here from those. */
+const EVENT_FEATURES = new Set(["pursuit", "message", "locate", "areaSearch"]);
+
+/** Settings a phone can have on. */
+export const SETTINGS = {
+  policeOnMap: "Police stations on the map",
+  transport: "Stations and lines on the map",
+  blockNamesOnMap: "Block names on the map",
+  services: "Emergency services on the map",
+  satellite: "Satellite map",
+  policeRoutes: "Blue-light routes",
+  voice: "Spoken directions",
+  largeText: "Large text",
+  showPursuit: "Pursuit tab",
+} as const;
+
+export const PLATFORMS = { ios: "iPhone app", android: "Android app", web: "Website" } as const;
+
+/** What a report can say was used, and the only names each part takes. */
+export const USED_NAMES = {
+  feature: new Set(Object.keys(FEATURES)),
+  setting: new Set(Object.keys(SETTINGS)),
+  platform: new Set(Object.keys(PLATFORMS)),
+  // Where routes went, and the areas picked to search: boroughs and districts, never anything finer.
+  route: BOROUGH_NAMES,
+  filter: BOROUGH_NAMES,
+} as const satisfies Record<string, ReadonlySet<string>>;
+export type UsedKind = keyof typeof USED_NAMES;
+const AREA_KINDS = ["route", "filter"] as const;
+
+/** A borough with fewer phones than this in a week is never named: it could point to one crew. */
+export const AREA_MIN_PHONES = 3;
+/** The name those boroughs are added together under. */
+const FEW = "";
+
+export interface Used {
+  phones: number;
+  times: number;
+}
+export interface UsedWeek {
+  week: string;
+  feature: Record<string, Used>;
+  setting: Record<string, Used>;
+  platform: Record<string, Used>;
+  route: Record<string, Used>;
+  filter: Record<string, Used>;
+  /** Routes to boroughs with too few phones to name, all together. */
+  otherRoutes: number;
+}
 
 /** Fewer phones than this in a week, and its evidence isn't shown: it could point to one crew, and proves little. */
 export const EVIDENCE_MIN_PHONES = 10;
@@ -149,11 +239,16 @@ export class UsageStore {
       CREATE TABLE IF NOT EXISTS seen_evidence (week TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (week, id));
       CREATE TABLE IF NOT EXISTS evidence (week TEXT NOT NULL, metric TEXT NOT NULL, n INTEGER NOT NULL,
                                            PRIMARY KEY (week, metric));
+      CREATE TABLE IF NOT EXISTS used (week TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL,
+                                       phones INTEGER, PRIMARY KEY (week, kind, name));
+      -- No row numbers: they'd show which hashes came in together, so from one phone.
+      CREATE TABLE IF NOT EXISTS seen_used (week TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, id TEXT NOT NULL,
+                                            PRIMARY KEY (week, kind, name, id)) WITHOUT ROWID;
     `);
   }
 
-  /** The salt for one day or one week, made the first time it's needed. It never leaves the server. */
-  private salt(period: string, kind: "day" | "week"): string {
+  /** The salt for one day, one week, or one thing used in a week, made the first time it's needed. It never leaves the server. */
+  private salt(period: string, kind: "day" | "week" | "used"): string {
     const row = this.db.prepare("SELECT salt FROM salts WHERE period = ? AND kind = ?").get(period, kind) as
       | { salt: string }
       | undefined;
@@ -163,7 +258,7 @@ export class UsageStore {
     return salt;
   }
 
-  private hash(installId: string, period: string, kind: "day" | "week"): string {
+  private hash(installId: string, period: string, kind: "day" | "week" | "used"): string {
     return createHash("sha256").update(this.salt(period, kind)).update(installId).digest("hex").slice(0, 32);
   }
 
@@ -223,6 +318,75 @@ export class UsageStore {
     }
   }
 
+  /** What one phone used, how many times. Without a well-formed ID, or under a name not on the list: dropped. */
+  addUsed(installId: string | undefined, kind: UsedKind, counts: Record<string, number>) {
+    if (!installId || !INSTALL_ID.test(installId)) return;
+    const week = weekOf(isoDay(this.now()));
+    for (const [name, n] of Object.entries(counts)) {
+      if (!(n > 0) || !USED_NAMES[kind].has(name)) continue;
+      this.db
+        .prepare("INSERT INTO used (week, kind, name, n) VALUES (?, ?, ?, ?) ON CONFLICT (week, kind, name) DO UPDATE SET n = n + ?")
+        .run(week, kind, name, n, n);
+      this.db
+        .prepare("INSERT INTO seen_used (week, kind, name, id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
+        // Its own salt for each thing used, so nothing links the things one phone did.
+        .run(week, kind, name, this.hash(installId, `${week}|${kind}|${name}`, "used"));
+    }
+  }
+
+  /** The app's events that are features too (EMERs aren't: those are only ever a total). */
+  addEventFeatures(installId: string | undefined, events: Record<string, number>) {
+    this.addUsed(installId, "feature", Object.fromEntries(Object.entries(events).filter(([e]) => EVENT_FEATURES.has(e))));
+  }
+
+  /** What was used in the last `weeks` weeks, this one first. Boroughs with too few phones aren't named. */
+  used(weeks = 2): UsedWeek[] {
+    this.rollup();
+    const now = this.now();
+    return Array.from({ length: weeks }, (_, i) => {
+      const week = weekOf(isoDay(now - i * 7 * DAY_MS));
+      const out: UsedWeek = { week, feature: {}, setting: {}, platform: {}, route: {}, filter: {}, otherRoutes: 0 };
+      const rows = this.db
+        .prepare(
+          `SELECT kind, name, n, COALESCE(phones, (SELECT COUNT(*) FROM seen_used s
+             WHERE s.week = used.week AND s.kind = used.kind AND s.name = used.name)) AS phones
+           FROM used WHERE week = ? ORDER BY phones DESC, n DESC, name`,
+        )
+        .all(week) as { kind: UsedKind; name: string; n: number; phones: number }[];
+      for (const { kind, name, n, phones } of rows) {
+        const area = (AREA_KINDS as readonly string[]).includes(kind);
+        if (area && (name === FEW || phones < AREA_MIN_PHONES)) {
+          if (kind === "route") out.otherRoutes += n;
+        } else out[kind][name] = { phones, times: n };
+      }
+      return out;
+    });
+  }
+
+  /** For weeks that are over: keeps how many phones used each thing, adds boroughs with too few together, and drops the hashes. */
+  private rollupUsed(thisWeek: string) {
+    this.db.exec("BEGIN");
+    this.db
+      .prepare(
+        `UPDATE used SET phones = (SELECT COUNT(*) FROM seen_used s
+           WHERE s.week = used.week AND s.kind = used.kind AND s.name = used.name)
+         WHERE week < ? AND phones IS NULL`,
+      )
+      .run(thisWeek);
+    for (const kind of AREA_KINDS) {
+      const few = "week < ? AND kind = ? AND name <> ? AND phones < ?";
+      const sums = this.db
+        .prepare(`SELECT week, SUM(n) AS n FROM used WHERE ${few} GROUP BY week`)
+        .all(thisWeek, kind, FEW, AREA_MIN_PHONES) as { week: string; n: number }[];
+      this.db.prepare(`DELETE FROM used WHERE ${few}`).run(thisWeek, kind, FEW, AREA_MIN_PHONES);
+      for (const { week, n } of sums) {
+        this.db.prepare("INSERT INTO used (week, kind, name, n, phones) VALUES (?, ?, ?, ?, 0)").run(week, kind, FEW, n);
+      }
+    }
+    this.db.prepare("DELETE FROM seen_used WHERE week < ?").run(thisWeek);
+    this.db.exec("COMMIT");
+  }
+
   /** The last `weeks` weeks of evidence, this one first. A week with too few phones gives only their number. */
   evidence(weeks = 5): EvidenceWeek[] {
     this.rollup();
@@ -279,9 +443,10 @@ export class UsageStore {
         this.db.exec("COMMIT");
       }
     }
+    this.rollupUsed(thisWeek);
     // Salts of days and weeks that are over go too (including any that saw no installs).
     this.db
-      .prepare("DELETE FROM salts WHERE (kind = 'day' AND period < ?) OR (kind = 'week' AND period < ?)")
+      .prepare("DELETE FROM salts WHERE (kind = 'day' AND period < ?) OR (kind IN ('week', 'used') AND period < ?)")
       .run(today, thisWeek);
   }
 
@@ -333,6 +498,11 @@ export class UsageStore {
       salts: n("SELECT COUNT(*) AS n FROM salts"),
       recent: this.recent.size,
     };
+  }
+
+  /** Only for tests: every hash held of what was used. */
+  usedHashes(): string[] {
+    return (this.db.prepare("SELECT id FROM seen_used").all() as { id: string }[]).map((r) => r.id);
   }
 
   /** Only for tests: the stored day hashes. */
