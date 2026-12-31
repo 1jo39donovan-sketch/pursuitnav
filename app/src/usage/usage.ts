@@ -13,6 +13,18 @@ import { clearUsed, countUsed, pendingUsed, sentUsed, setup, type Feature, type 
 const randomHex = () => Array.from(getRandomBytes(16), (b) => b.toString(16).padStart(2, "0")).join("");
 const APP_VERSION = Constants.expoConfig?.version ?? "unknown";
 
+/**
+ * A browser driven by a test, or an Android emulator: not a crew, so it isn't
+ * counted, and its version says so (the server counts routes by itself).
+ * An iPhone simulator can't be told apart here; ours use a local server.
+ */
+const TEST_RUN =
+  Platform.OS === "web"
+    ? globalThis.navigator?.webdriver === true
+    : Platform.OS === "android" && /sdk_gphone|emulator/i.test(`${Platform.constants.Model} ${Platform.constants.Fingerprint}`);
+const VERSION_SENT = TEST_RUN ? `${APP_VERSION}+test` : APP_VERSION;
+const counting = () => usageOn() && !TEST_RUN;
+
 let sending = false;
 
 /** The crew can switch usage counting off (Session → Privacy and data): then no install ID goes anywhere. */
@@ -48,19 +60,19 @@ export function answerEvidence(yes: boolean) {
 }
 
 function tally(event: UsageEvent) {
-  if (!usageOn()) return;
+  if (!counting()) return;
   count(store, event);
   if (evidenceOn()) count(store, event, EVIDENCE_KEY);
 }
 
 /** A feature was used: counted, and sent with the next report. */
 export function noteFeature(feature: Feature) {
-  if (usageOn()) countUsed(store, "feature", feature);
+  if (counting()) countUsed(store, "feature", feature);
 }
 
 /** A route was asked for. The borough it goes to, and nothing finer. */
 export function noteRouteTo(borough: string | null) {
-  if (usageOn() && borough) countUsed(store, "route", borough);
+  if (counting() && borough) countUsed(store, "route", borough);
 }
 
 /** The areas picked and settings on, once a day and again when they change. */
@@ -83,7 +95,7 @@ async function flush(checkIn = false) {
   const report = pending(store);
   const used = pendingUsed(store);
   const evidence = evidenceOn() ? pending(store, EVIDENCE_KEY) : null;
-  if (sending || !API_URL || !usageOn() || !(checkIn || hasPending(report) || (evidence && hasPending(evidence)))) return;
+  if (sending || !API_URL || !counting() || !(checkIn || hasPending(report) || (evidence && hasPending(evidence)))) return;
   sending = true;
   try {
     const res = await serverJson(
@@ -108,7 +120,7 @@ export function startUsage() {
   setClientHooks({
     // Switched off: only the app version, which every request needs to be answered right.
     headers: (): Record<string, string> =>
-      usageOn() ? { "x-install-id": installId(store, randomHex), "x-app-version": APP_VERSION } : { "x-app-version": APP_VERSION },
+      counting() ? { "x-install-id": installId(store, randomHex), "x-app-version": VERSION_SENT } : { "x-app-version": VERSION_SENT },
     onTimeout: () => tally("timeout"),
     onAnswer: () => void flush(),
   });
@@ -116,7 +128,7 @@ export function startUsage() {
   startCheckIns({
     onScreen: () => AppState.currentState === "active",
     onChange: (changed) => void AppState.addEventListener("change", changed),
-    allowed: () => Boolean(API_URL) && usageOn(),
+    allowed: () => Boolean(API_URL) && counting(),
     // Often an empty report: the headers every request carries are the check-in. No signal: the next one will do.
     send: () => {
       noteSetup();
@@ -127,7 +139,7 @@ export function startUsage() {
 
 /** A navigation or pursuit session started. */
 export function recordEvent(event: Exclude<UsageEvent, "timeout">) {
-  if (!usageOn()) return;
+  if (!counting()) return;
   tally(event);
   void flush();
 }

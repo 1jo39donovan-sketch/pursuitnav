@@ -64,9 +64,9 @@ describe("evidence API", () => {
     const { usage, app } = setup();
     const trip = { from: { lat: 51.5, lng: -0.1 }, to: { lat: 51.51, lng: -0.11 } };
     for (const extra of [{ standardOnly: true }, { prefetch: true }, {}])
-      expect((await app.inject({ method: "POST", url: "/v1/routes", payload: { ...trip, ...extra } })).statusCode).toBe(200);
+      expect((await app.inject({ method: "POST", url: "/v1/routes", headers: { "x-app-version": "1.0.0" }, payload: { ...trip, ...extra } })).statusCode).toBe(200);
     // Both routes take the same time here, so there's no blue-light one to compare.
-    expect(usage.stats(1).days[0]!.counts).toMatchObject({ routes_compared: 1, blue_light_offered: 0, standard_s: 0 });
+    expect(usage.stats(1).days[0]!.counts).toMatchObject({ app_compared: 1, app_blue_offered: 0, app_standard_s: 0 });
   });
 
   it("adds up both routes' estimates when a blue-light route is quicker", async () => {
@@ -84,8 +84,8 @@ describe("evidence API", () => {
     };
     const usage = new UsageStore();
     const app = buildApp(config, quicker, undefined, undefined, undefined, undefined, undefined, usage);
-    const res = await app.inject({ method: "POST", url: "/v1/routes", payload: { from: { lat: 51.1, lng: 0 }, to: { lat: 51.109, lng: 0 } } });
+    const res = await app.inject({ method: "POST", url: "/v1/routes", headers: { "x-app-version": "1.0.0" }, payload: { from: { lat: 51.1, lng: 0 }, to: { lat: 51.109, lng: 0 } } });
     expect(res.json().police).not.toBeNull();
-    expect(usage.stats(1).days[0]!.counts).toMatchObject({ routes_compared: 1, blue_light_offered: 1, standard_s: 200, blue_light_s: 100 });
+    expect(usage.stats(1).days[0]!.counts).toMatchObject({ app_compared: 1, app_blue_offered: 1, app_standard_s: 200, app_blue_s: 100 });
   });
 });

@@ -20,6 +20,7 @@ import { osMapsRoutes } from "./osMaps.js";
 import { offlineMapRoutes } from "./offlineMap.js";
 import { privacyPage, supportPage, termsPage } from "./pages.js";
 import { usagePage } from "./privatePages.js";
+import { choose, graph, GRAPH_JS, graphCsv, graphFile, graphPage, graphSvg } from "./usageGraph.js";
 import { dataRelease, machineMemory } from "./serverInfo.js";
 import { PlacesError, type PlacesClient } from "./places.js";
 import { FollowWrongWayError, planFollow } from "./follow.js";
@@ -44,7 +45,7 @@ import {
   WAIT_MAX_MS,
   type Reader,
 } from "./teams.js";
-import { APP_EVENTS, PLATFORMS, USED_NAMES, type UsageStore, type UsedKind } from "./usage.js";
+import { APP_EVENTS, fromCrew, PLATFORMS, USED_NAMES, type UsageStore, type UsedKind } from "./usage.js";
 import { ValhallaError, type Matcher, type Router } from "./valhalla.js";
 
 const point = {
@@ -260,18 +261,19 @@ export function buildApp(
     app.addHook("onRequest", async (req) => {
       const id = req.headers["x-install-id"];
       const version = req.headers["x-app-version"];
-      count(() => usage.seen(typeof id === "string" ? id : undefined, typeof version === "string" ? version : undefined));
+      if (fromCrew(version)) count(() => usage.seen(typeof id === "string" ? id : undefined, typeof version === "string" ? version : undefined));
     });
     app.addHook("onResponse", async (req, reply) => {
       count(() => {
         const path = req.routeOptions.url;
         if (reply.statusCode >= 500 && !notSetUp.has(req)) usage.add("server_errors");
         if (path !== "/v1/routes" && path !== "/v1/follow") return;
+        if (!fromCrew(req.headers["x-app-version"])) return;
         if (reply.statusCode === 422) usage.add("route_failures");
         // The app asks for the standard route alone first, then the full plan: count the plan once.
         // A plan asked for before the tap is counted by the app only if it's used ("plan" event).
         const body = req.body as { standardOnly?: boolean; prefetch?: boolean } | undefined;
-        if (reply.statusCode === 200 && body?.standardOnly !== true && body?.prefetch !== true) usage.add("routes_planned");
+        if (reply.statusCode === 200 && body?.standardOnly !== true && body?.prefetch !== true) usage.add("routes_asked");
       });
     });
   }
@@ -363,13 +365,13 @@ export function buildApp(
         // How long it took, for the browser's network panel (no addresses or positions in it).
         reply.header("server-timing", `plan;dur=${Math.round(performance.now() - started)}`);
         // A comparison of two of our own estimates, as daily totals. Not one asked for before the tap: it may never be seen.
-        if (!standardOnly && !req.body.prefetch) {
+        if (!standardOnly && !req.body.prefetch && fromCrew(req.headers["x-app-version"])) {
           count(() => {
-            usage?.add("routes_compared");
+            usage?.add("app_compared");
             if (!plan.police) return;
-            usage?.add("blue_light_offered");
-            usage?.add("standard_s", Math.round(plan.standard.durationS));
-            usage?.add("blue_light_s", Math.round(plan.police.durationS));
+            usage?.add("app_blue_offered");
+            usage?.add("app_standard_s", Math.round(plan.standard.durationS));
+            usage?.add("app_blue_s", Math.round(plan.police.durationS));
           });
         }
         if (!closures) return plan;
@@ -708,16 +710,44 @@ export function buildApp(
     return { ...usage.stats(), activeNow: usage.activeNow(), evidence: usage.evidence(), used: usage.used(), problems: problems?.size() ?? 0, server: await machineMemory() };
   });
   // The same counts as a page, for a browser. It asks for the token as a password.
-  app.get("/usage", async (req, reply) => {
+  const notForThem = (req: FastifyRequest, reply: FastifyReply) => {
     if (!statsToken || !usage) return reply.code(404).send({ error: "not-found" });
     reply.header("cache-control", "no-store").header("x-robots-tag", "noindex");
-    if (!basicMatches(req.headers.authorization, statsToken)) {
+    if (basicMatches(req.headers.authorization, statsToken)) return null;
+    return reply
+      .code(401)
+      .header("www-authenticate", 'Basic realm="BlueRoute usage", charset="UTF-8"')
+      .send({ error: "unauthorized" });
+  };
+  app.get<{ Querystring: Record<string, unknown> }>("/usage/graph", async (req, reply) => {
+    const no = notForThem(req, reply);
+    if (no) return no;
+    return reply
+      .type("text/html; charset=utf-8")
+      // Its one script turns the graph into a picture. The Caddyfile sets the same.
+      .header("content-security-policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+      .send(graphPage(graph(usage!, choose(req.query))));
+  });
+  app.get("/usage/graph.js", async (req, reply) => {
+    const no = notForThem(req, reply);
+    if (no) return no;
+    return reply.type("text/javascript; charset=utf-8").send(GRAPH_JS);
+  });
+  for (const kind of ["csv", "svg"] as const) {
+    app.get<{ Querystring: Record<string, unknown> }>(`/usage/graph.${kind}`, async (req, reply) => {
+      const no = notForThem(req, reply);
+      if (no) return no;
+      const g = graph(usage!, choose(req.query));
       return reply
-        .code(401)
-        .header("www-authenticate", 'Basic realm="BlueRoute usage", charset="UTF-8"')
-        .send({ error: "unauthorized" });
-    }
-    return reply.type("text/html; charset=utf-8").send(usagePage(usage.stats(14), usage.activeNow(), usage.evidence(), problems?.size(), usage.used()));
+        .type(kind === "csv" ? "text/csv; charset=utf-8" : "image/svg+xml; charset=utf-8")
+        .header("content-disposition", `attachment; filename="${graphFile(g)}.${kind}"`)
+        .send(kind === "csv" ? graphCsv(g) : graphSvg(g, true));
+    });
+  }
+  app.get("/usage", async (req, reply) => {
+    const no = notForThem(req, reply);
+    if (no) return no;
+    return reply.type("text/html; charset=utf-8").send(usagePage(usage!.stats(14), usage!.activeNow(), usage!.evidence(), problems?.size(), usage!.used()));
   });
 
   // Team sessions. Blobs are sealed on the phones with a key the server never

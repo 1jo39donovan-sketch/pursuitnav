@@ -13,7 +13,7 @@
 # e.g. the old address while apps move to a new one. Each gets its own certificate.
 {$DOMAIN} {$ALSO_SERVE} {
 	# HTTPS only from now on, for this name (browsers remember it for a year),
-	# and the usual limits for the few pages served here: no scripts, no
+	# and the usual limits for the few pages served here: no scripts but one, no
 	# framing, no guessing at file types. They don't affect the app's requests.
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -28,7 +28,10 @@
 	# whose Delete buttons post back to this server.
 	@forms path /problems
 	header @forms >Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-	@noforms not path /problems
+	# /usage/graph has one script of its own, which turns the graph into a picture.
+	@graph path /usage/graph
+	header @graph >Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	@noforms not path /problems /usage/graph
 	header @noforms >Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	encode gzip
 	reverse_proxy api:3000 {
