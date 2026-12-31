@@ -3,5 +3,6 @@ dist/
 test/.valhalla/
 data/
 .env
+.env.before-keys
 __pycache__/
 .pytest_cache/
