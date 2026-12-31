@@ -271,7 +271,7 @@ describe("usage API", () => {
     const res = await app.inject({ method: "GET", url: "/usage", headers: basic("josh:s3cret") });
     expect(res.statusCode).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
-    expect(res.body).toContain("<strong>1</strong>using it now");
+    expect(res.body).toContain("<strong>1</strong><p><b>Now</b>");
     expect(res.body).not.toContain(A);
     expect(res.body).not.toContain("<script");
   });

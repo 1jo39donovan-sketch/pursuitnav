@@ -498,7 +498,15 @@ export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWee
   const day = (iso: string) =>
     new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   const time = new Date(stats.generatedAt).toLocaleTimeString("en-GB", { timeZone: "Europe/London" });
-  const tile = (label: string, value: number | undefined) => `<div><strong>${n(value)}</strong>${label}</div>`;
+  const tile = (label: string, value: number | undefined, what: string) =>
+    `<div><strong>${n(value)}</strong><p><b>${label}</b><br>${what}</p></div>`;
+  // Days here start at midnight UTC: 1am in the UK in summer.
+  const starts = new Date(`${today?.day ?? stats.generatedAt.slice(0, 10)}T00:00:00Z`).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/London",
+  });
+  const since = starts === "00:00" ? "midnight" : "1am";
   const rows = stats.days
     .map(
       (d) =>
@@ -545,10 +553,12 @@ export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWee
     "Usage",
     `<p class="muted">Updates every 30 seconds. Last updated ${time}.</p>
 <div class="tiles">
-${tile("using it now", activeNow)}
-${tile("today", today?.installs)}
-${tile("this week", week?.installs)}
+${tile("Now", activeNow, "Phones and browsers with BlueRoute open in the last 5 minutes.")}
+${tile("Today", today?.installs, `Different phones and browsers that have used it since ${since}.`)}
+${tile("This week", week?.installs, `Different phones and browsers that have used it since ${week ? day(week.week) : "Monday"}, today included.`)}
 </div>
+<p class="muted">Each phone or browser counts once a day and once a week, however often it’s used. One used on three days is in three
+days’ figures but only once in the week’s, so the days can add up to more than the week.</p>
 <h2>Last 14 days</h2>
 <table>
 <thead><tr><th scope="col">Day</th><th scope="col">Phones</th><th scope="col">Routes</th><th scope="col">Drives</th><th scope="col">Pursuits</th></tr></thead>
@@ -556,8 +566,8 @@ ${tile("this week", week?.installs)}
 ${rows}
 </tbody>
 </table>
-<p class="muted">“Now” means heard from in the last 5 minutes. A phone here is one install; a browser counts too. Anyone
-who switched off “Count my usage” is left out, except for routes. Days run midnight to midnight UTC.</p>
+<p class="muted">“Phones” includes browsers. Someone using both the app and the website counts as two. Anyone
+who switched off “Count my usage” is left out, except for routes. Days start at ${since} UK time.</p>
 ${problems === undefined ? "" : `<p><a href="/problems">Problem reports: ${n(problems)}</a></p>`}
 <h2>To improve BlueRoute</h2>
 <p class="muted">The last 14 days. For us only: these phones weren’t asked if their counts could be shown to anyone else.</p>
@@ -607,9 +617,11 @@ for each phone it reached.</p>`,
 <meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="30">
 <style>
-  .tiles { display: flex; gap: 10px; margin: 16px 0; }
-  .tiles div { flex: 1; background: #151d30; border-radius: 12px; padding: 12px; color: #8a96ad; font-size: 0.9rem; }
-  .tiles strong { display: block; color: #e6ebf5; font-size: 2rem; line-height: 1.2; }
+  .tiles { display: grid; gap: 10px; margin: 16px 0; }
+  .tiles div { display: flex; gap: 16px; align-items: center; background: #151d30; border-radius: 12px; padding: 12px 16px; color: #8a96ad; font-size: 0.9rem; }
+  .tiles strong { flex: none; min-width: 2.2ch; color: #e6ebf5; font-size: 2rem; line-height: 1.2; }
+  .tiles p { margin: 0; }
+  .tiles b { color: #e6ebf5; font-size: 1rem; }
   .tiles div:first-child strong { color: #f5b301; }
   table { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #232d45; }
