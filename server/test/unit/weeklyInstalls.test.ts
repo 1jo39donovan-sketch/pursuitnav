@@ -11,7 +11,7 @@ const day = (d: string, installs: number, versions: Record<string, number> = { "
 });
 
 const stats: Stats = {
-  generatedAt: "2026-12-28T07:00:00.000Z",
+  generatedAt: "2026-12-28T07:00:00.000Z", routesSince: "2026-10-01",
   days: [
     day("2026-12-28", 9),
     day("2026-12-27", 41, { "1.0.0": 30, "0.9.2": 8, unknown: 3 }),
@@ -95,7 +95,7 @@ describe("weekly install summary", () => {
   });
 
   it("shows zeros, not errors, for days and weeks with no counts", () => {
-    const empty: Stats = { generatedAt: "", days: [], weeks: [] };
+    const empty: Stats = { generatedAt: "", routesSince: "2026-10-01", days: [], weeks: [] };
     const { subject, text } = weeklySummary(empty, monday7am);
     expect(subject).toBe("BlueRoute installs: 0 last week, no change");
     expect(text).toMatch(/Sun 27 Dec +0/);

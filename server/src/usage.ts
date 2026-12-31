@@ -41,18 +41,20 @@ import { AREA_MIN_PHONES, EVIDENCE_MIN_PHONES } from "./pages.js";
 
 /** What's counted per day. */
 export const METRICS = [
-  "routes_planned",
+  // Asked for by the app or website. Until 1 Jan 2027 this was "routes_planned", which also counted our own
+  // checks of the server (check-server.sh: every few hours, and after each update), so those rows aren't read.
+  "routes_asked",
   "navigation_sessions",
   "pursuit_sessions",
   "timeouts",
   "route_failures",
   "server_errors",
   // Full plans the server worked out, and how many had a quicker blue-light route.
-  "routes_compared",
-  "blue_light_offered",
+  "app_compared",
+  "app_blue_offered",
   // Of those: how long both routes should take, by our own estimates, in seconds. Not time saved: nobody timed a drive.
-  "standard_s",
-  "blue_light_s",
+  "app_standard_s",
+  "app_blue_s",
   // Push alerts for EMERs that Apple took, or didn't. Not that the phone showed them.
   "push_accepted",
   "push_failed",
@@ -78,7 +80,7 @@ export const APP_EVENTS: Record<string, Metric> = {
   pursuit: "pursuit_sessions",
   timeout: "timeouts",
   // A route asked for before the tap, then used: the server didn't count it then.
-  plan: "routes_planned",
+  plan: "routes_asked",
   open: "app_opens",
   screenError: "screen_errors",
   message: "messages_sent",
@@ -173,6 +175,8 @@ export interface UsedWeek {
 
 /** An install ID as the app makes it: 32 hex characters. */
 export const INSTALL_ID = /^[0-9a-f]{32}$/;
+/** Whether a request came from someone's app or website: every one says its version. Our server checks don't, and automatic test runs say so. */
+export const fromCrew = (version: unknown): boolean => typeof version === "string" && version !== "" && !version.endsWith("+test");
 /** An app version, e.g. 1.0.0 or 1.2.0-beta.3. */
 export const APP_VERSION = /^[0-9A-Za-z.+-]{1,32}$/;
 
@@ -196,6 +200,8 @@ export interface DayStats {
 
 export interface Stats {
   generatedAt: string;
+  /** The first day routes were counted without our own checks in them. */
+  routesSince: string;
   days: DayStats[];
   weeks: { week: string; installs: number }[];
 }
@@ -235,12 +241,14 @@ export class UsageStore {
       CREATE TABLE IF NOT EXISTS seen_evidence (week TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (week, id));
       CREATE TABLE IF NOT EXISTS evidence (week TEXT NOT NULL, metric TEXT NOT NULL, n INTEGER NOT NULL,
                                            PRIMARY KEY (week, metric));
+      CREATE TABLE IF NOT EXISTS since (what TEXT PRIMARY KEY, day TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS used (week TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL,
                                        phones INTEGER, PRIMARY KEY (week, kind, name));
       -- No row numbers: they'd show which hashes came in together, so from one phone.
       CREATE TABLE IF NOT EXISTS seen_used (week TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, id TEXT NOT NULL,
                                             PRIMARY KEY (week, kind, name, id)) WITHOUT ROWID;
     `);
+    this.db.prepare("INSERT OR IGNORE INTO since (what, day) VALUES ('routes', ?)").run(isoDay(this.now()));
   }
 
   /** The salt for one day, one week, or one thing used in a week, made the first time it's needed. It never leaves the server. */
@@ -482,7 +490,8 @@ export class UsageStore {
       const live = this.db.prepare("SELECT COUNT(*) AS n FROM seen_week WHERE week = ?").get(week) as { n: number };
       return { week, installs: kept?.n ?? live.n };
     });
-    return { generatedAt: new Date(now).toISOString(), days: out, weeks };
+    const { day: routesSince } = this.db.prepare("SELECT day FROM since WHERE what = 'routes'").get() as { day: string };
+    return { generatedAt: new Date(now).toISOString(), routesSince, days: out, weeks };
   }
 
   /** Only for tests: the hashes and salts held. */

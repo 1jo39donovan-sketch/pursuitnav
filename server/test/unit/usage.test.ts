@@ -54,11 +54,11 @@ describe("UsageStore", () => {
 
   it("adds up the day's counts", () => {
     const usage = new UsageStore(":memory:", () => MON);
-    usage.add("routes_planned");
-    usage.add("routes_planned");
+    usage.add("routes_asked");
+    usage.add("routes_asked");
     usage.add("timeouts", 3);
     usage.add("pursuit_sessions", 0);
-    expect(usage.stats(1).days[0]!.counts).toMatchObject({ routes_planned: 2, timeouts: 3, pursuit_sessions: 0 });
+    expect(usage.stats(1).days[0]!.counts).toMatchObject({ routes_asked: 2, timeouts: 3, pursuit_sessions: 0 });
   });
 
   it("deletes a day's hashes and salt once the day is over, keeping its totals", () => {
@@ -164,17 +164,26 @@ describe("usage API", () => {
     const full = await app.inject({ method: "POST", url: "/v1/routes", headers, payload: trip });
     expect(full.statusCode).toBe(200);
     const today = usage.stats(1).days[0]!;
-    expect(today.counts.routes_planned).toBe(1);
+    expect(today.counts.routes_asked).toBe(1);
     expect(today.installs).toBe(1);
+  });
+
+  it("leaves out our own server checks and automatic test runs", async () => {
+    const { usage, app } = setup();
+    // check-server.sh says no version; a browser driven by a test says it is one.
+    for (const h of [{}, { "x-app-version": "1.0.0+test" }, { ...headers, "x-app-version": "1.0.0+test" }])
+      expect((await app.inject({ method: "POST", url: "/v1/routes", headers: h, payload: trip })).statusCode).toBe(200);
+    expect(usage.stats(1).days[0]).toMatchObject({ installs: 0, counts: { routes_asked: 0, app_compared: 0 } });
+    expect(usage.activeNow()).toBe(0);
   });
 
   it("doesn't count a route asked for before the tap, until the app says it was used", async () => {
     const { usage, app } = setup();
     const res = await app.inject({ method: "POST", url: "/v1/routes", headers, payload: { ...trip, prefetch: true } });
     expect(res.statusCode).toBe(200);
-    expect(usage.stats(1).days[0]!.counts.routes_planned).toBe(0);
+    expect(usage.stats(1).days[0]!.counts.routes_asked).toBe(0);
     await app.inject({ method: "POST", url: "/v1/usage", headers, payload: { events: { plan: 1 } } });
-    expect(usage.stats(1).days[0]!.counts.routes_planned).toBe(1);
+    expect(usage.stats(1).days[0]!.counts.routes_asked).toBe(1);
   });
 
   it("counts failed plans", async () => {

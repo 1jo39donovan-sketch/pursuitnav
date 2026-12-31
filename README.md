@@ -18,7 +18,7 @@ BlueRoute counts how much it's used, with no third-party analytics and nothing p
   While it's open on screen, the app also checks in every 2 minutes with the install ID, the version and any counts not yet sent, so someone only reading the map counts as using it now.
 - **What the server keeps, per day.**
   - Unique installs per day and per week, and per app version.
-  - Routes planned. A search counts once; the quick standard-only request doesn't count again.
+  - Routes asked for by the app or website. A search counts once; the quick standard-only request doesn't count again. Our own server checks (`check-server.sh`) and automatic test runs (a browser driven by a test, an Android emulator) are left out: `fromCrew` in `server/src/usage.ts`.
   - Navigation sessions and pursuit sessions.
   - App opens, error screens, team messages, Locates, area searches, EMERs sent and not sent, and how quickly a colleague's EMER reached the phone (within 10, 30 or 60 seconds, or later).
   - Counted by the server itself: how often a blue-light route was quicker and both routes' estimated times, EMER push alerts Apple accepted or refused, and problem reports. The two times are our own estimates, so the difference isn't time saved.
@@ -36,7 +36,7 @@ BlueRoute counts how much it's used, with no third-party analytics and nothing p
 - **Evidence for others is separate.** UK law lets an app count its use without asking only to improve the service (PECR, Schedule A1, paragraph 5). So the app's counts above are for us only. "Share my counts as evidence" (asked once on Session, then in Account → Privacy and data; off without a yes) adds a phone's counts, from then on, to separate weekly totals, shown only for weeks with 10 phones or more. What the server counts by itself reads nothing from the phone, so it can be shown too.
 - **What's never kept.** No positions, addresses, search text, callsigns or IP addresses.
 
-The counts are at `GET /stats` on the server, with the header `Authorization: Bearer <STATS_TOKEN>`. `GET /usage` shows them as a page that reloads every 30 seconds: open it in a browser, leave the name as anything and give the `STATS_TOKEN` as the password. Both are off unless the `STATS_TOKEN` secret is set. Code: `server/src/usage.ts` and `app/src/usage/`.
+The counts are at `GET /stats` on the server, with the header `Authorization: Bearer <STATS_TOKEN>`. `GET /usage` shows them as a page that reloads every 30 seconds: open it in a browser, leave the name as anything and give the `STATS_TOKEN` as the password. `GET /usage/graph` ("Make a graph") draws any one measure by day, week, platform, feature or borough, and downloads it as a picture or a spreadsheet that says who may see it. It follows the same limits as `/usage`. Both are off unless the `STATS_TOKEN` secret is set. Code: `server/src/usage.ts`, `server/src/privatePages.ts`, `server/src/usageGraph.ts` and `app/src/usage/`.
 
 **Problem reports.** "Report a problem" in Account sends what the crew typed (500 characters at most), its kind, the app version, the phone type and the last error screen's code to our own server. Never the log, a position, a callsign or the install ID. `GET /problems` lists them, with the same password as `/usage`, and each has a Delete button; they're deleted after 90 days. Without `STATS_TOKEN` the server refuses reports, as nobody could read them. Code: `server/src/problems.ts`, `server/src/problemRoutes.ts` and `app/src/problems/`.
 

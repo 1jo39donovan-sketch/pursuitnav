@@ -72,11 +72,13 @@ describe("what's used", () => {
     const file = join(mkdtempSync(join(tmpdir(), "used-")), "usage.sqlite");
     const old = new DatabaseSync(file);
     old.exec(`CREATE TABLE counts (day TEXT NOT NULL, metric TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, metric));
-      INSERT INTO counts VALUES ('2026-10-19', 'routes_planned', 9)`);
+      INSERT INTO counts VALUES ('2026-10-19', 'routes_planned', 9), ('2026-10-19', 'timeouts', 9)`);
     old.close();
     const usage = new UsageStore(file, () => MON);
     usage.addUsed(phone(1), "platform", { web: 1 });
-    expect(usage.stats(1).days[0]!.counts.routes_planned).toBe(9);
+    expect(usage.stats(1).days[0]!.counts.timeouts).toBe(9);
+    // Routes counted with our own checks in them aren't mixed into the new count.
+    expect(usage.stats(1).days[0]!.counts.routes_asked).toBe(0);
     expect(usage.used(1)[0]!.platform).toEqual({ web: { phones: 1, times: 1 } });
     usage.close();
   });

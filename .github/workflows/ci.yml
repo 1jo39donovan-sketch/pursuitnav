@@ -92,7 +92,7 @@ jobs:
           exit 1
       # Caddy sets its own page policy: one that blocks forms stopped the Delete
       # buttons on /problems, and no test of the API alone can see that (31 Dec 2026).
-      - name: Behind Caddy, only /problems may post a form
+      - name: Behind Caddy, only /problems may post a form and only /usage/graph run a script
         run: |
           docker network create web && docker network connect web api
           docker run -d --name caddy --network web -p 8443:443 -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
@@ -101,3 +101,5 @@ jobs:
           policy() { curl -sSk -D - -o /dev/null "https://localhost:8443$1" | grep -i '^content-security-policy:'; }
           policy /problems | grep "form-action 'self'"
           policy /privacy | grep "form-action 'none'"
+          policy /usage/graph | grep "script-src 'self'"
+          ! policy /usage | grep script-src
