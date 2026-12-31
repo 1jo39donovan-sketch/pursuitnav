@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DayStats, Stats } from "../../src/usage.js";
+import { METRICS, type DayStats, type Stats } from "../../src/usage.js";
 import { change, emailMessage, weeklySummary } from "../../src/weeklyInstalls.js";
 
 // Made-up numbers only.
@@ -7,14 +7,7 @@ const day = (d: string, installs: number, versions: Record<string, number> = { "
   day: d,
   installs,
   versions,
-  counts: {
-    routes_planned: 0,
-    navigation_sessions: 0,
-    pursuit_sessions: 0,
-    timeouts: 0,
-    route_failures: 0,
-    server_errors: 0,
-  },
+  counts: Object.fromEntries(METRICS.map((m) => [m, 0])) as DayStats["counts"],
 });
 
 const stats: Stats = {

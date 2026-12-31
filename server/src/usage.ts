@@ -8,7 +8,13 @@
 //     week only, to count unique installs this week. These hashes carry no
 //     day, and today's carry no week link: the two can't be matched up;
 //   - per day: plain counts (routes planned, navigation and pursuit sessions,
-//     timeouts, errors);
+//     timeouts, errors, and the rest of METRICS);
+//   - per day, apart from those: the same counts from phones whose crew agreed
+//     to "Share my counts as evidence" (off unless switched on), and for this
+//     week a hash of each such ID, to know how many phones they come from.
+//     The law lets an app count its use without asking only to improve the
+//     service (PECR, Schedule A1, paragraph 5), so only these, and what the
+//     server counts by itself, may be shown to anyone else;
 //   - in memory only: a hash of each ID heard from in the last 5 minutes and
 //     when, to count how many are using it now. Never written to disk; the
 //     salt is this run's own, so it can't be matched to today's or this week's.
@@ -31,6 +37,28 @@ export const METRICS = [
   "timeouts",
   "route_failures",
   "server_errors",
+  // Full plans the server worked out, and how many had a quicker blue-light route.
+  "routes_compared",
+  "blue_light_offered",
+  // Of those: how long both routes should take, by our own estimates, in seconds. Not time saved: nobody timed a drive.
+  "standard_s",
+  "blue_light_s",
+  // Push alerts for EMERs that Apple took, or didn't. Not that the phone showed them.
+  "push_accepted",
+  "push_failed",
+  "app_opens",
+  "screen_errors",
+  "messages_sent",
+  "locates_sent",
+  "area_searches",
+  "emers_sent",
+  "emers_unsent",
+  // EMERs that reached a colleague's phone, by how long after they were sent.
+  "emer_in_10s",
+  "emer_in_30s",
+  "emer_in_60s",
+  "emer_later",
+  "problem_reports",
 ] as const;
 export type Metric = (typeof METRICS)[number];
 
@@ -41,7 +69,21 @@ export const APP_EVENTS: Record<string, Metric> = {
   timeout: "timeouts",
   // A route asked for before the tap, then used: the server didn't count it then.
   plan: "routes_planned",
+  open: "app_opens",
+  screenError: "screen_errors",
+  message: "messages_sent",
+  locate: "locates_sent",
+  areaSearch: "area_searches",
+  emerSent: "emers_sent",
+  emerUnsent: "emers_unsent",
+  emerIn10s: "emer_in_10s",
+  emerIn30s: "emer_in_30s",
+  emerIn60s: "emer_in_60s",
+  emerLater: "emer_later",
 };
+
+/** Fewer phones than this in a week, and its evidence isn't shown: it could point to one crew, and proves little. */
+export const EVIDENCE_MIN_PHONES = 10;
 
 /** An install ID as the app makes it: 32 hex characters. */
 export const INSTALL_ID = /^[0-9a-f]{32}$/;
@@ -72,6 +114,14 @@ export interface Stats {
   weeks: { week: string; installs: number }[];
 }
 
+export interface EvidenceWeek {
+  week: string;
+  /** Phones whose crew agreed to share their counts as evidence. */
+  phones: number;
+  /** Their counts, or null with too few phones (EVIDENCE_MIN_PHONES). */
+  counts: Partial<Record<Metric, number>> | null;
+}
+
 export class UsageStore {
   private readonly db: DatabaseSync;
   /** Who's using it now: hash -> last heard from, oldest first. Memory only. */
@@ -96,6 +146,9 @@ export class UsageStore {
                                           PRIMARY KEY (period, kind));
       CREATE TABLE IF NOT EXISTS versions (day TEXT NOT NULL, version TEXT NOT NULL, n INTEGER NOT NULL,
                                            PRIMARY KEY (day, version));
+      CREATE TABLE IF NOT EXISTS seen_evidence (week TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (week, id));
+      CREATE TABLE IF NOT EXISTS evidence (week TEXT NOT NULL, metric TEXT NOT NULL, n INTEGER NOT NULL,
+                                           PRIMARY KEY (week, metric));
     `);
   }
 
@@ -155,6 +208,38 @@ export class UsageStore {
       .run(isoDay(this.now()), metric, n, n);
   }
 
+  /** Counts from a phone whose crew agreed to share them as evidence. Without a well-formed ID there's no phone to count: dropped. */
+  addEvidence(installId: string | undefined, counts: Partial<Record<Metric, number>>) {
+    if (!installId || !INSTALL_ID.test(installId)) return;
+    const week = weekOf(isoDay(this.now()));
+    this.db
+      .prepare("INSERT INTO seen_evidence (week, id) VALUES (?, ?) ON CONFLICT (week, id) DO NOTHING")
+      .run(week, this.hash(installId, week, "week"));
+    for (const [metric, n] of Object.entries(counts)) {
+      if (n <= 0) continue;
+      this.db
+        .prepare("INSERT INTO evidence (week, metric, n) VALUES (?, ?, ?) ON CONFLICT (week, metric) DO UPDATE SET n = n + ?")
+        .run(week, metric, n, n);
+    }
+  }
+
+  /** The last `weeks` weeks of evidence, this one first. A week with too few phones gives only their number. */
+  evidence(weeks = 5): EvidenceWeek[] {
+    this.rollup();
+    const now = this.now();
+    return Array.from({ length: weeks }, (_, i) => {
+      const week = weekOf(isoDay(now - i * 7 * DAY_MS));
+      const kept = this.db.prepare("SELECT n FROM uniques WHERE period = ? AND kind = 'evidence'").get(week) as
+        | { n: number }
+        | undefined;
+      const live = this.db.prepare("SELECT COUNT(*) AS n FROM seen_evidence WHERE week = ?").get(week) as { n: number };
+      const phones = kept?.n ?? live.n;
+      if (phones < EVIDENCE_MIN_PHONES) return { week, phones, counts: null };
+      const rows = this.db.prepare("SELECT metric, n FROM evidence WHERE week = ?").all(week) as { metric: Metric; n: number }[];
+      return { week, phones, counts: Object.fromEntries(rows.map((r) => [r.metric, r.n])) };
+    });
+  }
+
   /**
    * For every day and week that's over: saves its unique-install total (and,
    * for a day, the count per app version), then deletes its hashes and its
@@ -181,16 +266,18 @@ export class UsageStore {
       this.db.prepare("DELETE FROM seen_day WHERE day = ?").run(day);
       this.db.exec("COMMIT");
     }
-    const weeks = this.db.prepare("SELECT week, COUNT(*) AS n FROM seen_week WHERE week < ? GROUP BY week").all(
-      thisWeek,
-    ) as { week: string; n: number }[];
-    for (const { week, n } of weeks) {
-      this.db.exec("BEGIN");
-      this.db
-        .prepare("INSERT INTO uniques (period, kind, n) VALUES (?, 'week', ?) ON CONFLICT DO UPDATE SET n = excluded.n")
-        .run(week, n);
-      this.db.prepare("DELETE FROM seen_week WHERE week = ?").run(week);
-      this.db.exec("COMMIT");
+    for (const [table, kind] of [["seen_week", "week"], ["seen_evidence", "evidence"]] as const) {
+      const weeks = this.db.prepare(`SELECT week, COUNT(*) AS n FROM ${table} WHERE week < ? GROUP BY week`).all(
+        thisWeek,
+      ) as { week: string; n: number }[];
+      for (const { week, n } of weeks) {
+        this.db.exec("BEGIN");
+        this.db
+          .prepare("INSERT INTO uniques (period, kind, n) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET n = excluded.n")
+          .run(week, kind, n);
+        this.db.prepare(`DELETE FROM ${table} WHERE week = ?`).run(week);
+        this.db.exec("COMMIT");
+      }
     }
     // Salts of days and weeks that are over go too (including any that saw no installs).
     this.db

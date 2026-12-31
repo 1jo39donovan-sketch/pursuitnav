@@ -33,7 +33,9 @@ import {
 import { keepLinked } from "./instantLink";
 import { useDutyService } from "../location/drivingService";
 import { everyWithFixes, onTick, pauseWithFixes, stayAwake } from "../location/fixClock";
-import { deliverOnce, EMER_UNCONFIRMED, failedText, newRequestId, PENDING_MS, sendThenAddress, settlePending, type PendingAction } from "./sendOnce";
+import { deliverOnce, EMER_UNCONFIRMED, failedText, newRequestId, PENDING_MS, sendThenAddress, settlePending, UnconfirmedError, type PendingAction } from "./sendOnce";
+import { emerBand } from "../usage/events";
+import { noteEvent } from "../usage/usage";
 import { asVehicles, byLabel, readName, signature } from "./names";
 import { ageText, everyPerson, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
@@ -971,6 +973,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         // recorded clips if all are recorded, else the phone's voice. Nothing
         // else is said in between (speaker.announceEmer).
         const first = freshEmers[0];
+        if (seen.current && !signedOffRef.current) for (const e of freshEmers) noteEvent(emerBand(Date.now() - e.emer.at));
         if (seen.current && first)
           void announceEmer(emerClips(first.who, recordedVoice()), spokenEmer(first), playEmerBeeps, BEEPS);
         // In another app, or locked: a notification too (iPhone).
@@ -1205,6 +1208,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       await deliver(rid, { ok: "Message sent", failed: "Message not confirmed: send it again if needed" }, () =>
         postMessage(teamId, me.current.memberId, me.current.token, blob, MESSAGE_KEEP_MS, rid),
       );
+      noteEvent("message");
     },
     [code, deliver, signing],
   );
@@ -1291,7 +1295,16 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         postMessage(teamId, me.current.memberId, me.current.token, blob, keepMs, rid, alert);
       // An address is extra: nobody is told whether it went.
       if (body.sig === "address") return post();
-      await deliver(rid, SIGNAL_WORDS[body.sig], post, body.sig === "emer" || body.sig === "search");
+      const sending = deliver(rid, SIGNAL_WORDS[body.sig], post, body.sig === "emer" || body.sig === "search");
+      // Whether it got there in the end. Not a position following an EMER that already did.
+      if (body.sig === "emer" && alert) {
+        sending.then(
+          () => noteEvent("emerSent"),
+          async (err: unknown) =>
+            noteEvent(err instanceof UnconfirmedError && (await err.outcome) ? "emerSent" : "emerUnsent"),
+        );
+      }
+      await sending;
     },
     [code, deliver, signing],
   );
@@ -1326,6 +1339,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const locate = useCallback(
     async (to: TeamContact) => {
       await sendSignal({ sig: "locate", to: to.memberId });
+      noteEvent("locate");
       for (let i = 1; i <= 15; i++) setTimeout(() => void refreshNow.current(), i * 3000);
     },
     [sendSignal],
@@ -1428,7 +1442,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         place: s.place,
         r: s.r,
         ...(s.text?.trim() ? { text: s.text.trim().slice(0, 140) } : {}),
-      }, !!s.lookUp).then(() => confirmed("Search started")),
+      }, !!s.lookUp).then(() => {
+        noteEvent("areaSearch");
+        confirmed("Search started");
+      }),
     [sendAtPosition, confirmed],
   );
   const joinSearch = useCallback(

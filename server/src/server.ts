@@ -5,6 +5,7 @@ import { loadConfig } from "./config.js";
 import { LearningStore } from "./learning.js";
 import { ApnsSender } from "./push.js";
 import { DoorStore } from "./doors.js";
+import { ProblemStore } from "./problems.js";
 import { StandingStore } from "./standing.js";
 import { TeamStore } from "./teams.js";
 import { UsageStore } from "./usage.js";
@@ -50,6 +51,9 @@ setInterval(() => {
     app.log.error(err);
   }
 }, 60 * 60_000).unref();
+// Someone has to be able to read them: no STATS_TOKEN, no reports.
+const problems = config.statsToken ? openProblems(config.problemsDb) : undefined;
+setInterval(() => problems?.sweep(), 60 * 60_000).unref();
 setInterval(() => usage?.forgetIdle(), 60_000).unref();
 const nearestDoor = nominatim ? cachedNearestDoor((lat, lng) => nominatim.nearestDoor(lat, lng)) : undefined;
 const whereIs = nominatim ? (lat: number, lng: number) => nominatim.reverse(lat, lng) : undefined;
@@ -59,6 +63,7 @@ const standing = new StandingStore(teams, undefined, config.standingFile);
 if (nominatim) standing.doors = openDoors(config.doorsDb);
 const app = buildApp(config, router, places, valhalla, closures, teams, learning, usage, nearestDoor, whereIs, standing,
   nominatim && ((lat, lng) => nominatim.doorAt(lat, lng)),
+  problems,
 );
 
 const push = openPush();
@@ -69,9 +74,37 @@ if (push)
 function openPush(): ApnsSender | undefined {
   if (!config.apns) return undefined;
   try {
-    return new ApnsSender(config.apns, (reason) => app.log.warn(reason));
+    return new ApnsSender(
+      config.apns,
+      (reason) => {
+        app.log.warn(reason);
+        countPush("push_failed");
+      },
+      undefined,
+      () => countPush("push_accepted"),
+    );
   } catch {
     console.error("Push alerts are off: APNS_KEY isn't a key this server can read.");
+    return undefined;
+  }
+}
+
+/** Counting never gets in the way of an alert. */
+function countPush(metric: "push_accepted" | "push_failed") {
+  try {
+    usage?.add(metric);
+  } catch (err) {
+    app.log.warn(`usage counting failed: ${(err as Error).message}`);
+  }
+}
+
+/** Problem reports; everything else carries on without them if the file can't be opened. */
+function openProblems(file: string | undefined): ProblemStore | undefined {
+  if (!file) return undefined;
+  try {
+    return new ProblemStore(file);
+  } catch (err) {
+    console.error(`Problem reports are off: can't open ${file}: ${(err as Error).message}`);
     return undefined;
   }
 }

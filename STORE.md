@@ -29,7 +29,7 @@ Charging nothing is fine on both stores: list it as a free app.
 - **The name.** The store name is plain **BlueRoute** (approved 6 Dec 2026). If it's taken on a store, ask Josh before adding anything to it.
 - **The server is up** at `api.bluerouteapp.com`, and the privacy, support and terms pages the stores ask for are at `https://bluerouteapp.com/privacy`, `/support` and `/terms`.
 - **The company.** OPSVALE LTD, registered in England and Wales, company number 17605107, registered office 128 City Road, London EC1V 2NX (https://opsvale.co.uk/). Use exactly this name in both developer accounts and for the D-U-N-S number. The website and the privacy, support and terms pages show these details, as UK law asks.
-- **Contact address.** Google emails the listing's contact address. `support@bluerouteapp.com` is BlueRoute's only email address (since 24 November): the listing's contact, the site's, and the app's "Report a problem" address. To show it on the privacy and support pages, add the GitHub variable `CONTACT_EMAIL` and run **Deploy server** with **recreate** ticked. Without it, the pages point to GitHub issues.
+- **Contact address.** Google emails the listing's contact address. `support@bluerouteapp.com` is BlueRoute's only email address (since 24 November): the listing's contact, the site's, and where the app's flagged-route and error-screen emails go. To show it on the privacy and support pages, add the GitHub variable `CONTACT_EMAIL` and run **Deploy server** with **recreate** ticked. Without it, the pages point to GitHub issues.
 
 ## One-off setup
 
@@ -214,7 +214,7 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
 > Location is used only while the app is in use (When In Use permission). Turn-by-turn guidance and a started pursuit need the current position; they keep going with the screen locked until you finish (Android shows a notification, iPhone its location indicator). Signed on in a team, the app also keeps team alerts and position sharing going with the screen locked, until the user signs off or leaves the team. That is what the "location" background mode is for; the "audio" background mode plays spoken directions and team alerts while the screen is locked. Nothing is tracked when the app is closed.
 >
 > DATA
-> No accounts, ads or third-party analytics. Route requests are processed and not kept. Search text is held in memory on the server for up to 24 hours to speed up repeat searches, with no ID, IP address or position. Map tiles come from OpenFreeMap, which sees which part of the map is shown. Each request carries a random install ID and the app version, used only to count daily totals and how many are in use now; the install ID can be reset, or switched off in Account > Privacy and data ("Count my usage"). Team sessions (positions and team messages) are optional, are joined by a code or an invite, and are end-to-end encrypted; the server deletes positions and messages within 12 hours. For a permanent team it keeps the membership (random member IDs, with sealed callsigns) until the user leaves or 90 days unused.
+> No accounts, ads or third-party analytics. Route requests are processed and not kept. Search text is held in memory on the server for up to 24 hours to speed up repeat searches, with no ID, IP address or position. Map tiles come from OpenFreeMap, which sees which part of the map is shown. Each request carries a random install ID and the app version, used only to count daily totals and how many are in use now (totals are shown to others only if the user turns on "Share my counts as evidence"); the install ID can be reset, or switched off in Account > Privacy and data ("Count my usage"). Team sessions (positions and team messages) are optional, are joined by a code or an invite, and are end-to-end encrypted; the server deletes positions and messages within 12 hours. For a permanent team it keeps the membership (random member IDs, with sealed callsigns) until the user leaves or 90 days unused.
 >
 > INDEPENDENCE
 > BlueRoute is independent. It is not made, approved or endorsed by any emergency service or other public body, and is not affiliated with one. Police stations are shown by their own name only.
@@ -273,7 +273,7 @@ What leaves the phone, checked against the code on 26 November 2026:
 |---|---|---|---|
 | Position and destination for routes, pursuit, Where am I, entrances | BlueRoute server | No: answered in memory, not logged | Not collected (real-time processing) |
 | Search text (what was typed) | BlueRoute server, then OS Names | **Up to 24 hours in memory**, as a speed-up cache, with no ID, IP or position | **Collected** (Search history), not linked |
-| Random install ID, app version, counts of routes, sessions, timeouts | BlueRoute server | Daily totals; salted hashes deleted when the day or week ends; one in memory for about 5 minutes, to count installs in use now | **Collected** (Device ID, Product interaction, Diagnostics), not linked |
+| Random install ID, app version, counts of routes, sessions, team actions, errors, timeouts | BlueRoute server | Daily totals; salted hashes deleted when the day or week ends; one in memory for about 5 minutes, to count installs in use now | **Collected** (Device ID, Product interaction, Diagnostics), not linked |
 | Expo's update check: runtime version, platform, random update ID | Expo (works for us) | Expo's own terms | **Collected** (Device ID), not linked |
 | Team sessions: callsign, position, track | Other team members, through the server | Sealed, in memory, up to 12 hours | Not collected: end-to-end encrypted, the server can't read it |
 | Permanent teams: a random member ID, which team it's in, admin or not, the day last used | BlueRoute server | Until the user leaves, or 90 days unused | **Collected** (User ID), not linked: update Apple's and Google's forms before the release that has it |
@@ -281,12 +281,13 @@ What leaves the phone, checked against the code on 26 November 2026:
 | Team messages: a place, a caution, a note | Other team members, through the server | Sealed, in memory, 12 hours at most | Not collected: end-to-end encrypted, the server can't read it |
 | Learning: per-road timings | BlueRoute server | Totals per road | **Not yet**: switched off on the server (`LEARNING` not set). See below |
 | Map tiles: which part of the map is shown (so roughly where), and the phone's IP address | OpenFreeMap, a free public map service (not under contract to us) | OpenFreeMap's own policy | **Shared** (Approximate location), to be safe: see Google below. Not if the map is served from the BlueRoute server instead |
-| Report a problem | The user's own mail app | | Not collected by the app: the user sends the email |
+| Report a problem (Account): text typed, its kind, app version, phone type, last error code | BlueRoute server | Up to 90 days | **Collected** (Customer Support / Other user-generated content), not linked: update Apple's and Google's forms before the release that has it |
+| Report a flagged route, or Email support on an error screen | The user's own mail app | | Not collected by the app: the user sends the email |
 | Log, callsign, boroughs, notes, favourites, field-test trips, saved spots (Where am I, last five) | Phone only | | Not collected |
 
 ### Apple: App Privacy
 
-**Data collection**: "Yes, we collect data from this app". Then tick these five, and for each answer **Linked to the user's identity: No** and **Used for tracking: No**:
+**Data collection**: "Yes, we collect data from this app". Then tick these six, and for each answer **Linked to the user's identity: No** and **Used for tracking: No**:
 
 | Data type | Purposes |
 |---|---|
@@ -294,11 +295,12 @@ What leaves the phone, checked against the code on 26 November 2026:
 | **Usage Data → Product Interaction** | Analytics |
 | **Diagnostics → Other Diagnostic Data** | Analytics |
 | **Search History** | App Functionality |
+| **User Content → Customer Support** | App Functionality |
 | **Location → Coarse Location** | App Functionality |
 
 Tick **Location → Coarse Location** too (App Functionality; not linked; not tracking), to be safe: the map tiles come straight from OpenFreeMap, which sees which part of the map is shown (see the table). Don't tick Precise Location: positions are only processed in real time to answer each request and aren't kept, which Apple doesn't count as collection, and team-session positions are end-to-end encrypted so neither you nor the server can read them.
 
-The label will then say **"Data Not Linked to You"** with those five, and nothing under "Data Used to Track You".
+The label will then say **"Data Not Linked to You"** with those six, and nothing under "Data Used to Track You".
 
 ### Google: Data safety
 
@@ -318,6 +320,7 @@ The label will then say **"Data Not Linked to You"** with those five, and nothin
 | **App activity → In-app search history** | Collected, not shared | **No** (24-hour cache) | Required | App functionality |
 | **App activity → Other actions** | Collected, not shared | No | Required | Analytics |
 | **App info and performance → Diagnostics** | Collected, not shared | No | Required | Analytics |
+| **App activity → Other user-generated content** (problem reports) | Collected, not shared | No | Optional | App functionality |
 | **Device or other IDs** | Collected, not shared | No | Required | Analytics |
 
 "Not shared" is right for the rest: Ordnance Survey and Expo act for us as service providers, which Google doesn't count as sharing. Approximate location is marked shared because the map tiles come straight from OpenFreeMap, a free public service with no agreement with us: it sees which part of the map is shown and the phone's IP address (the privacy page says so). Team-session data is end-to-end encrypted, which Google doesn't count as collected.

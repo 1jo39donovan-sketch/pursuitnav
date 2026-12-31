@@ -28,7 +28,7 @@ services:
       - ./data/places:/data/places:ro
       # Opt-in learning totals and the learned speeds the weekly map build reads.
       - ./data/learned:/data/learned
-      # Usage counts (daily totals; hashed install IDs, deleted after 30 days).
+      # Usage counts (daily totals; hashed install IDs, deleted when the day or week ends) and problem reports (90 days).
       - usage:/data/usage
       # Live teams, so a deploy or restart brings them back (sealed blobs only; each team deleted when it ends).
       - teams:/data/teams

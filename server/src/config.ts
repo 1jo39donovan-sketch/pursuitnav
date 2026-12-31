@@ -51,6 +51,8 @@ export interface ServerConfig {
   imageryKey?: string;
   /** SQLite file for usage counts (daily totals, hashed install IDs for 30 days). */
   usageDb?: string;
+  /** SQLite file for problem reports from the app (problems.ts): off without it, or without a statsToken to read them with. */
+  problemsDb?: string;
   /** Where live teams are saved, so a deploy or restart doesn't lose them (sealed blobs only). */
   teamsFile?: string;
   /** Where permanent teams are saved: who's in them (random IDs) and sealed data, for as long as they're used. */
@@ -123,6 +125,7 @@ export function loadConfig(): ServerConfig {
     learning: process.env.LEARNING === "1",
     learnedDir: process.env.LEARNED_DIR ?? "/data/learned",
     usageDb: process.env.USAGE_DB ?? "/data/usage/usage.sqlite",
+    problemsDb: process.env.PROBLEMS_DB ?? "/data/usage/problems.sqlite",
     teamsFile: process.env.TEAMS_FILE ?? "/data/teams/teams.json",
     standingFile: process.env.STANDING_FILE ?? "/data/teams/standing.json",
     doorsDb: process.env.DOORS_DB ?? "/data/teams/doors.sqlite",

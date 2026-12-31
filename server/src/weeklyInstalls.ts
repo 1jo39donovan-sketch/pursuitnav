@@ -78,7 +78,7 @@ export interface Summary {
  * and the week before it. Whenever in the week it runs, it reports the last
  * complete week, so a late run still reports the right one.
  */
-export function weeklySummary(stats: Stats, now: number): Summary {
+export function weeklySummary(stats: Stats & { problems?: number }, now: number): Summary {
   const lastWeek = isoDay(ms(mondayOf(now)) - 7 * DAY_MS);
   const weekBefore = isoDay(ms(lastWeek) - 7 * DAY_MS);
   const weekly = (week: string) => stats.weeks.find((w) => w.week === week)?.installs ?? 0;
@@ -107,6 +107,8 @@ export function weeklySummary(stats: Stats, now: number): Summary {
     "Daily counts by app version (not unique installs)",
     ...(versions.length ? versionTable(versions, days) : ["  none"]),
     "",
+    // Only how many: what they say stays on the server.
+    ...(stats.problems === undefined ? [] : [`Problem reports waiting: ${stats.problems}`, ""]),
     "Notes",
     "  - Installs with \"Count my usage\" switched off in the app are not counted.",
     "  - Days run midnight to midnight UTC; weeks run Monday to Sunday. The weekly",

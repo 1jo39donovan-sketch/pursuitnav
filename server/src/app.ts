@@ -23,6 +23,8 @@ import { dataRelease, machineMemory } from "./serverInfo.js";
 import { PlacesError, type PlacesClient } from "./places.js";
 import { FollowWrongWayError, planFollow } from "./follow.js";
 import { NoSafeRouteError, planRoutes } from "./plan.js";
+import { problemRoutes } from "./problemRoutes.js";
+import type { ProblemStore } from "./problems.js";
 import { pursuitInfo } from "./pursuit.js";
 import { StandingStore } from "./standing.js";
 import { standingRoutes } from "./standingRoutes.js";
@@ -175,6 +177,8 @@ export function buildApp(
   standing: StandingStore = new StandingStore(teams),
   /** The map's own number at a building, for adding a missing one; off without our own Nominatim. */
   doorAt?: DoorAt,
+  /** Problem reports from the app; refused without it. */
+  problems?: ProblemStore,
 ): FastifyInstance {
   teams.standing = standing;
   // Requests carry officers' positions and control-room addresses, so the
@@ -242,16 +246,16 @@ export function buildApp(
   // Usage counts. Each request may carry the app's random install ID and its
   // version; they're counted (hashed, by day) and nothing else about the
   // request is kept. Plans and failures are counted by kind, never by content.
+  // Counting must never fail a crew's request: a fault in the usage
+  // database is logged (without the request) and the request goes on.
+  const count = (what: () => void) => {
+    try {
+      what();
+    } catch (err) {
+      app.log.warn(`usage counting failed: ${(err as Error).message}`);
+    }
+  };
   if (usage) {
-    // Counting must never fail a crew's request: a fault in the usage
-    // database is logged (without the request) and the request goes on.
-    const count = (what: () => void) => {
-      try {
-        what();
-      } catch (err) {
-        app.log.warn(`usage counting failed: ${(err as Error).message}`);
-      }
-    };
     app.addHook("onRequest", async (req) => {
       const id = req.headers["x-install-id"];
       const version = req.headers["x-app-version"];
@@ -357,6 +361,16 @@ export function buildApp(
         );
         // How long it took, for the browser's network panel (no addresses or positions in it).
         reply.header("server-timing", `plan;dur=${Math.round(performance.now() - started)}`);
+        // A comparison of two of our own estimates, as daily totals. Not one asked for before the tap: it may never be seen.
+        if (!standardOnly && !req.body.prefetch) {
+          count(() => {
+            usage?.add("routes_compared");
+            if (!plan.police) return;
+            usage?.add("blue_light_offered");
+            usage?.add("standard_s", Math.round(plan.standard.durationS));
+            usage?.add("blue_light_s", Math.round(plan.police.durationS));
+          });
+        }
         if (!closures) return plan;
         const ignored = [plan.standard, plan.police].some((r) => (r as ClosureAwareRoute | null)?.closuresIgnored);
         return { ...plan, closures: { ...closures.summary(), ignored } };
@@ -614,7 +628,14 @@ export function buildApp(
 
   // Events only the app sees (a navigation or pursuit session starting, a
   // request that timed out). Counts only.
-  app.post<{ Body: { events: Record<string, number> } }>(
+  const eventCounts = {
+    type: "object",
+    additionalProperties: false,
+    properties: Object.fromEntries(
+      Object.keys(APP_EVENTS).map((e) => [e, { type: "integer", minimum: 0, maximum: 1000 }]),
+    ),
+  } as const;
+  app.post<{ Body: { events: Record<string, number>; evidence?: Record<string, number> } }>(
     "/v1/usage",
     {
       schema: {
@@ -623,19 +644,23 @@ export function buildApp(
           required: ["events"],
           additionalProperties: false,
           properties: {
-            events: {
-              type: "object",
-              additionalProperties: false,
-              properties: Object.fromEntries(
-                Object.keys(APP_EVENTS).map((e) => [e, { type: "integer", minimum: 0, maximum: 1000 }]),
-              ),
-            },
+            events: eventCounts,
+            // The same kinds of count, only from phones that agreed to share them as evidence.
+            evidence: eventCounts,
           },
         },
       },
     },
     async (req) => {
       for (const [event, n] of Object.entries(req.body.events)) usage?.add(APP_EVENTS[event]!, n);
+      const { evidence } = req.body;
+      const id = req.headers["x-install-id"];
+      if (evidence) {
+        usage?.addEvidence(
+          typeof id === "string" ? id : undefined,
+          Object.fromEntries(Object.entries(evidence).map(([event, n]) => [APP_EVENTS[event]!, n])),
+        );
+      }
       return { ok: true };
     },
   );
@@ -643,12 +668,13 @@ export function buildApp(
   // The counts, for whoever runs the server: Authorization: Bearer <STATS_TOKEN>.
   // Off (404) unless STATS_TOKEN is set.
   const statsToken = config.statsToken;
+  problemRoutes(app, statsToken ? problems : undefined, statsToken, () => count(() => usage?.add("problem_reports")));
   app.get("/stats", async (req, reply) => {
     if (!statsToken || !usage) return reply.code(404).send({ error: "not-found" });
     if (!bearerMatches(req.headers.authorization, statsToken)) {
       return reply.code(401).header("www-authenticate", "Bearer").send({ error: "unauthorized" });
     }
-    return { ...usage.stats(), activeNow: usage.activeNow(), server: await machineMemory() };
+    return { ...usage.stats(), activeNow: usage.activeNow(), evidence: usage.evidence(), problems: problems?.size() ?? 0, server: await machineMemory() };
   });
   // The same counts as a page, for a browser. It asks for the token as a password.
   app.get("/usage", async (req, reply) => {
@@ -660,7 +686,7 @@ export function buildApp(
         .header("www-authenticate", 'Basic realm="BlueRoute usage", charset="UTF-8"')
         .send({ error: "unauthorized" });
     }
-    return reply.type("text/html; charset=utf-8").send(usagePage(usage.stats(14), usage.activeNow()));
+    return reply.type("text/html; charset=utf-8").send(usagePage(usage.stats(14), usage.activeNow(), usage.evidence(), problems?.size()));
   });
 
   // Team sessions. Blobs are sealed on the phones with a key the server never
