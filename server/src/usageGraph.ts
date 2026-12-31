@@ -18,14 +18,16 @@ const AUDIENCE: Record<Audience, string> = {
 const GROUPS = {
   day: "Day",
   week: "Week",
+  month: "Month",
   platform: "iPhone, Android or website",
   feature: "Feature",
   borough: "Borough routes went to",
   area: "Search area picked",
 } as const;
 export type Group = keyof typeof GROUPS;
-const IN_TITLE: Record<Group, string> = { day: "day", week: "week", platform: "iPhone, Android and website", feature: "feature", borough: "borough", area: "search area" };
-const TIME: readonly Group[] = ["day", "week"];
+const IN_TITLE: Record<Group, string> = { day: "day", week: "week", month: "month", platform: "iPhone, Android and website", feature: "feature", borough: "borough", area: "search area" };
+const DAILY = ["day", "week"] as const;
+const TIME: readonly Group[] = [...DAILY, "month"];
 
 interface Measure {
   label: string;
@@ -35,14 +37,22 @@ interface Measure {
   of?: Metric[];
   /** Only from devices that agreed to share, by week. */
   agreed?: Metric | "devices";
+  /** Phones or browsers, by what they said of themselves: used it, or came back. */
+  regular?: readonly ["app" | "web", "used" | "back"];
   /** Counted without our own server checks only from `routesSince`. */
   fromRoutes?: true;
 }
-const own = (label: string, of: Metric[]): Measure => ({ label, by: TIME, audience: "own", of });
-const shared = (label: string, of: Metric[]): Measure => ({ label, by: TIME, audience: "shared", of });
+const own = (label: string, of: Metric[]): Measure => ({ label, by: DAILY, audience: "own", of });
+const shared = (label: string, of: Metric[]): Measure => ({ label, by: DAILY, audience: "shared", of });
 const agreed = (label: string, of: Metric | "devices"): Measure => ({ label, by: ["week"], audience: "shared", agreed: of });
 
+const visits = (label: string, who: "app" | "web", did: "used" | "back") =>
+  ({ label, by: ["month", "week"], audience: "own", regular: [who, did] }) as const;
+
 export const MEASURES = {
+  regulars: visits("Regular app users (estimate)", "app", "back"),
+  regularsWeb: visits("Regular website browsers", "web", "back"),
+  appPhones: visits("Phones that used the app at all", "app", "used"),
   devices: { label: "Devices", by: ["day", "week", "platform", "feature", "borough", "area"], audience: "own" },
   routes: { label: "Routes", by: ["day", "week", "borough"], audience: "own", of: ["routes_asked"], fromRoutes: true },
   uses: { label: "Times used", by: ["feature"], audience: "own" },
@@ -71,9 +81,10 @@ export const MEASURES = {
 } as const satisfies Record<string, Measure>;
 export type MeasureName = keyof typeof MEASURES;
 
-const SPANS: Record<"day" | "week" | "one", readonly number[]> = {
+const SPANS: Record<"day" | "week" | "month" | "one", readonly number[]> = {
   day: [7, 14, 30, 90],
   week: [4, 12, 26],
+  month: [3, 6, 12],
   // One week at a time: a device used in two weeks can't be told from two devices, so weeks aren't added up. 0 is this week.
   one: [0, 1, 2, 3],
 };
@@ -83,7 +94,7 @@ export interface Choice {
   by: Group;
   span: number;
 }
-const spansFor = (by: Group) => SPANS[by === "day" || by === "week" ? by : "one"];
+const spansFor = (by: Group) => SPANS[by === "day" || by === "week" || by === "month" ? by : "one"];
 
 /** What was asked for, or the nearest thing there is. */
 export function choose(q: Record<string, unknown>): Choice {
@@ -91,7 +102,7 @@ export function choose(q: Record<string, unknown>): Choice {
   const allowed: readonly Group[] = MEASURES[measure].by;
   const by = allowed.find((g) => g === q.by) ?? allowed[0]!;
   const spans = spansFor(by);
-  const span = spans.find((s) => String(s) === q.span) ?? (by === "day" ? 14 : by === "week" ? 12 : 0);
+  const span = spans.find((s) => String(s) === q.span) ?? (by === "day" ? 14 : by === "week" ? 12 : by === "month" ? 6 : 0);
   return { measure, by, span };
 }
 
@@ -115,7 +126,20 @@ export function graph(usage: UsageStore, choice: Choice): Graph {
   const notes: string[] = [];
   let rows: Graph["rows"];
   let when: string;
-  if (by === "day" || by === "week") {
+  if (m.regular && (by === "week" || by === "month")) {
+    const [who, did] = m.regular;
+    when = `last ${span} ${by}s`;
+    notes.push(`The last one is this ${by}, still filling up.`);
+    if (did === "back") notes.push(`Regular means used again at least 16 hours later in the same ${by}. A reinstall or cleared browser counts again.`);
+    rows = usage
+      .regulars(by, span)
+      .map((p) => ({
+        label: by === "week" ? `Week of ${nice(p.period)}` : nice(`${p.period}-01`, { month: "long", year: "numeric" }),
+        short: by === "week" ? shortDay(p.period) : nice(`${p.period}-01`, { month: "short", year: "2-digit" }),
+        value: p.known ? p[who][did] : null,
+      }))
+      .reverse();
+  } else if (by === "day" || by === "week") {
     when = by === "day" ? `last ${span} days` : `last ${span} weeks`;
     notes.push(by === "day" ? "The last one is today, still filling up." : "Weeks run Monday to Sunday. The last one is this week, still filling up.");
     if (m.agreed) {
@@ -216,7 +240,7 @@ export function graphSvg(g: Graph, download = false): string {
     y += 40;
   }
   const max = Math.max(0, ...g.rows.map((r) => r.value ?? 0));
-  if (g.choice.by === "day" || g.choice.by === "week") {
+  if (TIME.includes(g.choice.by)) {
     const tall = download ? 440 : 190;
     const top = roundUp(max);
     const left = side + text * (0.7 * n(top).length + 0.8);
@@ -298,7 +322,7 @@ export function graphPage(g: Graph): string {
     allowed.includes(to) ? chip(GROUPS[to], choose({ show: measure, by: to, span: String(span) }), to === by) : `<span>${GROUPS[to]}</span>`,
   );
   const spanName = (s: number) =>
-    by === "day" ? `${s} days` : by === "week" ? `${s} weeks` : s === 0 ? "This week" : s === 1 ? "Last week" : `${s} weeks ago`;
+    by === "day" ? `${s} days` : by === "week" ? `${s} weeks` : by === "month" ? `${s} months` : s === 0 ? "This week" : s === 1 ? "Last week" : `${s} weeks ago`;
   const off = measure.startsWith("emers")
     ? "EMERs are only ever a total, so they can’t be split by borough, feature or device."
     : "The ones in grey aren’t counted for this measure.";

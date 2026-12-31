@@ -8,6 +8,7 @@ import {
   type DayStats,
   type EvidenceWeek,
   type Metric,
+  type RegularPeriod,
   type Stats,
   type Used,
   type UsedWeek,
@@ -58,7 +59,7 @@ function splitChart(parts: { label: string; value: number; colour: string }[]): 
 }
 
 /** The private usage page (/usage): totals only, and it reloads itself, with no scripts. */
-export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWeek[] = [], problems?: number, used: UsedWeek[] = []): string {
+export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWeek[] = [], problems?: number, used: UsedWeek[] = [], regulars: { week: RegularPeriod[]; month: RegularPeriod[] } = { week: [], month: [] }): string {
   const today = stats.days[0];
   const week = stats.weeks[0];
   const n = (v: number | undefined) => (v ?? 0).toLocaleString("en-GB");
@@ -136,18 +137,44 @@ export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWee
     .map(([label, u]) => ({ label, value: u.phones }))
     .sort((a, b) => b.value - a.value)
     .slice(0, 8);
+  const month = regulars.month[0];
+  const monthName = (p: RegularPeriod | undefined) =>
+    p ? new Date(`${p.period}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" }) : "this month";
+  const regularRows = (list: RegularPeriod[], name: (p: RegularPeriod) => string) =>
+    list
+      .filter((p) => p.known)
+      .map(
+        (p) =>
+          `<tr><th scope="row">${name(p)}</th><td>${n(p.app.back)}</td><td>${n(p.app.used)}</td><td>${n(p.web.back)}</td><td>${n(p.web.used)}</td></tr>`,
+      )
+      .join("\n");
   const none = (text: string) => `<p class="muted">${text}</p>`;
   return page(
     "Usage",
     `<p class="muted">Updates every 30 seconds. Last updated ${time}.</p>
 <p>A <b>device</b> is one phone with the app, or one web browser with the website. It isn’t a person: someone using both counts as two.</p>
+<div class="card"><b>Real users: our best estimate</b>
+<p class="users"><strong>${n(month?.app.back)}</strong> regular app user${month?.app.back === 1 ? "" : "s"} in ${monthName(month)}</p>
+<p class="muted">Phones that used the app, then came back at least 16 hours later. ${n((month?.app.used ?? 0) - (month?.app.back ?? 0))} more used it once so far.${regulars.month[1]?.known ? ` The whole of ${monthName(regulars.month[1])}: ${n(regulars.month[1].app.back)} regular.` : ""}
+On the website, ${n(month?.web.back)} browser${month?.web.back === 1 ? "" : "s"} came back. They’re kept apart because they may be the same people.</p></div>
 <div class="tiles">
 ${tile("Now", activeNow, "Devices with BlueRoute open in the last 5 minutes.")}
 ${tile("Today", today?.installs, `Devices that have used it since ${since}. Yesterday: ${n(stats.days[1]?.installs)}.`)}
 ${tile("This week", week?.installs, `Devices that have used it since ${week ? day(week.week) : "Monday"}. The whole of last week: ${n(stats.weeks[1]?.installs)}.`)}
 </div>
 <p><a class="make" href="/usage/graph">Make a graph and download it</a></p>
-<p class="muted">Jump to: <a href="#words">What the words mean</a> · <a href="#days">Day by day</a> · <a href="#detail">Full detail</a> · <a href="#others">Can be shown to others</a></p>
+<p class="muted">Jump to: <a href="#users">Real users</a> · <a href="#words">What the words mean</a> · <a href="#days">Day by day</a> · <a href="#detail">Full detail</a> · <a href="#others">Can be shown to others</a></p>
+<h2 id="users">Real users</h2>
+<table>
+<thead><tr><th scope="col"></th><th scope="col">App: regular</th><th scope="col">App: all</th><th scope="col">Website: regular</th><th scope="col">Website: all</th></tr></thead>
+<tbody>
+${regularRows(regulars.month, monthName)}
+${regularRows(regulars.week, (p) => `Week of ${day(p.period)}`)}
+</tbody>
+</table>
+<p class="muted">An estimate, as the counts are anonymous. Someone who reinstalls, or has two phones, counts twice; someone who switched
+counting off isn’t here. Phones on an older version aren’t either. To leave your own or a test phone out, turn off Account → Privacy and
+data → Count my usage on it, and in each browser you test with.</p>
 <h2>Last 14 days</h2>
 <p class="muted">Today is in yellow and still filling up. Tap or point at a column for its number.</p>
 <div class="charts">
@@ -172,11 +199,13 @@ ${picked.length ? barChart(picked) : none(`None with ${AREA_MIN_PHONES} devices 
 <dl>
 <dt>Device</dt><dd>One phone with the app, or one browser with the website. A private window, a cleared browser or a reinstalled app counts as new.
 Each counts once a day and once a week, however often it’s used, so the days can add up to more than the week.</dd>
+<dt>Regular</dt><dd>Came back at least 16 hours after first using it that week or month, so one long shift isn’t two visits. Someone who opens
+it once and never returns isn’t regular.</dd>
 <dt>Routes</dt><dd>Times BlueRoute worked out a route for someone, driven or not, including again during a drive. Our own checks of the server
 used to be counted here too, most days making up nearly all of it, so days before ${day(stats.routesSince)} show a dash.</dd>
 <dt>Drives</dt><dd>Times someone started navigation. A demo drive counts.</dd>
 <dt>Pursuits</dt><dd>Times the Pursuit screen was opened. It doesn’t mean there was a pursuit.</dd>
-<dt>Who’s left out</dt><dd>Anyone who switched off “Count my usage”, except for routes. Our automatic tests don’t count, but trying
+<dt>Who’s left out</dt><dd>Anyone who switched off “Count my usage”. Our automatic tests don’t count, but trying
 it yourself on a phone or browser does.</dd>
 </dl>
 <h2 id="days">Day by day</h2>
@@ -241,6 +270,8 @@ for each phone it reached.</p>`,
   .tiles p { margin: 0; }
   .tiles b { color: #e6ebf5; font-size: 1rem; }
   .tiles div:first-child strong { color: #f5b301; }
+  .users { margin: 6px 0; font-size: 1.1rem; }
+  .users strong { color: #f5b301; font-size: 2.4rem; line-height: 1.1; margin-right: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #232d45; }
   th:first-child { text-align: left; font-weight: 400; }

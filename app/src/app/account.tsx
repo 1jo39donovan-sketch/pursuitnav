@@ -710,8 +710,7 @@ function UsageNote() {
         </View>
       ) : (
         <Text style={styles.placeMeta}>
-          Off: no install ID is sent and this phone counts nothing. The server still adds each route planned to its
-          daily total, with nothing that tells this phone apart.
+          Off: no install ID is sent, and nothing from this phone is counted.
         </Text>
       )}
     </View>
