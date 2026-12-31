@@ -1,0 +1,36 @@
+# Keeps AI tools' names out of the public code history: see tools/check-credits.sh.
+# "credits" is a required check on main. The repository allows only "Rebase and
+# merge", which adds the checked commits as they are, so no new text can be typed
+# in at the merge. On main it runs again, as an alarm if those settings change.
+name: Credits
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  credits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: tools
+      # Merge commits are left out: "Rebase and merge" drops them.
+      - name: Pull request
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          RANGE: origin/${{ github.base_ref }}..${{ github.event.pull_request.head.sha }}
+        run: tools/check-credits.sh "$RANGE" --no-merges
+      - name: Main
+        if: github.event_name == 'push'
+        env:
+          RANGE: ${{ github.event.before }}..${{ github.sha }}
+        run: tools/check-credits.sh "$RANGE"
