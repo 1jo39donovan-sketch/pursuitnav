@@ -20,11 +20,16 @@
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
-		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 		-Via
 		defer
 	}
+	# ">": set last, so these replace the page's own policy. No page has a form but /problems,
+	# whose Delete buttons post back to this server.
+	@forms path /problems
+	header @forms >Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	@noforms not path /problems
+	header @noforms >Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	encode gzip
 	reverse_proxy api:3000 {
 		# Never passed on: the API limits requests by the address Caddy sees,
