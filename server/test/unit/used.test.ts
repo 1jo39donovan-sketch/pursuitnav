@@ -6,8 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import { buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
-import { usagePage } from "../../src/pages.js";
-import { AREA_MIN_PHONES, FEATURES, SETTINGS, UsageStore } from "../../src/usage.js";
+import { usagePage } from "../../src/privatePages.js";
+import { AREA_MIN_PHONES } from "../../src/pages.js";
+import { FEATURES, SETTINGS, UsageStore } from "../../src/usage.js";
 import type { Router } from "../../src/valhalla.js";
 
 const DAY = 86_400_000;

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
-import { EVIDENCE_MIN_PHONES, UsageStore } from "../../src/usage.js";
+import { EVIDENCE_MIN_PHONES } from "../../src/pages.js";
+import { UsageStore } from "../../src/usage.js";
 import { POLICE } from "../../src/costing.js";
 import type { LngLat } from "../../src/geo.js";
 import type { Route, Router } from "../../src/valhalla.js";

@@ -9,6 +9,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { KEEP_DAYS } from "./pages.js";
+
 export const PROBLEM_KINDS = {
   route: "Route or directions",
   address: "Address or map",
@@ -21,7 +23,6 @@ export type ProblemKind = keyof typeof PROBLEM_KINDS;
 export const MAX_TEXT = 500;
 /** Most kept at once, so nobody can fill the disk. */
 export const MAX_PROBLEMS = 1_000;
-export const KEEP_DAYS = 90;
 const DAY_MS = 86_400_000;
 
 export interface NewProblem {

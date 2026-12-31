@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { buildApp } from "../../src/app.js";
@@ -8,6 +13,15 @@ const app = (contactEmail?: string) =>
   buildApp({ bounds: [-0.8, 51.2, 0.6, 51.8], contactEmail } as ServerConfig, {} as Router);
 
 describe("privacy and support pages", () => {
+  it("can be written into the website the way web.yml does", async () => {
+    // Plain Node, no build: an import in pages.ts broke the website's update on 31 Dec 2026, after the merge.
+    const out = mkdtempSync(join(tmpdir(), "site-"));
+    const script = fileURLToPath(new URL("../../../site/pages.mjs", import.meta.url));
+    execFileSync(process.execPath, ["--experimental-strip-types", script, out, "support@example.com"], { stdio: "pipe" });
+    const res = await app("support@example.com").inject({ url: "/privacy" });
+    expect(readFileSync(join(out, "privacy.html"), "utf8")).toBe(res.body);
+  });
+
   it("serves both as HTML", async () => {
     for (const url of ["/privacy", "/support", "/terms"]) {
       const res = await app().inject({ method: "GET", url });
