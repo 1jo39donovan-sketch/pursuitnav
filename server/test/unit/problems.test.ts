@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import type { ServerConfig } from "../../src/config.js";
 import { deleteKey, REPORTS_PER_HOUR } from "../../src/problemRoutes.js";
-import { KEEP_DAYS, ProblemStore, type NewProblem } from "../../src/problems.js";
+import { KEEP_DAYS } from "../../src/pages.js";
+import { ProblemStore, type NewProblem } from "../../src/problems.js";
 import { UsageStore } from "../../src/usage.js";
 import type { Router } from "../../src/valhalla.js";
 

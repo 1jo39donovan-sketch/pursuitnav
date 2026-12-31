@@ -5,7 +5,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { basicMatches } from "./app.js";
-import { problemsPage } from "./pages.js";
+import { problemsPage } from "./privatePages.js";
 import { MAX_TEXT, PROBLEM_KINDS, type NewProblem, type ProblemStore } from "./problems.js";
 import { network, RateLimiter } from "./rateLimit.js";
 

@@ -37,6 +37,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { BOROUGH_NAMES } from "./boroughs.js";
+import { AREA_MIN_PHONES, EVIDENCE_MIN_PHONES } from "./pages.js";
 
 /** What's counted per day. */
 export const METRICS = [
@@ -152,8 +153,6 @@ export const USED_NAMES = {
 export type UsedKind = keyof typeof USED_NAMES;
 const AREA_KINDS = ["route", "filter"] as const;
 
-/** A borough with fewer phones than this in a week is never named: it could point to one crew. */
-export const AREA_MIN_PHONES = 3;
 /** The name those boroughs are added together under. */
 const FEW = "";
 
@@ -171,9 +170,6 @@ export interface UsedWeek {
   /** Routes to boroughs with too few phones to name, all together. */
   otherRoutes: number;
 }
-
-/** Fewer phones than this in a week, and its evidence isn't shown: it could point to one crew, and proves little. */
-export const EVIDENCE_MIN_PHONES = 10;
 
 /** An install ID as the app makes it: 32 hex characters. */
 export const INSTALL_ID = /^[0-9a-f]{32}$/;
