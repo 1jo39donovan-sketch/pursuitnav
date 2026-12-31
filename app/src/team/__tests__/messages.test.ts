@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cautionsNear, spokenArrival, toMessage, type SealedMessage } from "../messages";
+import { ACK_DUE_MS, ackState, cautionsNear, spokenArrival, toMessage, toText, type SealedMessage } from "../messages";
 
 const sealed = (over: Partial<SealedMessage> = {}): SealedMessage => ({
   id: "m1",
@@ -19,6 +19,18 @@ describe("team messages", () => {
     expect(toMessage(sealed(), toOther, "me", 2000)).toBeNull();
     expect(toMessage(sealed(), { ...go, to: "me" }, "me", 2000)).not.toBeNull();
     expect(toMessage(sealed({ from: "me" }), toOther, "me", 2000)).toMatchObject({ mine: true });
+  });
+
+  it("reaches everyone on a callsign, and is confirmed by any one of them", () => {
+    const crew = { ...go, to: "a", also: ["b"], toCs: "NI-31" };
+    for (const id of ["a", "b"]) expect(toText(toMessage(sealed(), crew, id, 2000)!)).toBe("to NI-31");
+    expect(toMessage(sealed(), crew, "c", 2000)).toBeNull();
+    expect(toText(toMessage(sealed(), { ...go, to: "a" }, "a", 2000)!)).toBe("to you");
+    const mine = toMessage(sealed({ from: "me" }), crew, "me", 2000)!;
+    const late = mine.at + ACK_DUE_MS + 1;
+    expect(ackState(mine, [], late)?.overdue).toBe(true);
+    expect(ackState(mine, [{ ref: mine.id, from: "b", cs: "NI-31", at: 1 }], late)?.overdue).toBe(false);
+    expect(ackState(mine, [{ ref: mine.id, from: "c", cs: "NI-32", at: 1 }], late)?.overdue).toBe(true);
   });
 
   it("drops what's run out, can't be read, or lacks the place a Go or Caution needs", () => {

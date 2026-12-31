@@ -16,13 +16,13 @@ describe("names and callsigns", () => {
   });
   it("puts everyone on one callsign together, however it's typed", () => {
     const on = callsignsInUse([
-      { callsign: "NI-31", name: "4471" },
-      { callsign: "ni 31", name: "5502" },
-      { callsign: "6613", name: "6613" },
-      { callsign: "NI-32", name: "7001", signedOff: true },
-      { callsign: "No callsign" },
+      { memberId: "a", callsign: "NI-31", name: "4471" },
+      { memberId: "b", callsign: "ni 31", name: "5502" },
+      { memberId: "c", callsign: "6613", name: "6613" },
+      { memberId: "d", callsign: "NI-32", name: "7001", signedOff: true },
+      { memberId: "e", callsign: "No callsign" },
     ]);
-    expect(on).toEqual([{ callsign: "NI-31", names: ["4471", "5502"] }]);
+    expect(on).toEqual([{ callsign: "NI-31", names: ["4471", "5502"], memberIds: ["a", "b"] }]);
   });
   it("finds one person by name or callsign", () => {
     const p = { callsign: "NI-31", name: "4471" };

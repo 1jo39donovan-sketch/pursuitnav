@@ -1,7 +1,7 @@
 // The permanent team on Session: who's in it and on now, inviting, and for
 // its admins, letting people in, removing them and making others admins.
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { boroughAt } from "../area/area";
 import { formatDistance } from "../format";
@@ -235,6 +235,8 @@ function OwnName() {
         variant="primary"
         onPress={() => {
           if (!typed?.trim()) return;
+          // Before the box goes: Android leaves the keyboard up otherwise.
+          Keyboard.dismiss();
           setOwnName(typed.trim());
           setTyped(null);
         }}
@@ -267,6 +269,7 @@ function CallsignBlock() {
   const go = () => {
     const cs = typed.trim();
     if (!cs) return;
+    Keyboard.dismiss();
     // One already in use is joined as it's written there.
     setCallsign(inUse.find((c) => sameCallsign(c.callsign, cs))?.callsign ?? cs);
     setTyped("");
