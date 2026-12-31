@@ -28,7 +28,7 @@ const STATUS: Record<string, string> = {
   connecting: "Connecting…",
   live: "Live: sharing every 15 seconds",
   offline: "No signal: will share again when it's back",
-  notfound: "Team not found. Check the code with whoever started it.",
+  notfound: "Team not found. Paste the whole message you were sent, or ask for a new code.",
   ended: "Couldn't rejoin your team. Tap to retry, or ask for the new code.",
 };
 

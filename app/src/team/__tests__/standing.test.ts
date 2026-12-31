@@ -8,6 +8,7 @@ import { openEarlierCodes, openNewCode } from "../codeChange";
 import { codeIn, newTeamCode, teamKeys } from "../crypto";
 import {
   approval,
+  brokenInvite,
   inviteIn,
   inviteKeys,
   inviteMessage,
@@ -53,6 +54,18 @@ describe("invites", () => {
     // A team called something with "team" in it, in front of an ordinary code.
     expect(inviteIn(`Join my BlueRoute team: paste this.\n\nCode: ${code}`)).toBeNull();
     expect(inviteIn("TEAM-1234")).toBeNull();
+  });
+
+  it("cut short, or run into other text, are called broken and never taken for a code", () => {
+    const invite = newInvite(random);
+    for (const text of [invite.slice(0, -5), invite.slice(0, -1), `${invite}Thanks`, `Invite: ${invite.slice(0, -5)}\n`, "TEAM-1234"]) {
+      expect(inviteIn(text)).toBeNull();
+      expect(codeIn(text)).toBeNull();
+      expect(brokenInvite(text)).toBe(true);
+    }
+    expect(brokenInvite(inviteMessage(invite, "Response A"))).toBe(false);
+    expect(brokenInvite("Join my BlueRoute team, no code here")).toBe(false);
+    expect(brokenInvite(newTeamCode(random))).toBe(false);
   });
 
   it("give the server an ID that doesn't open them", () => {

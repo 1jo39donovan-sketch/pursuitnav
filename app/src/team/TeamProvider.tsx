@@ -38,7 +38,7 @@ import { asVehicles, byLabel, readName, signature } from "./names";
 import { ageText, everyPerson, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
-import { SIGN_OFF_AFTER_MS, signOffDue, type SavedStanding } from "./standing";
+import { brokenInvite, SIGN_OFF_AFTER_MS, signOffDue, type SavedStanding } from "./standing";
 import { noticesFor, readChoices, saveChoice, type NoticeChoice, type NoticeChoices } from "./teamNotices";
 import { showNotice, usePushAlerts } from "./usePushAlerts";
 import { useStanding, type StandingActions, type StandingState } from "./useStanding";
@@ -761,7 +761,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     async (typed: string, myName = "") => {
       if (await joinInvite(typed, myName)) return true;
       const normalised = codeIn(typed);
-      if (!normalised) return false;
+      if (!normalised) {
+        if (brokenInvite(typed)) throw new TeamError("Part of that invite is missing. Copy the whole message and paste it again.");
+        return false;
+      }
       if (normalised !== code) {
         stepOut();
         enter(normalised, false);
