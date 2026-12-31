@@ -13,6 +13,7 @@ import { randomHex, teamKeys } from "../team/crypto";
 import type { SavedStanding } from "../team/standing";
 import { doorFeatures, parseDoors, type AddedDoor } from "./doors";
 import { newMapKey, openDoors, openMapKey, sealDoor, sealMapKey } from "./teamDoors";
+import { noteFeature } from "../usage/usage";
 
 const KEPT_KEY = "teamDoors";
 const CHECKED_KEY = "teamDoorsChecked";
@@ -171,6 +172,7 @@ export async function addDoor(at: { lat: number; lng: number }, number: string, 
     });
     set({ ...snapshot(), added: [...snapshot().added.filter((d) => d.id !== id), { id, ...door }] });
     void member?.reload();
+    noteFeature("addDoor");
     return { saved: true, text: "Saved. Your team can see it." };
   } catch (err) {
     return { saved: false, text: why(err) };

@@ -22,6 +22,7 @@ import {
   unsuitable,
   type OfflineManifest,
 } from "./offlinePack";
+import { noteFeature } from "../usage/usage";
 
 export type OfflineMapState =
   /** Nothing on the phone. offer: what the server has, once asked. */
@@ -255,6 +256,7 @@ export function OfflineMapProvider({ children }: { children: ReactNode }) {
   const download = useCallback(() => {
     const s = stateRef.current;
     if (s.status === "downloading") return;
+    noteFeature("offlineMap");
     const start = (m: OfflineManifest) => void go(m);
     if (s.status === "waiting") return start(s.manifest);
     if (s.status === "none" && s.offer) return start(s.offer);

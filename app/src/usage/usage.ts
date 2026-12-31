@@ -1,13 +1,14 @@
 // Wires usage counting into the app (see events.ts for what's counted).
 import { getRandomBytes } from "expo-crypto";
 import Constants from "expo-constants";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { serverJson, setClientHooks } from "../api/http";
 import { API_URL } from "../config";
 import { store } from "../storage/store";
 import { startCheckIns } from "./checkIn";
-import { count, EVIDENCE_KEY, hasPending, installId, pending, resetInstallId, sent, type Pending, type UsageEvent } from "./events";
+import { count, EVIDENCE_KEY, hasPending, installId, pending, PENDING_KEY, resetInstallId, sent, type Pending, type UsageEvent } from "./events";
+import { clearUsed, countUsed, pendingUsed, sentUsed, setup, type Feature, type Used } from "./used";
 
 const randomHex = () => Array.from(getRandomBytes(16), (b) => b.toString(16).padStart(2, "0")).join("");
 const APP_VERSION = Constants.expoConfig?.version ?? "unknown";
@@ -19,7 +20,12 @@ const OFF_KEY = "usageOff";
 export const usageOn = () => store.getSetting(OFF_KEY) !== "1";
 export function setUsageOn(on: boolean) {
   store.setSetting(OFF_KEY, on ? "0" : "1");
-  if (!on) setEvidenceOn(false);
+  if (on) return;
+  setEvidenceOn(false);
+  // Nothing still waiting goes, now or if it's switched on again.
+  store.setSetting(PENDING_KEY, "{}");
+  clearUsed(store);
+  setupNoted = "";
 }
 
 /**
@@ -41,23 +47,47 @@ function tally(event: UsageEvent) {
   if (evidenceOn()) count(store, event, EVIDENCE_KEY);
 }
 
+/** A feature was used: counted, and sent with the next report. */
+export function noteFeature(feature: Feature) {
+  if (usageOn()) countUsed(store, "feature", feature);
+}
+
+/** A route was asked for. The borough it goes to, and nothing finer. */
+export function noteRouteTo(borough: string | null) {
+  if (usageOn() && borough) countUsed(store, "route", borough);
+}
+
+/** The areas picked and settings on, once a day and again when they change. */
+let setupNoted = "";
+function noteSetup() {
+  const now = setup(store);
+  const key = JSON.stringify([new Date().toISOString().slice(0, 10), now]);
+  if (key === setupNoted) return;
+  setupNoted = key;
+  for (const b of now.filter) countUsed(store, "filter", b);
+  for (const s of now.setting) countUsed(store, "setting", s);
+}
+
 /** What a report holds. With evidence on, that part is always there, so the server knows how many phones agreed. */
-const reportBody = (events: Pending, evidence: Pending | null) => JSON.stringify(evidence ? { events, evidence } : { events });
+const reportBody = (events: Pending, used: Used, evidence: Pending | null) =>
+  JSON.stringify({ events, used, platform: Platform.OS, ...(evidence ? { evidence } : {}) });
 
 /** Sends counted events, if there are any (or `checkIn`: sent even with none) and nothing's already on its way. */
 async function flush(checkIn = false) {
   const report = pending(store);
+  const used = pendingUsed(store);
   const evidence = evidenceOn() ? pending(store, EVIDENCE_KEY) : null;
   if (sending || !API_URL || !usageOn() || !(checkIn || hasPending(report) || (evidence && hasPending(evidence)))) return;
   sending = true;
   try {
     const res = await serverJson(
       `${API_URL}/v1/usage`,
-      { method: "POST", headers: { "content-type": "application/json" }, body: reportBody(report, evidence) },
+      { method: "POST", headers: { "content-type": "application/json" }, body: reportBody(report, used, evidence) },
       { uncounted: true },
     );
     if (res.ok) {
       sent(store, report);
+      sentUsed(store, used);
       if (evidence) sent(store, evidence, EVIDENCE_KEY);
     }
   } catch {
@@ -82,7 +112,10 @@ export function startUsage() {
     onChange: (changed) => void AppState.addEventListener("change", changed),
     allowed: () => Boolean(API_URL) && usageOn(),
     // Often an empty report: the headers every request carries are the check-in. No signal: the next one will do.
-    send: () => void flush(true),
+    send: () => {
+      noteSetup();
+      void flush(true);
+    },
   });
 }
 

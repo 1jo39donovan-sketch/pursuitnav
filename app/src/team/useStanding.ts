@@ -43,6 +43,7 @@ import {
   type StandingMember,
   type StandingTeam,
 } from "./standing";
+import { noteFeature } from "../usage/usage";
 
 const random = (n: number) => getRandomBytes(n);
 /** Waiting to be let in: asked this often with the app open. */
@@ -254,6 +255,7 @@ export function useStanding(deps: Deps) {
         if (!name.trim()) throw new TeamError("Give the team a name.");
         const { saved: s, first } = newStanding(name, named(myName), newPhoneKeys(random), random);
         await twice(() => createStanding(s.id, s, first));
+        noteFeature("permanentStart");
         setSaved(s);
       },
       invite: async () => {
@@ -322,6 +324,7 @@ export function useStanding(deps: Deps) {
         if (err instanceof TeamError && err.unsure) return post();
         throw err;
       });
+      noteFeature("permanentJoin");
       setSaved({ ...me, id: joined, code: null, name: "" });
       return true;
     },

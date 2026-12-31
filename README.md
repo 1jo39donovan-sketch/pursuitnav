@@ -14,8 +14,8 @@ A navigation tool for people who work in or respond to emergency situations. An 
 
 BlueRoute counts how much it's used, with no third-party analytics and nothing personal:
 
-- **What the app sends.** Every request to the server carries a random install ID, made on the phone on first launch, and the app version. The ID can be reset in Account → Privacy and data. The app also sends three numbers now and then: navigation sessions started, pursuit sessions started, and requests that got no answer within 8 seconds.
-  While it's open on screen, the app also checks in every 2 minutes with just the install ID and version, so someone only reading the map counts as using it now.
+- **What the app sends.** Every request to the server carries a random install ID, made on the phone on first launch, and the app version. The ID can be reset in Account → Privacy and data. The app also sends a few numbers now and then: navigation sessions started, pursuit sessions started, and requests that got no answer within 8 seconds. It also sends how often each feature was used, the search areas picked and the map settings that are on, the borough each route went to (not on a demo drive), and whether it's an iPhone, Android or the website. The lists are `FEATURES` and `SETTINGS` in `server/src/usage.ts`; a new feature needs adding there and in `app/src/usage/used.ts`.
+  While it's open on screen, the app also checks in every 2 minutes with the install ID, the version and any counts not yet sent, so someone only reading the map counts as using it now.
 - **What the server keeps, per day.**
   - Unique installs per day and per week, and per app version.
   - Routes planned. A search counts once; the quick standard-only request doesn't count again.
@@ -23,6 +23,10 @@ BlueRoute counts how much it's used, with no third-party analytics and nothing p
   - App opens, error screens, team messages, Locates, area searches, EMERs sent and not sent, and how quickly a colleague's EMER reached the phone (within 10, 30 or 60 seconds, or later).
   - Counted by the server itself: how often a blue-light route was quicker and both routes' estimated times, EMER push alerts Apple accepted or refused, and problem reports. The two times are our own estimates, so the difference isn't time saved.
   - Timeouts, failed route plans and server errors. A "not set up here" answer (for example address search with no OS Places key) isn't counted as an error.
+- **What the server keeps, per week.** For each feature, setting, borough and phone type: how many phones, and how many times.
+  - Each has its own salt for the week, so nothing links what one phone did, or the areas it went to.
+  - A borough is named only with 3 phones or more. When the week ends, those with fewer are added together and their names dropped.
+  - EMERs are only ever a total: never by borough, or by how many phones sent them.
 - **How it keeps the IDs.** Unique installs are counted from salted hashes of the ID, never the ID itself.
   - Each UTC day has its own random salt, and each week (Monday to Sunday) has another.
   - The day hash records no week, and the week hash records no day, so nothing links one install from one day to the next.
@@ -30,7 +34,7 @@ BlueRoute counts how much it's used, with no third-party analytics and nothing p
   - At most a week's hashes are ever held. After that, only totals remain.
 - **Using it now.** The server holds, in memory only, a separately salted hash of each install heard from in the last 5 minutes and when. A minute's timer drops the rest, and a restart clears it. Only the number is ever shown.
 - **Evidence for others is separate.** UK law lets an app count its use without asking only to improve the service (PECR, Schedule A1, paragraph 5). So the app's counts above are for us only. "Share my counts as evidence" (Account → Privacy and data, off unless switched on) adds a phone's counts, from then on, to separate weekly totals, shown only for weeks with 10 phones or more. What the server counts by itself reads nothing from the phone, so it can be shown too.
-- **What's never kept.** No positions, addresses, searches, callsigns or IP addresses.
+- **What's never kept.** No positions, addresses, search text, callsigns or IP addresses.
 
 The counts are at `GET /stats` on the server, with the header `Authorization: Bearer <STATS_TOKEN>`. `GET /usage` shows them as a page that reloads every 30 seconds: open it in a browser, leave the name as anything and give the `STATS_TOKEN` as the password. Both are off unless the `STATS_TOKEN` secret is set. Code: `server/src/usage.ts` and `app/src/usage/`.
 

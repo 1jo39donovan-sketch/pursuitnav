@@ -1,8 +1,8 @@
 // Usage counting on the phone. What leaves it, with each request to the Blue
 // Route server: a random install ID (made here on first launch; reset it on
 // Session) and the app version. Plus, now and then, how many times each thing
-// in UsageEvent happened. While the app is on screen it also checks in
-// every 2 minutes with the same ID and version (checkIn.ts). No positions, addresses, searches or
+// in UsageEvent happened, what was used (used.ts), and whether it's an iPhone, Android or the website. While the app is on screen it also checks in
+// every 2 minutes with the same ID and version (checkIn.ts). No positions, addresses, search text or
 // callsigns: the README and the Session screen say exactly what's counted.
 //
 // Plain logic over a small settings store, so it can be tested off the phone.
@@ -33,7 +33,7 @@ export interface SettingsStore {
 }
 
 const ID_KEY = "installId";
-const PENDING_KEY = "usagePending";
+export const PENDING_KEY = "usagePending";
 /** The same counts again, only while the crew shares theirs as evidence: nothing from before they agreed is in it. */
 export const EVIDENCE_KEY = "usageEvidence";
 

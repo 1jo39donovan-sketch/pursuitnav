@@ -1,7 +1,18 @@
 // The privacy policy and support pages the app stores ask for. Plain HTML,
 // served by the API so they live at the same address as the server.
 import { KEEP_DAYS, PROBLEM_KINDS, type Problem } from "./problems.js";
-import { EVIDENCE_MIN_PHONES, type EvidenceWeek, type Metric, type Stats } from "./usage.js";
+import {
+  AREA_MIN_PHONES,
+  EVIDENCE_MIN_PHONES,
+  FEATURES,
+  PLATFORMS,
+  SETTINGS,
+  type EvidenceWeek,
+  type Metric,
+  type Stats,
+  type Used,
+  type UsedWeek,
+} from "./usage.js";
 
 /** Who makes BlueRoute, as named on its pages: the company's registered name. */
 const MAKER = "OPSVALE LTD";
@@ -209,8 +220,14 @@ the app counts as a new install, or switch usage counting off there (Privacy and
 install ID is sent and the app reports nothing, and the server only counts what it does itself (see below). The app also reports, as plain
 numbers: how many times it was opened, navigation and pursuit sessions started, requests that got no answer in time,
 screens that failed, team messages, Locates and area searches sent, EMERs sent or not sent, and how quickly colleagues’
-EMERs reached the phone (within 10, 30 or 60 seconds, or later). They say how many, never who, where or what. We use these to improve BlueRoute. While the app is open on screen it also checks in every two
-minutes, with only the install ID and app version, so we can see how many are using BlueRoute at that moment.</p>
+EMERs reached the phone (within 10, 30 or 60 seconds, or later). So we can see what’s used and what isn’t, it also reports which
+features were used and how often, which map and voice settings are on, which boroughs or districts are picked as search areas, which borough or
+district each route went to, and whether it’s an iPhone, Android or the website. Never an address, a street, a position, what was searched for,
+a name or a callsign, and never where an EMER was. We use these only to improve BlueRoute. While the app is open on screen it also checks in every two
+minutes, with the install ID, the app version and any of these numbers not yet sent, so we can see how many are using BlueRoute at that moment.</p>
+<p>For each week the server keeps how many phones used each feature, setting, borough and phone type, and how many times. Each one has its own salt, so
+the scrambled ID under one borough can’t be matched to the one under another, or to anything else that phone did. We see a
+borough’s numbers only if at least ${AREA_MIN_PHONES} phones are in them; the rest are only shown, and after the week only kept, added together.</p>
 <p>The server keeps, for each day: how many different installs it heard from (and on which app versions), the
 numbers the app reports, and what it counts itself: routes planned, requests that failed, how often a blue-light route was quicker and by how
 much on our own estimates, how many EMER notifications Apple accepted, and how many problem reports came in. To count each install once a day, it keeps a scrambled form of the ID (a hash with a random “salt” made for
@@ -220,7 +237,7 @@ next. Within an hour of a day ending, its totals are saved and its scrambled IDs
 week ends. Nothing more than a week's worth is ever held. To count how many are using BlueRoute now, it also holds a separate
 scrambled ID and the time it last heard from it, in memory only, and drops them within about six minutes of last hearing
 from that install. We see only the number. No positions, addresses,
-searches, callsigns or IP addresses are kept with these counts, and no third-party analytics service is used.</p>
+search text, callsigns or IP addresses are kept with these counts, and no third-party analytics service is used.</p>
 <p><strong>Share my counts as evidence (only if you turn it on).</strong> Off unless you turn it on in Account → Privacy and
 data. We may show totals to emergency services that are considering BlueRoute, and the numbers your app reports are
 included only if you agree. While it’s on, the server also adds them to separate weekly totals, and counts how many
@@ -474,7 +491,7 @@ service or its server, or to collect other people’s information. We may stop p
 }
 
 /** The private usage page (/usage): totals only, and it reloads itself, with no scripts. */
-export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWeek[] = [], problems?: number): string {
+export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWeek[] = [], problems?: number, used: UsedWeek[] = []): string {
   const today = stats.days[0];
   const week = stats.weeks[0];
   const n = (v: number | undefined) => (v ?? 0).toLocaleString("en-GB");
@@ -508,6 +525,22 @@ export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWee
       );
     })
     .join("\n");
+  const [now, before] = used;
+  type Named = "feature" | "setting" | "platform" | "route" | "filter";
+  const phones = (w: UsedWeek | undefined, kind: Named, name: string): Used => w?.[kind][name] ?? { phones: 0, times: 0 };
+  const cell = (u: Used, times: boolean) => (u.phones ? (times ? `${n(u.phones)} (${n(u.times)}×)` : n(u.phones)) : "–");
+  /** This week and last side by side, most used first. */
+  const usedTable = (head: string, kind: Named, names: [string, string][], times: boolean) => {
+    const both = names.map(([key, label]) => ({ label, a: phones(now, kind, key), b: phones(before, kind, key) }));
+    both.sort((x, y) => y.a.phones + y.b.phones - x.a.phones - x.b.phones || y.a.times + y.b.times - x.a.times - x.b.times);
+    const body = both.map((r) => `<tr><th scope="row">${escape(r.label)}</th><td>${cell(r.a, times)}</td><td>${cell(r.b, times)}</td></tr>`);
+    return (
+      `<table>\n<thead><tr><th scope="col">${head}</th><th scope="col">This week</th><th scope="col">Last week</th></tr></thead>\n` +
+      `<tbody>\n${body.join("\n") || '<tr><th scope="row">None yet</th><td>–</td><td>–</td></tr>'}\n</tbody>\n</table>`
+    );
+  };
+  const areas = (kind: "route" | "filter"): [string, string][] =>
+    [...new Set([now, before].flatMap((w) => Object.keys(w?.[kind] ?? {})))].map((b) => [b, b]);
   return page(
     "Usage",
     `<p class="muted">Updates every 30 seconds. Last updated ${time}.</p>
@@ -538,6 +571,16 @@ ${line("Area searches", n(sum("area_searches")))}
 ${line("EMERs sent / not sent", `${n(sum("emers_sent"))} / ${n(sum("emers_unsent"))}`)}
 ${line("EMERs reaching a phone: in 10 s / 30 s / 60 s / later", emers(sum))}
 </tbody></table>
+<h2>What’s used, week by week</h2>
+<p class="muted">Phones, then how many times in brackets. Weeks run Monday to Sunday. For us only, like the table above. Older
+versions of the app don’t report most of this, so a dash can mean not updated yet.</p>
+${usedTable("Phones by type", "platform", Object.entries(PLATFORMS), false)}
+${usedTable("Feature", "feature", Object.entries(FEATURES), true)}
+${usedTable("Setting switched on", "setting", Object.entries(SETTINGS), false)}
+${usedTable("Routes to", "route", areas("route"), true)}
+<p class="muted">Routes to boroughs with fewer than ${AREA_MIN_PHONES} phones, together: ${n(now?.otherRoutes)} this week, ${n(before?.otherRoutes)} last week.</p>
+${usedTable("Search area picked", "filter", areas("filter"), false)}
+<p class="muted">A borough shows only with ${AREA_MIN_PHONES} phones or more, so it can’t point to one crew.</p>
 <h2>Can be shown to others</h2>
 <p class="muted">Counted by the server itself, the last 14 days.</p>
 <table><tbody>

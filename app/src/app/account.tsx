@@ -636,17 +636,22 @@ function UsageNote() {
   const [id, setId] = useState(() => currentInstallId());
   const [on, setOn] = useState(() => usageOn());
   const [evidence, setEvidence] = useState(() => evidenceOn());
+  const [asking, setAsking] = useState(false);
+  const turn = (v: boolean) => {
+    setUsageOn(v);
+    setOn(v);
+    setEvidence(evidenceOn());
+    setAsking(false);
+  };
   return (
     <View style={styles.field}>
       <Text style={styles.label}>Usage data</Text>
       <Text style={styles.placeMeta}>
-        To see how many crews use BlueRoute, each request to the server carries a random install ID made on this phone
-        and the app version, and the app checks in every two minutes while it&apos;s open. The server counts installs
-        using it now and, per day: installs, times opened, routes planned, navigation and pursuit sessions, team
-        messages, Locates, searches and EMERs sent, how fast EMERs arrive, errors, and
-        requests that timed out or failed. Only how many. Nothing else: no positions, addresses, searches or callsign. It keeps only a
-        scrambled form of the ID, scrambled differently each day and each week so days can&apos;t be linked, and deletes
-        it once the day (or week) is over, keeping just the totals.
+        Shows us what to fix and improve. We count which features, map settings and search areas are used, the borough
+        routes go to, EMERs and how fast they arrive, errors, and iPhone, Android or website. Never your name,
+        callsign, position, what you search for, or an address. Each request carries a random ID made on this phone,
+        and the app checks in every two minutes while it&apos;s open. The server scrambles the ID, deletes it within a
+        week and keeps only totals.
       </Text>
       <View style={styles.toggleRow}>
         <Text style={[styles.placeName, styles.placeText]} nativeID="usage-label">
@@ -656,13 +661,25 @@ function UsageNote() {
           accessibilityLabelledBy="usage-label"
           value={on}
           onValueChange={(v) => {
-            setUsageOn(v);
-            setOn(v);
-            setEvidence(evidenceOn());
+            // Off asks once first; on is one tap.
+            if (v) turn(true);
+            else setAsking(true);
           }}
           trackColor={{ false: palette.line, true: palette.amber }}
         />
       </View>
+      {asking && (
+        <View accessibilityRole="alert">
+          <Text style={styles.placeName}>Turn off usage counts?</Text>
+          <Text style={styles.placeMeta}>
+            They&apos;re important for improving BlueRoute, and kept only as anonymous totals.
+          </Text>
+          <View style={styles.toggleRow}>
+            <Button label="Keep on" onPress={() => setAsking(false)} />
+            <Button label="Turn off" onPress={() => turn(false)} />
+          </View>
+        </View>
+      )}
       {on && (
         <View style={styles.toggleRow}>
           <View style={styles.placeText}>

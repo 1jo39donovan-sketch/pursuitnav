@@ -7,6 +7,7 @@ import { normalise } from "../search/text";
 import { useSession } from "../session/SessionProvider";
 import { colors, fonts } from "../theme";
 import { useThemed, useColors } from "../textSize";
+import { noteFeature } from "../usage/usage";
 
 /** Lets an officer add a block or estate and the road it's on. Kept on the phone. */
 export function AddPlaceForm({ initialName, onSaved }: { initialName: string; onSaved: (name: string) => void }) {
@@ -47,6 +48,7 @@ export function AddPlaceForm({ initialName, onSaved }: { initialName: string; on
   const save = () => {
     if (!name.trim() || !road) return;
     addPlace({ name: name.trim(), road: road.name, borough: road.borough, lat: road.lat, lng: road.lng });
+    noteFeature("addPlace");
     setOpen(false);
     setRoad(null);
     setRoadQuery("");

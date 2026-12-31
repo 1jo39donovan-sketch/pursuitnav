@@ -59,7 +59,7 @@ import { FlaggedRoutes } from "../../components/FlaggedRoutes";
 import { ago, useNow } from "../../components/TeamSection";
 import { TEAM_COLOR } from "../../components/mapShared";
 import { colors, fonts } from "../../theme";
-import { recordEvent } from "../../usage/usage";
+import { noteFeature, noteRouteTo, recordEvent } from "../../usage/usage";
 import { useTextStyles, useColors } from "../../textSize";
 import { samePlace, setFavourites, toggled, useFavourites, type Favourite } from "../../search/favourites";
 import { quickPlaces } from "../../search/quickPlaces";
@@ -349,6 +349,8 @@ export default function SearchScreen() {
 
   /** Logs what was typed and what was chosen, then works out routes there. */
   const choose = (dest: Destination, typed: string, borough: string | null) => {
+    // Usage counts: the borough only, and not on a demo drive.
+    if (!simulated) noteRouteTo(borough);
     // A field-test trip, if recording is on: one per destination picked.
     recorder.begin({
       appVersion: APP_VERSION,
@@ -393,6 +395,7 @@ export default function SearchScreen() {
 
   const pick = (r: SearchResult) => {
     noteTap();
+    noteFeature(r.precision === "road" ? "findRoad" : r.precision === "place" ? "findPlace" : "findAddress");
     Keyboard.dismiss();
     setQuery(r.label);
     const note = destinationNote(r);
@@ -591,6 +594,7 @@ export default function SearchScreen() {
       setTapped(null);
       return;
     }
+    noteFeature("mapTap");
     const [lng, lat] = point;
     const borough = boroughAt(lat, lng) ?? "";
     const card = (name: string, address: string) => ({
@@ -643,6 +647,7 @@ export default function SearchScreen() {
   const toggleFavourite = (f: Favourite) => {
     const next = toggled(favourites, f);
     setFavourites(next);
+    if (next.length > favourites.length) noteFeature("saveFavourite");
     setFavNote(
       next.length > favourites.length
         ? `★ ${f.name} saved. Tap the search box, or Session → Favourites, to go there.`
@@ -679,6 +684,7 @@ export default function SearchScreen() {
       <View style={styles.body}>
         <LiveMap
           onWhereAmI={() => {
+            noteFeature("whereAmI");
             Keyboard.dismiss();
             setWhereOpen(true);
           }}
@@ -693,13 +699,14 @@ export default function SearchScreen() {
           labels={blockLabels}
           // A tapped point or place gets its pin straight away, before Route here.
           destination={destination?.point ?? tapped?.point}
-          onLongPress={(point) =>
+          onLongPress={(point) => {
+            noteFeature("mapHold");
             choose(
               { point, title: `Point on the map (${point[1].toFixed(5)}, ${point[0].toFixed(5)})` },
               "",
               boroughAt(point[1], point[0]),
-            )
-          }
+            );
+          }}
           fitTo={fitTo}
           // Not over the routes: the place chooser (the dots' key) is hidden then too.
           markers={showResults || destination ? null : markers}
@@ -849,6 +856,7 @@ export default function SearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`${q.label}: ${q.place.name}, ${formatDistance(q.metres)}${q.note ? `. ${q.note}` : ""}`}
                 onPress={() => {
+                  noteFeature("nearest");
                   setQuery(q.place.name);
                   choose({ point: [q.place.lng, q.place.lat], title: q.place.name }, "", q.place.borough);
                 }}
@@ -870,6 +878,7 @@ export default function SearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Route to ${f.name}`}
                 onPress={() => {
+                  noteFeature("favourite");
                   setQuery(f.name);
                   choose({ point: [f.lng, f.lat], title: f.name }, "", (f.borough as Borough | null) ?? null);
                 }}
@@ -888,6 +897,7 @@ export default function SearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Route to ${e.chosen} again`}
                 onPress={() => {
+                  noteFeature("recent");
                   setQuery(e.chosen);
                   choose({ point: [e.lng, e.lat], title: e.chosen }, "", e.borough);
                 }}
@@ -980,6 +990,7 @@ export default function SearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Search for ${q}`}
                 onPress={() => {
+                  noteFeature("pasteJob");
                   setQuery(q);
                   setShowOutside(false);
                 }}
@@ -1057,6 +1068,7 @@ export default function SearchScreen() {
                   );
                   setNotes(next);
                   saveNotes(next);
+                  if (text.trim()) noteFeature("blockNote");
                 }
           }
           blocks={blocks}
@@ -1068,7 +1080,10 @@ export default function SearchScreen() {
           onRetry={() => routeTo(destination)}
           // The browser test version with no location: try it on the demo drive instead.
           onUseDemo={Platform.OS === "web" && !simulated ? () => setDemoDrive(true) : undefined}
-          onOpenExternal={(app) => destination.logId && log.setRoute(destination.logId, app)}
+          onOpenExternal={(app) => {
+            noteFeature("openExternal");
+            if (destination.logId) log.setRoute(destination.logId, app);
+          }}
           onGo={(kind) => {
             if (shown.status !== "ready") return;
             if (destination.logId) log.setRoute(destination.logId, kind);
@@ -1077,6 +1092,7 @@ export default function SearchScreen() {
             const stale = !simulated && (!shown.origin || planIsStale(shown.origin, fix, Date.now()));
             recorder.event({ type: "go", kind, staleRefresh: stale });
             noteGo();
+            noteFeature(kind === "police" ? "driveBlueLight" : "driveStandard");
             navigation.start(
               kind,
               shown.plan,

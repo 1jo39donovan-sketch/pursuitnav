@@ -43,7 +43,7 @@ import {
   WAIT_MAX_MS,
   type Reader,
 } from "./teams.js";
-import { APP_EVENTS, type UsageStore } from "./usage.js";
+import { APP_EVENTS, PLATFORMS, USED_NAMES, type UsageStore, type UsedKind } from "./usage.js";
 import { ValhallaError, type Matcher, type Router } from "./valhalla.js";
 
 const point = {
@@ -635,7 +635,31 @@ export function buildApp(
       Object.keys(APP_EVENTS).map((e) => [e, { type: "integer", minimum: 0, maximum: 1000 }]),
     ),
   } as const;
-  app.post<{ Body: { events: Record<string, number>; evidence?: Record<string, number> } }>(
+  // What was used, by name: features, settings, and boroughs (usage.ts). Names not on the lists are dropped.
+  const usedCounts = {
+    type: "object",
+    additionalProperties: false,
+    properties: Object.fromEntries(
+      (Object.keys(USED_NAMES) as UsedKind[])
+        .filter((kind) => kind !== "platform")
+        .map((kind) => [
+          kind,
+          {
+            type: "object",
+            additionalProperties: false,
+            properties: Object.fromEntries([...USED_NAMES[kind]].map((name) => [name, { type: "integer", minimum: 0, maximum: 1000 }])),
+          },
+        ]),
+    ),
+  } as const;
+  app.post<{
+    Body: {
+      events: Record<string, number>;
+      evidence?: Record<string, number>;
+      platform?: string;
+      used?: Partial<Record<UsedKind, Record<string, number>>>;
+    };
+  }>(
     "/v1/usage",
     {
       schema: {
@@ -647,17 +671,23 @@ export function buildApp(
             events: eventCounts,
             // The same kinds of count, only from phones that agreed to share them as evidence.
             evidence: eventCounts,
+            platform: { type: "string", enum: Object.keys(PLATFORMS) },
+            used: usedCounts,
           },
         },
       },
     },
     async (req) => {
       for (const [event, n] of Object.entries(req.body.events)) usage?.add(APP_EVENTS[event]!, n);
-      const { evidence } = req.body;
-      const id = req.headers["x-install-id"];
+      const { evidence, platform, used } = req.body;
+      const header = req.headers["x-install-id"];
+      const id = typeof header === "string" ? header : undefined;
+      if (platform) usage?.addUsed(id, "platform", { [platform]: 1 });
+      usage?.addEventFeatures(id, req.body.events);
+      for (const [kind, counts] of Object.entries(used ?? {})) usage?.addUsed(id, kind as UsedKind, counts);
       if (evidence) {
         usage?.addEvidence(
-          typeof id === "string" ? id : undefined,
+          id,
           Object.fromEntries(Object.entries(evidence).map(([event, n]) => [APP_EVENTS[event]!, n])),
         );
       }
@@ -674,7 +704,7 @@ export function buildApp(
     if (!bearerMatches(req.headers.authorization, statsToken)) {
       return reply.code(401).header("www-authenticate", "Bearer").send({ error: "unauthorized" });
     }
-    return { ...usage.stats(), activeNow: usage.activeNow(), evidence: usage.evidence(), problems: problems?.size() ?? 0, server: await machineMemory() };
+    return { ...usage.stats(), activeNow: usage.activeNow(), evidence: usage.evidence(), used: usage.used(), problems: problems?.size() ?? 0, server: await machineMemory() };
   });
   // The same counts as a page, for a browser. It asks for the token as a password.
   app.get("/usage", async (req, reply) => {
@@ -686,7 +716,7 @@ export function buildApp(
         .header("www-authenticate", 'Basic realm="BlueRoute usage", charset="UTF-8"')
         .send({ error: "unauthorized" });
     }
-    return reply.type("text/html; charset=utf-8").send(usagePage(usage.stats(14), usage.activeNow(), usage.evidence(), problems?.size()));
+    return reply.type("text/html; charset=utf-8").send(usagePage(usage.stats(14), usage.activeNow(), usage.evidence(), problems?.size(), usage.used()));
   });
 
   // Team sessions. Blobs are sealed on the phones with a key the server never
