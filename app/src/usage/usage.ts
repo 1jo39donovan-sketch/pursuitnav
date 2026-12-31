@@ -7,7 +7,7 @@ import { serverJson, setClientHooks } from "../api/http";
 import { API_URL } from "../config";
 import { store } from "../storage/store";
 import { startCheckIns } from "./checkIn";
-import { count, EVIDENCE_KEY, hasPending, installId, pending, PENDING_KEY, resetInstallId, sent, type Pending, type UsageEvent } from "./events";
+import { answered, count, EVIDENCE_KEY, EVIDENCE_ON_KEY, hasPending, installId, pending, PENDING_KEY, resetInstallId, sent, stillToAsk, type Pending, type UsageEvent } from "./events";
 import { clearUsed, countUsed, pendingUsed, sentUsed, setup, type Feature, type Used } from "./used";
 
 const randomHex = () => Array.from(getRandomBytes(16), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -29,16 +29,22 @@ export function setUsageOn(on: boolean) {
 }
 
 /**
- * "Share my counts as evidence": off unless the crew turns it on. Usage may be
+ * "Share my counts as evidence": off unless the crew says yes, to the question on Session or here. Usage may be
  * counted without asking only to improve BlueRoute; showing the counts to
  * anyone else needs a yes (server/src/usage.ts).
  */
-const EVIDENCE_ON_KEY = "usageEvidenceOn";
 export const evidenceOn = () => usageOn() && store.getSetting(EVIDENCE_ON_KEY) === "1";
-export function setEvidenceOn(on: boolean) {
+function setEvidenceOn(on: boolean) {
   store.setSetting(EVIDENCE_ON_KEY, on ? "1" : "0");
   // Only what's counted from here on; and once off, nothing still waiting goes.
   store.setSetting(EVIDENCE_KEY, "{}");
+}
+
+/** The question on Session, asked once. Using the switch in Account answers it too. */
+export const askEvidence = () => Boolean(API_URL) && usageOn() && stillToAsk(store);
+export function answerEvidence(yes: boolean) {
+  setEvidenceOn(yes);
+  answered(store);
 }
 
 function tally(event: UsageEvent) {
