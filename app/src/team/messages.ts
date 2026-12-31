@@ -61,6 +61,8 @@ export interface MessageBody {
   n?: string;
   /** Who it's for: a member ID, or null for everyone. */
   to: string | null;
+  /** The rest of a crew, when it's for a whole callsign: everyone on it as it was sent. */
+  also?: string[];
   /** Their callsign, to show the sender who it went to. */
   toCs?: string;
   text: string;
@@ -109,7 +111,8 @@ export function toMessage(m: SealedMessage, raw: unknown, me: string, now: numbe
   const b = raw as Partial<MessageBody> | null;
   if (!b || b.v !== 1 || !MESSAGE_KINDS.some((k) => k.id === b.kind) || m.expiresAt <= now) return null;
   const mine = m.from === me;
-  if (!mine && b.to != null && b.to !== me) return null;
+  const also = Array.isArray(b.also) ? b.also.filter((x): x is string => typeof x === "string").slice(0, 50) : [];
+  if (!mine && b.to != null && b.to !== me && !also.includes(me)) return null;
   const p = b.place;
   const place =
     p && finite(p.lat) && finite(p.lng) ? { lat: p.lat, lng: p.lng, label: String(p.label ?? "").slice(0, 120) } : undefined;
@@ -120,6 +123,7 @@ export function toMessage(m: SealedMessage, raw: unknown, me: string, now: numbe
     cs: String(b.cs ?? "").slice(0, 20) || "No callsign",
     ...(typeof b.n === "string" && b.n ? { n: b.n.slice(0, 20) } : {}),
     to: typeof b.to === "string" ? b.to : null,
+    ...(typeof b.to === "string" && also.length ? { also } : {}),
     toCs: typeof b.toCs === "string" ? b.toCs.slice(0, 20) : undefined,
     text: String(b.text ?? "").slice(0, MAX_TEXT),
     place,
@@ -132,6 +136,9 @@ export function toMessage(m: SealedMessage, raw: unknown, me: string, now: numbe
     mine,
   };
 }
+
+/** Who a colleague's message is for, as they see it: "to you", or "to NI-31" for their whole crew. */
+export const toText = (m: TeamMessage) => (!m.to ? "" : m.also && m.toCs ? `to ${m.toCs}` : "to you");
 
 /** A "Received", or null when it isn't one (or can't be read). */
 export function toAck(m: SealedMessage, raw: unknown, now: number): Ack | null {
@@ -155,7 +162,7 @@ export function ackState(
   if (!m.mine || !wantsAck(m)) return null;
   const mineAcks = acks.filter((a) => a.ref === m.id);
   const confirmedBy = [...new Set(mineAcks.map((a) => a.cs))];
-  const confirmed = m.to ? mineAcks.some((a) => a.from === m.to) : confirmedBy.length > 0;
+  const confirmed = m.to ? mineAcks.some((a) => a.from === m.to || m.also?.includes(a.from)) : confirmedBy.length > 0;
   return { confirmedBy, overdue: !!m.to && !confirmed && now - m.at > ACK_DUE_MS };
 }
 

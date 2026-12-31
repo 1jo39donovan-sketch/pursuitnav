@@ -4,12 +4,12 @@
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { whoLabel } from "../team/names";
+import { callsignsInUse, whoLabel } from "../team/names";
 import { CAUTION_TAGS, MAX_TEXT, MESSAGE_KINDS, type CautionTag, type MessageKind, type MessagePlace } from "../team/messages";
 import { SEARCH_RADII } from "../team/signals";
 import { EmerSheet } from "./TeamSafety";
 import { useSession } from "../session/SessionProvider";
-import { useTeam, type TeamContact } from "../team/TeamProvider";
+import { useTeam, type SendTo } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
 import { useColors, useTextStyles } from "../textSize";
 
@@ -30,13 +30,16 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
   // On a place: also an EMER there, or an area search around it.
   const [special, setSpecial] = useState<"emer" | "search" | null>(null);
   const [radius, setRadius] = useState<number>(600);
-  const [to, setTo] = useState<TeamContact | null>(null);
+  const [to, setTo] = useState<SendTo | null>(null);
   const [text, setText] = useState("");
   // What a caution is about (optional): one tap, read the same on every phone.
   const [tag, setTag] = useState<CautionTag | null>(null);
   const [state, setState] = useState<{ status: "idle" | "sending" | "sent" | "error"; error?: string }>({ status: "idle" });
   // Only colleagues with a callsign can be picked: "No callsign" says nothing about who it is.
   const others = team.contacts.filter((m) => !m.me && m.callsign.trim() && m.callsign !== "No callsign");
+  // A callsign with a crew: one tap for all of them.
+  const crews = callsignsInUse(others).filter((c) => c.memberIds.length > 1);
+  const isTo = (ids: string[]) => to?.memberIds.join() === ids.join();
   const needsText = special !== "search" && kind !== "go" && !(kind === "caution" && tag);
   const typingCaution = !special && kind === "caution";
   const done = state.status === "sent";
@@ -132,7 +135,14 @@ export function SendToTeam({ place, onClose }: { place?: MessagePlace; onClose: 
               <Text style={styles.label}>To</Text>
               <View style={styles.row}>
                 {chip("all", "Everyone", to === null, () => setTo(null))}
-                {others.map((m) => chip(m.memberId, whoLabel(m), to?.memberId === m.memberId, () => setTo(m)))}
+                {crews.map((c) =>
+                  chip(`crew-${c.callsign}`, `${c.callsign} (all ${c.memberIds.length})`, isTo(c.memberIds), () =>
+                    setTo({ memberIds: c.memberIds, label: c.callsign }),
+                  ),
+                )}
+                {others.map((m) =>
+                  chip(m.memberId, whoLabel(m), isTo([m.memberId]), () => setTo({ memberIds: [m.memberId], label: m.name ?? m.callsign })),
+                )}
               </View>
             </>
           )}

@@ -143,6 +143,12 @@ export interface TeamContact {
   signedOff?: boolean;
 }
 
+/** Who a message goes to: one person, or everyone on a callsign. */
+export interface SendTo {
+  memberIds: string[];
+  label: string;
+}
+
 // "notfound": no team has this code (yet), so nothing is shared. Joining
 // never makes a team: only "Start a team" does.
 export type TeamStatus = "off" | "connecting" | "live" | "offline" | "notfound" | "ended";
@@ -186,7 +192,7 @@ interface TeamValue extends StandingActions {
   /** Messages from colleagues not yet put away, newest first. */
   unread: TeamMessage[];
   /** Sends a message; throws (with a message for the crew) if it isn't sent. */
-  send: (m: { kind: MessageKind; to: TeamContact | null; text: string; place?: MessagePlace; tag?: CautionTag }) => Promise<void>;
+  send: (m: { kind: MessageKind; to: SendTo | null; text: string; place?: MessagePlace; tag?: CautionTag }) => Promise<void>;
   /** "Received"s for Go here and Caution messages, from anyone in the team. */
   receipts: Ack[];
   /** Tells the sender this crew has received a Go here or Caution; throws if it isn't sent. */
@@ -1169,7 +1175,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       tag,
     }: {
       kind: MessageKind;
-      to: TeamContact | null;
+      to: SendTo | null;
       text: string;
       place?: MessagePlace;
       tag?: CautionTag;
@@ -1184,8 +1190,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         v: 1,
         kind,
         ...signed,
-        to: to?.memberId ?? null,
-        ...(to ? { toCs: to.name ?? to.callsign } : {}),
+        to: to?.memberIds[0] ?? null,
+        ...(to && to.memberIds.length > 1 ? { also: to.memberIds.slice(1) } : {}),
+        ...(to ? { toCs: to.label } : {}),
         text: text.trim().slice(0, MAX_TEXT),
         ...(place ? { place } : {}),
         ...(kind === "caution" && tag ? { tag } : {}),

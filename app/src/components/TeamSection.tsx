@@ -1,7 +1,7 @@
 // Team on Session: start or join a team, share the code, see who's where, and
 // follow a colleague's way in.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Share, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Keyboard, Platform, Pressable, Share, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { boroughAt } from "../area/area";
 import { formatDistance } from "../format";
@@ -16,7 +16,7 @@ import { useFollowIn } from "../team/useFollowIn";
 import { byLabel, MAX_WHO, whoLabel } from "../team/names";
 import { SendToTeam } from "./SendToTeam";
 import { Fold, TeamSafetySection } from "./TeamSafety";
-import { ackState, cautionTagLabel, wantsAck, type TeamMessage } from "../team/messages";
+import { ackState, cautionTagLabel, toText, wantsAck, type TeamMessage } from "../team/messages";
 import { routeToMessage } from "../team/routeToMessage";
 import { colors, fonts } from "../theme";
 import { Button } from "./Button";
@@ -293,6 +293,8 @@ function StartOrJoin() {
   };
   const run = async (what: () => Promise<string | null>) => {
     if (busy) return;
+    // Before the box goes: Android leaves the keyboard up otherwise.
+    Keyboard.dismiss();
     setBusy(true);
     setError(null);
     try {
@@ -492,7 +494,7 @@ function TeamMessages() {
               </Text>
               {m.text ? <Text style={styles.meta}>{m.text}</Text> : null}
               <Text style={styles.small}>
-                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${byLabel(m)}${m.to ? " to you" : ""}`} ·{" "}
+                {m.mine ? `You, to ${m.toCs ?? "everyone"}` : `From ${byLabel(m)}${m.to ? ` ${toText(m)}` : ""}`} ·{" "}
                 {ago(now - m.at)} · deleted in {Math.max(1, Math.round((m.expiresAt - now) / 3600_000))} h
               </Text>
               <ReceivedLine m={m} />

@@ -36,17 +36,20 @@ export const byLabel = (s: { cs: string; n?: string }) => (s.n && !sameCallsign(
 export interface OnCallsign {
   callsign: string;
   names: string[];
+  memberIds: string[];
 }
 
 /** Each callsign in use by the people signed on, with who's on it, in order. */
-export function callsignsInUse(people: readonly (Who & { signedOff?: boolean })[]): OnCallsign[] {
+export function callsignsInUse(people: readonly (Who & { memberId: string; signedOff?: boolean })[]): OnCallsign[] {
   const by = new Map<string, OnCallsign>();
   for (const p of people) {
     if (p.signedOff || !p.name || !p.callsign.trim() || p.callsign === "No callsign" || sameCallsign(p.name, p.callsign)) continue;
     const key = same(p.callsign);
     const had = by.get(key);
-    if (had) had.names.push(p.name);
-    else by.set(key, { callsign: p.callsign, names: [p.name] });
+    if (had) {
+      had.names.push(p.name);
+      had.memberIds.push(p.memberId);
+    } else by.set(key, { callsign: p.callsign, names: [p.name], memberIds: [p.memberId] });
   }
   return [...by.values()].sort((a, b) => a.callsign.localeCompare(b.callsign, "en", { numeric: true }));
 }

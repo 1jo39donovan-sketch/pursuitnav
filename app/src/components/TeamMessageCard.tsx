@@ -5,7 +5,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { byLabel } from "../team/names";
-import { cautionTagLabel, wantsAck, type TeamMessage } from "../team/messages";
+import { cautionTagLabel, toText, wantsAck, type TeamMessage } from "../team/messages";
 import { routeToMessage } from "../team/routeToMessage";
 import { useTeam } from "../team/TeamProvider";
 import { colors, fonts } from "../theme";
@@ -34,7 +34,7 @@ export function TeamMessageCard({ onRoute }: { onRoute?: (m: TeamMessage) => voi
         </Text>
         <Text style={styles.from} numberOfLines={1}>
           {byLabel(m)} · {ago(now - m.at)}
-          {m.to ? " · to you" : ""}
+          {m.to ? ` · ${toText(m)}` : ""}
         </Text>
       </View>
       {m.place && (
