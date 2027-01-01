@@ -359,7 +359,7 @@ Status on 1 January 2027. Everything in the first two tables must be done before
 
 | # | Item | Who | Status |
 |---|---|---|---|
-| 1 | The two-iPhone test list passes: teams, callsigns, EMER (unlocked, locked, app closed), notifications, door numbers, removing someone, ten EMER holds | Josh | Open |
+| 1 | The two-iPhone test list passes: teams, callsigns, EMER (unlocked, locked, app closed), notifications, door numbers, removing someone, ten EMER holds | Josh | 18 of 21 passed on 1 January 2027, including an EMER reaching an iPhone with the app closed. Open: reading team messages aloud, moving the Search map with a finger, and the door number steps that need the map to move |
 | 2 | A real drive **in the map area** on the phone app, passenger operating: a blue-light route, spoken directions with the screen locked, a missed turn, Pursuit, and the log still there after a restart (FIELD-TEST.md) | Josh or a trusted tester | Open on the phone app. Earlier drives used the web app |
 | 3 | Custody suite and A&E lists checked by someone who uses them | Josh to arrange | Open |
 | 4 | The library security updates (#234) merged, then new builds | Engineering | Waiting for the voice check in item 1 |
