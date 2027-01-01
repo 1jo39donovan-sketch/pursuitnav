@@ -209,6 +209,8 @@ export function LiveMap({
   const position: LngLat | null = pose ? [pose.lng, pose.lat] : null;
 
   const outside = outsideArea(pose);
+  /** Recentre or Show London is up at the bottom, so the "couldn't load" note sits above it. */
+  const buttonUp = following ? outside && !!buildingTaps : !!position;
   // Straight to the area the app covers, which is a long drag from anywhere else.
   const showArea = () => {
     setFollowing(false);
@@ -524,7 +526,7 @@ export function LiveMap({
 
       {mapFailed && (
         // Low on the map, above what floats at the bottom: at the top it covered PLACES (30 Oct).
-        <View style={[styles.failed, { bottom: 16 + overlayBottom }]} pointerEvents="none">
+        <View style={[styles.failed, { bottom: 16 + overlayBottom + (buttonUp ? 52 : 0) }]} pointerEvents="none">
           <Text style={styles.failedTitle}>Map couldn’t load</Text>
           <Text style={styles.failedBody}>No connection to the map server. GPS is still running.</Text>
         </View>

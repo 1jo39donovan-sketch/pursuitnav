@@ -649,6 +649,8 @@ export function LiveMap({
   // Where the vehicle is drawn: on the route while navigating (snapTo), else the GPS fix.
   const target: Pose | null = snapTo ?? (fix ? { lng: fix.lng, lat: fix.lat, course: facing } : null);
   const outside = outsideArea(target);
+  /** Recentre or Show London is up at the bottom, so the "couldn't load" note sits above it. */
+  const buttonUp = following ? outside && !!buildingTaps : !!fix;
   // Before the glide's effects, which move the map to the phone.
   useEffect(() => {
     map.current?.setMaxBounds(outside ? null : region.maxBounds);
@@ -725,7 +727,7 @@ export function LiveMap({
       <View ref={container} style={styles.map} />
       {mapFailed && (
         // Low on the map, above what floats at the bottom: at the top it covered PLACES (30 Oct).
-        <View style={[styles.failed, { bottom: 16 + overlayBottom }]} pointerEvents="box-none">
+        <View style={[styles.failed, { bottom: 16 + overlayBottom + (buttonUp ? 52 : 0) }]} pointerEvents="box-none">
           <Text style={styles.failedTitle}>Map couldn’t load</Text>
           <Text style={styles.failedBody}>No connection to the map server. GPS is still running.</Text>
           <Pressable
