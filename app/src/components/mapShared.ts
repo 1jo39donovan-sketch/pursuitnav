@@ -6,9 +6,11 @@ import type {
   FilterSpecification,
   LineLayerSpecification,
   LngLat,
+  LngLatBounds,
   SymbolLayerSpecification,
 } from "@maplibre/maplibre-react-native";
 
+import { region } from "../config";
 import type { MapView } from "../session/SessionProvider";
 
 export interface MapRoute {
@@ -95,6 +97,21 @@ export interface LiveMapProps {
   /** A tap on a colleague's dot: their member ID. */
   onTeamPress?: (memberId: string) => void;
 }
+
+const ANYWHERE: LngLatBounds = [-180, -85, 180, 85];
+
+/** Whether this is outside the area the app covers. */
+export function outsideArea(at: { lng: number; lat: number } | null | undefined): boolean {
+  const [w, s, e, n] = region.maxBounds;
+  return !!at && (at.lng < w || at.lng > e || at.lat < s || at.lat > n);
+}
+
+/**
+ * The box the map can be moved in. Anywhere for a phone outside the area: the
+ * map opens on the phone, and an iPhone map centred outside its box refuses
+ * every drag (found in Dublin, 1 Jan 2027).
+ */
+export const mapBounds = (outside: boolean): LngLatBounds => (outside ? ANYWHERE : region.maxBounds);
 
 /** The destination as GeoJSON, its door number (if any) with it for the pin's label. */
 export function destinationGeoJSON(point: LngLat | null | undefined, number?: string | null): GeoJSON.FeatureCollection {
