@@ -11,13 +11,15 @@ import { useColors, useThemed } from "../textSize";
 interface Props {
   /** Where the number is saved. */
   at: { lat: number; lng: number };
+  /** In a permanent team, which the numbers are shared in. */
+  on: boolean;
   /** The number the team added here, if any. */
   added?: AddedDoor;
   /** Typing: the card makes room for the keyboard. */
   onTyping: (typing: boolean) => void;
 }
 
-export function DoorNumber({ at, added, onTyping }: Props) {
+export function DoorNumber({ at, on, added, onTyping }: Props) {
   const palette = useColors();
   const styles = useThemed(baseStyles);
   const [open, setOpen] = useState(false);
@@ -31,6 +33,7 @@ export function DoorNumber({ at, added, onTyping }: Props) {
   const ready = !!number && !!street && !busy;
 
   const start = async () => {
+    if (!on) return setNote("Only a permanent team can add numbers. See Session, Team.");
     setNote(null);
     setText("");
     setStreet(null);
@@ -89,7 +92,7 @@ export function DoorNumber({ at, added, onTyping }: Props) {
           accessibilityRole="button"
           onPress={() => void start()}
           hitSlop={10}
-          style={styles.link}
+          style={styles.add}
         >
           <Text style={styles.linkText}>Add number</Text>
         </Pressable>
@@ -155,12 +158,26 @@ export function DoorNumber({ at, added, onTyping }: Props) {
   );
 }
 
+/** From too far out to tap a building: the way in to one. */
+export function ZoomInToAdd({ onZoom }: { onZoom: () => void }) {
+  const styles = useThemed(baseStyles);
+  return (
+    <View style={styles.row}>
+      <Text style={styles.note}>To add a door number</Text>
+      <Pressable accessibilityRole="button" onPress={onZoom} hitSlop={10} style={styles.add}>
+        <Text style={styles.linkText}>Zoom in</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 const baseStyles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 40 },
   form: { gap: 4, marginTop: 4 },
   note: { flex: 1, color: colors.muted, fontFamily: fonts.body, fontSize: 13 },
   warn: { color: colors.amber, fontFamily: fonts.bodyMedium },
   link: { minHeight: 40, justifyContent: "center" },
+  add: { minHeight: 40, justifyContent: "center", borderColor: colors.blue, borderWidth: 1, borderRadius: 8, paddingHorizontal: 14 },
   linkText: { color: colors.blue, fontFamily: fonts.bodyMedium, fontSize: 15 },
   input: {
     flex: 1,
