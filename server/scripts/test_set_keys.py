@@ -5,6 +5,7 @@ a .p8 file, tools/apple-key-groups.sh, typed in, and read by Node as the same
 key. pytest server/scripts"""
 
 import base64
+import hashlib
 import os
 import shutil
 import subprocess
@@ -82,9 +83,15 @@ def test_sets_both_and_the_key_is_the_same_one(server):
 
 
 def test_catches_typing_mistakes(server):
-    _, typed = make_key(server)
-    wrong = ("1" if typed[0][0] != "1" else "2") + typed[0][1:]
-    swapped = typed[1]  # the second group typed as the first
+    # Two check digits miss 1 slip in 256 (the last 4 catch those), so use slips they don't miss.
+    def caught(group):
+        return hashlib.sha256(f"1:{group[:8]}".encode()).hexdigest()[:2] != group[-2:]
+
+    swapped = ""
+    while not (swapped and caught(swapped)):
+        _, typed = make_key(server)
+        swapped = typed[1]  # the second group typed as the first
+    wrong = next(w for w in (c + typed[0][1:] for c in "0123456789abcdef") if caught(w))
     r = run(server, ["short", PASSWORD, PASSWORD + "x", PASSWORD, PASSWORD, wrong, swapped,
                      *typed, "ABCDE1234", "ABCDE12345", "TEAM123456"])
     assert r.returncode == 0, r.stdout + r.stderr
