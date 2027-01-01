@@ -40,6 +40,8 @@ import {
   cameraFor,
   LABEL_LAYOUT,
   labelsNear,
+  mapBounds,
+  outsideArea,
   kmBetween,
   LABELS_MOVE_KM,
   labelPaint,
@@ -206,6 +208,14 @@ export function LiveMap({
   const pose = useGlide(snapTo ?? (fix ? { lng: fix.lng, lat: fix.lat, course: facing } : null));
   const position: LngLat | null = pose ? [pose.lng, pose.lat] : null;
 
+  const outside = outsideArea(pose);
+  // Straight to the area the app covers, which is a long drag from anywhere else.
+  const showArea = () => {
+    setFollowing(false);
+    // Once the map has let go of the phone's position.
+    setTimeout(() => void camera.current?.setStop({ center: region.defaultCentre, zoom: region.defaultZoom, pitch: 0, bearing: 0, duration: 0 }), 200);
+  };
+
   const lng = pose?.lng;
   const lat = pose?.lat;
   const course = pose?.course ?? null;
@@ -315,7 +325,7 @@ export function LiveMap({
         <Camera
           ref={camera}
           initialViewState={{ center: region.defaultCentre, zoom: region.defaultZoom }}
-          maxBounds={region.maxBounds}
+          maxBounds={mapBounds(outside)}
           {...followCamera}
         />
         <GeoJSONSource
@@ -535,6 +545,15 @@ export function LiveMap({
           style={({ pressed }) => [styles.recentre, { bottom: 16 + overlayBottom }, pressed && styles.pressed]}
         >
           <Text style={styles.recentreText}>Recentre</Text>
+        </Pressable>
+      )}
+      {following && outside && buildingTaps && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={showArea}
+          style={({ pressed }) => [styles.recentre, { bottom: 16 + overlayBottom }, pressed && styles.pressed]}
+        >
+          <Text style={styles.recentreText}>Show London</Text>
         </Pressable>
       )}
     </View>

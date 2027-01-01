@@ -32,6 +32,8 @@ import {
   LABEL_LAYOUT,
   labelPaint,
   labelsNear,
+  mapBounds,
+  outsideArea,
   kmBetween,
   LABELS_MOVE_KM,
   BLOCK_LABEL_FILTER,
@@ -198,10 +200,7 @@ export function LiveMap({
       style: firstStyle.current,
       center: at.fix ? [at.fix.lng, at.fix.lat] : region.defaultCentre,
       zoom: at.fix ? at.zoom : region.defaultZoom,
-      maxBounds: [
-        [region.maxBounds[0], region.maxBounds[1]],
-        [region.maxBounds[2], region.maxBounds[3]],
-      ],
+      maxBounds: mapBounds(outsideArea(at.fix)),
       // Added below, folded to its ⓘ button.
       attributionControl: false,
     });
@@ -649,6 +648,17 @@ export function LiveMap({
 
   // Where the vehicle is drawn: on the route while navigating (snapTo), else the GPS fix.
   const target: Pose | null = snapTo ?? (fix ? { lng: fix.lng, lat: fix.lat, course: facing } : null);
+  const outside = outsideArea(target);
+  // Before the glide's effects, which move the map to the phone.
+  useEffect(() => {
+    map.current?.setMaxBounds(mapBounds(outside));
+  }, [outside, loaded]);
+  // Straight to the area the app covers, which is a long drag from anywhere else.
+  const showArea = () => {
+    setFollowing(false);
+    cam.current.following = false;
+    map.current?.jumpTo({ center: region.defaultCentre, zoom: region.defaultZoom, pitch: 0, bearing: 0 });
+  };
   // The camera settings now, for the glide's frames.
   const cam = useRef({ following, zoom, view, lookAhead, rotates, overlayTop, overlayBottom });
   useEffect(() => {
@@ -748,6 +758,15 @@ export function LiveMap({
           style={({ pressed }) => [styles.recentre, { bottom: 16 + overlayBottom }, pressed && styles.pressed]}
         >
           <Text style={styles.recentreText}>Recentre</Text>
+        </Pressable>
+      )}
+      {following && outside && buildingTaps && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={showArea}
+          style={({ pressed }) => [styles.recentre, { bottom: 16 + overlayBottom }, pressed && styles.pressed]}
+        >
+          <Text style={styles.recentreText}>Show London</Text>
         </Pressable>
       )}
     </View>
