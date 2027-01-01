@@ -27,6 +27,7 @@ import { useLocation } from "../location/LocationProvider";
 import type { MessagePlace } from "../team/messages";
 import { placeNow } from "../team/placeNow";
 import { emerBlocked, emerHeadline, emerPlaceText, FRESHNESS_TEXT, SEARCH_RADII, type EmerState } from "../team/signals";
+import { emerSendText, ownEmerPill, type EmerSend } from "../team/emerSend";
 import { ALREADY_ASKING, locateRow } from "../team/locateRow";
 import { EMER_UNCONFIRMED, failedText, UnconfirmedError } from "../team/sendOnce";
 import { store } from "../storage/store";
@@ -43,6 +44,7 @@ import { useColors, useTextStyles } from "../textSize";
 import { Button } from "./Button";
 import { byLabel, whoLabel } from "../team/names";
 import { useNoTextSelect } from "./noSelect";
+import { useHold } from "./useHold";
 import { ago, useNow } from "./TeamSection";
 
 /** Opens Search with a route to a place (both routes, blue light too when it's on). */
@@ -88,50 +90,54 @@ export function Fold({ title, count, children }: { title: string; count: number;
 
 // ---------- Hold to send ----------
 
-/** A red button that sends only after being held for 2 seconds, so it can't go off in a pocket. */
-export function HoldToSend({ label, onSend, disabled }: { label: string; onSend: () => void; disabled?: boolean }) {
+const TOO_SOON = "Not sent: let go too soon. Hold until the bar is full.";
+
+/** A red button that sends only after being held for 2 seconds, so it can't go off in a pocket. `why`: what's missing while it's off. */
+export function HoldToSend({
+  label,
+  onSend,
+  disabled,
+  why,
+}: {
+  label: string;
+  onSend: () => void;
+  disabled?: boolean;
+  why?: string;
+}) {
   const styles = useTextStyles(baseStyles);
-  const progress = useState(() => new Animated.Value(0))[0];
-  const [holding, setHolding] = useState(false);
   const noSelect = useNoTextSelect();
-  const start = () => {
-    if (disabled) return;
-    setHolding(true);
-    Animated.timing(progress, { toValue: 1, duration: 2000, useNativeDriver: false }).start();
-  };
-  const stop = () => {
-    setHolding(false);
-    progress.stopAnimation();
-    progress.setValue(0);
-  };
+  const [said, setSaid] = useState<string | null>(null);
+  const { handlers, holding, width } = useHold({
+    start: () => setSaid(null),
+    held: () => (disabled ? setSaid(why ?? null) : onSend()),
+    early: () => setSaid(disabled ? (why ?? null) : TOO_SOON),
+    tap: () => setSaid(disabled ? (why ?? null) : TOO_SOON),
+  });
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: press and hold for 2 seconds`}
-      accessibilityState={{ disabled: !!disabled }}
-      onPressIn={start}
-      onPressOut={stop}
-      delayLongPress={2000}
-      onLongPress={() => {
-        stop();
-        if (!disabled) onSend();
-      }}
-      ref={noSelect}
-      style={[styles.hold, disabled && styles.disabled]}
-    >
-      <Animated.View
-        style={[styles.holdFill, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}
-      />
-      <Text style={styles.holdText} selectable={false}>
-        {holding ? "Keep holding…" : label}
-      </Text>
-    </Pressable>
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: press and hold for 2 seconds`}
+        accessibilityState={{ disabled: !!disabled }}
+        {...handlers}
+        ref={noSelect}
+        style={[styles.hold, disabled && styles.disabled]}
+      >
+        {!disabled && <Animated.View style={[styles.holdFill, { width }]} />}
+        <Text style={styles.holdText} selectable={false}>
+          {holding && !disabled ? "Keep holding…" : label}
+        </Text>
+      </Pressable>
+      {said && (
+        <Text style={styles.warn} accessibilityRole="alert">
+          {said}
+        </Text>
+      )}
+    </>
   );
 }
 
 // ---------- EMER on Session ----------
-
-const NO_POSITION_SENT = "EMER sent. Your position follows when there’s GPS.";
 
 export function EmerButton() {
   const styles = useTextStyles(baseStyles);
@@ -144,26 +150,21 @@ export function EmerButton() {
   // Gone once it no longer applies: a team joined, say.
   const quick = said?.blocked === blocked ? said.text : null;
   const noSelect = useNoTextSelect();
-  const progress = useState(() => new Animated.Value(0))[0];
-  const quickSend = async () => {
+  // How it went is shown over every screen (EmerSendBanner), from the moment it's held.
+  const quickSend = () => {
     if (blocked) return setQuick(`Not sent. ${blocked}.`);
-    try {
-      if (!fix) {
-        await team.raiseEmer({});
-        return setQuick(NO_POSITION_SENT);
-      }
-      await team.raiseEmer({ place: placeNow(fix.lat, fix.lng), lookUp: true, onCs: undefined, fixAt: fix.timestamp });
-      setQuick("EMER sent on your position.");
-    } catch (e) {
-      const trying = { text: (e as Error).message, blocked };
-      setSaid(trying);
-      // Still being tried: how it ended goes in its place, unless something else has.
-      if (e instanceof UnconfirmedError)
-        void e.outcome.then((arrived) =>
-          setSaid((s) => (s === trying ? { text: arrived ? "EMER sent." : `${EMER_UNCONFIRMED}.`, blocked } : s)),
-        );
-    }
+    void team
+      .raiseEmer(
+        fix ? { place: placeNow(fix.lat, fix.lng), lookUp: true, onCs: undefined, fixAt: fix.timestamp } : {},
+      )
+      .catch(() => {});
   };
+  const { handlers, holding, width } = useHold({
+    start: () => setSaid(null),
+    held: quickSend,
+    early: () => setQuick(blocked ? `Not sent. ${blocked}.` : TOO_SOON),
+    tap: () => (blocked ? setQuick(`Not sent. ${blocked}.`) : setOpen(true)),
+  });
   return (
     <View style={styles.emerWrap}>
       <Pressable
@@ -173,32 +174,20 @@ export function EmerButton() {
             ? `EMER. ${blocked}`
             : "EMER: send an emergency location to the team. Tap for choices; press and hold 2 seconds to send on your own position."
         }
-        onPress={() => (blocked ? setQuick(`Not sent. ${blocked}.`) : setOpen(true))}
-        onPressIn={() => Animated.timing(progress, { toValue: 1, duration: 2000, useNativeDriver: false }).start()}
-        onPressOut={() => {
-          progress.stopAnimation();
-          progress.setValue(0);
-        }}
-        delayLongPress={2000}
-        onLongPress={() => void quickSend()}
+        {...handlers}
         ref={noSelect}
         style={[styles.emerButton, blocked && styles.emerButtonOff]}
       >
-        <Animated.View
-          style={[
-            styles.holdFill,
-            { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
-          ]}
-        />
+        {!blocked && <Animated.View style={[styles.holdFill, { width }]} />}
         <Text style={[styles.emerTitle, blocked && styles.emerTextOff]} selectable={false}>
           EMER
         </Text>
         <Text style={[styles.emerSub, blocked && styles.emerSubOff]} selectable={false}>
-          {blocked ?? "Tap for choices · hold 2 s to send on you"}
+          {blocked ?? (holding ? "Keep holding…" : "Tap for choices · hold 2 s to send on you")}
         </Text>
       </Pressable>
       {quick && (
-        <Text style={blocked ? styles.warn : styles.status} accessibilityRole="alert">
+        <Text style={styles.warn} accessibilityRole="alert">
           {quick}
         </Text>
       )}
@@ -219,25 +208,21 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
   const [on, setOn] = useState<On>(place ? "place" : "me");
   const [who, setWho] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const [state, setState] = useState<{ status: "idle" | "sending" | "sent" | "error"; error?: string; note?: string }>({
-    status: "idle",
-  });
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const others = team.members.filter((m) => !m.me && m.callsign && m.callsign !== "No callsign");
   const picked = others.find((m) => m.memberId === who);
   const ready =
     !blocked &&
-    state.status !== "sending" &&
-    state.status !== "sent" &&
+    status !== "sending" &&
+    status !== "sent" &&
     (on === "me" || (on === "callsign" ? !!picked : !!place));
   const send = async () => {
-    setState({ status: "sending" });
+    setStatus("sending");
     try {
       if (on === "me" && fix) {
         await team.raiseEmer({ place: placeNow(fix.lat, fix.lng), lookUp: true, fixAt: fix.timestamp, text });
       } else if (on === "me") {
         await team.raiseEmer({ text });
-        // Left open: they need to read it.
-        return setState({ status: "sent", note: NO_POSITION_SENT });
       } else if (on === "callsign" && picked) {
         await team.raiseEmer({
           place: placeNow(picked.lat, picked.lng),
@@ -249,15 +234,13 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
       } else if (place) {
         await team.raiseEmer({ place, text });
       }
-      setState({ status: "sent" });
+      setStatus("sent");
+      // The banner carries on over the screen behind.
       setTimeout(onClose, 1500);
     } catch (e) {
-      const trying = { status: "error" as const, error: (e as Error).message };
-      setState(trying);
+      setStatus("error");
       if (e instanceof UnconfirmedError)
-        void e.outcome.then((arrived) =>
-          setState((s) => (s === trying ? (arrived ? { status: "sent" } : { status: "error", error: `${EMER_UNCONFIRMED}.` }) : s)),
-        );
+        void e.outcome.then((arrived) => arrived && setStatus((s) => (s === "error" ? "sent" : s)));
     }
   };
   const option = (id: On, title: string, meta: string, disabled = false) => (
@@ -323,17 +306,18 @@ export function EmerSheet({ place, onClose }: { place?: MessagePlace; onClose: (
             maxLength={140}
             style={styles.input}
           />
-          {state.status === "sent" ? (
-            <Text style={styles.sent}>{state.note ?? "EMER sent to the team."}</Text>
-          ) : (
+          {status !== "idle" && team.emerSend && <EmerSendBanner send={team.emerSend} />}
+          {status !== "sent" && (
             <HoldToSend
-              label={state.status === "sending" ? "Sending…" : "Hold 2 seconds to send EMER"}
+              label={status === "sending" ? "Sending…" : "Hold 2 seconds to send EMER"}
               onSend={() => void send()}
               disabled={!ready}
+              why={
+                status === "sending" ? undefined : blocked ? `${blocked}.` : on === "callsign" ? "Pick a callsign first." : undefined
+              }
             />
           )}
-          {state.error && <Text style={styles.warn}>{state.error}</Text>}
-          <Button label={state.status === "sent" ? "Close" : "Cancel"} onPress={onClose} />
+          <Button label={status === "sent" ? "Close" : "Cancel"} onPress={onClose} />
         </ScrollView>
       </View>
     </Modal>
@@ -684,6 +668,13 @@ export function TeamAlerts() {
     setReopened(null);
   };
   const live = team.emers[0];
+  // How your own EMER is going. Sent: put away by itself; the pill carries on.
+  const { emerSend, clearEmerSend } = team;
+  useEffect(() => {
+    if (emerSend?.state !== "sent") return;
+    const t = setTimeout(clearEmerSend, 10_000);
+    return () => clearTimeout(t);
+  }, [emerSend, clearEmerSend]);
 
   // The phone buzzes until the alert is answered.
   useEffect(() => {
@@ -846,8 +837,14 @@ export function TeamAlerts() {
         </Modal>
       )}
 
+      {/* Your own EMER: sending, sent or not, over every screen. */}
+      {emerSend && !alert && (
+        <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + 4 }]}>
+          <EmerSendBanner send={emerSend} onPress={emerSend.state === "sending" ? undefined : clearEmerSend} />
+        </View>
+      )}
       {/* While an EMER is live: a small red pill, below Search's box, that opens it again. */}
-      {live && !alert && (
+      {live && !alert && !emerSend && (
         // Left, below the header: clear of Sign off and the search box (UX19).
         <View pointerEvents="box-none" style={[styles.pillWrap, { top: insets.top + 68 }]}>
           <Pressable
@@ -857,15 +854,15 @@ export function TeamAlerts() {
             style={styles.emerBar}
           >
             <Text style={styles.emerBarText} numberOfLines={1}>
-              ● EMER {live.who}
+              ● {live.emer.mine && !live.emer.onCs ? ownEmerPill(live) : `EMER ${live.who}`}
               {team.emers.length > 1 ? ` +${team.emers.length - 1}` : ""} ›
             </Text>
           </Pressable>
         </View>
       )}
-      {/* Toasts sit below the EMER pill when one is live, so they never hide it (UX19). */}
-      <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + (live && !alert ? 120 : 4) }]}>
-        {notice && (
+      {/* Toasts sit below the EMER pill or banner, so they never hide it (UX19). */}
+      <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + ((live || emerSend) && !alert ? 120 : 4) }]}>
+        {notice && !(emerSend && SAID_BY_BANNER.has(notice.text)) && (
           <Pressable accessibilityRole="alert" onPress={() => team.dismissNotice(notice.id)} style={styles.toast}>
             <Text style={styles.toastText}>{notice.text}</Text>
             {notice.kind === "located" && (
@@ -925,8 +922,46 @@ export function TeamAlerts() {
   );
 }
 
-/** Red, flashing darker and lighter, behind the EMER alert. */
-function FlashingBackground({ children }: { children: React.ReactNode }) {
+/** The notices that say what the banner is saying. */
+const SAID_BY_BANNER: ReadonlySet<string> = new Set(["EMER sent", EMER_UNCONFIRMED]);
+
+const SEND_COLOURS: Record<EmerSend["state"], [string, string]> = {
+  sending: ["#5a1010", "#5a1010"],
+  trying: ["#8a4b00", "#8a4b00"],
+  failed: ["#8a4b00", "#8a4b00"],
+  // Green and flashing only once it has really gone.
+  sent: ["#0b6b3a", "#12a35a"],
+};
+
+/** "EMER – SENT", flashing, or that it's still sending or hasn't gone. Tap to put it away. */
+function EmerSendBanner({ send, onPress }: { send: EmerSend; onPress?: () => void }) {
+  const styles = useTextStyles(baseStyles);
+  const team = useTeam();
+  const others = team.contacts.filter((c) => !c.me && !c.signedOff).length;
+  const { title, detail } = emerSendText(send, others);
+  const flash = useFlash();
+  return (
+    <Pressable
+      accessibilityRole="alert"
+      accessibilityLiveRegion="assertive"
+      accessibilityLabel={`${title}. ${detail}`}
+      onPress={onPress}
+    >
+      <Animated.View
+        style={[
+          styles.sendBanner,
+          { backgroundColor: flash.interpolate({ inputRange: [0, 1], outputRange: SEND_COLOURS[send.state] }) },
+        ]}
+      >
+        <Text style={styles.sendTitle}>{title}</Text>
+        <Text style={styles.sendDetail}>{detail}</Text>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+/** 0 to 1 and back, once a second. */
+function useFlash() {
   const v = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     const loop = Animated.loop(
@@ -938,6 +973,12 @@ function FlashingBackground({ children }: { children: React.ReactNode }) {
     loop.start();
     return () => loop.stop();
   }, [v]);
+  return v;
+}
+
+/** Red, flashing darker and lighter, behind the EMER alert. */
+function FlashingBackground({ children }: { children: React.ReactNode }) {
+  const v = useFlash();
   const bg = v.interpolate({ inputRange: [0, 1], outputRange: ["#3a0808", "#8a1010"] });
   return <Animated.View style={{ flex: 1, backgroundColor: bg }}>{children}</Animated.View>;
 }
@@ -955,9 +996,7 @@ const baseStyles = StyleSheet.create({
   metaLight: { color: "#ffd6d3", fontFamily: fonts.body, fontSize: 15 },
   small: { color: colors.muted, fontFamily: fonts.body, fontSize: 12 },
   // How a send went: read at a glance, so as big as the rest of the card (Josh, 30 Dec 2026).
-  status: { color: colors.fg, fontFamily: fonts.bodyMedium, fontSize: 17, lineHeight: 23 },
   warn: { color: colors.amber, fontFamily: fonts.bodyMedium, fontSize: 17, lineHeight: 23 },
-  sent: { color: colors.ok, fontFamily: fonts.bodySemiBold, fontSize: 16 },
   row: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 },
   rowText: { flex: 1, minWidth: 0 },
   callsign: { color: colors.fg, fontFamily: fonts.bodySemiBold, fontSize: 16 },
@@ -1056,6 +1095,19 @@ const baseStyles = StyleSheet.create({
   },
   alertSecondaryText: { color: "#ffffff", fontFamily: fonts.displaySemiBold, fontSize: 16 },
   overlay: { position: "absolute", left: 12, right: 12, gap: 8 },
+  sendBanner: {
+    minHeight: 76,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: "#ffffff",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 2,
+  },
+  sendTitle: { color: "#ffffff", fontFamily: fonts.displayBold, fontSize: 24, letterSpacing: 2, textAlign: "center" },
+  sendDetail: { color: "#ffffff", fontFamily: fonts.bodyMedium, fontSize: 16, textAlign: "center" },
   pillWrap: { position: "absolute", right: 12, left: 12, alignItems: "flex-start" },
   emerBar: {
     minHeight: 44,

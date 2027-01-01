@@ -511,11 +511,18 @@ export function LiveMap({
     });
     m.on("contextmenu", pressAt);
     let pressTimer: ReturnType<typeof setTimeout> | undefined;
+    let pressFrom: maplibregl.Point | undefined;
     m.on("touchstart", (e) => {
       if (e.originalEvent.touches.length !== 1) return;
+      pressFrom = e.point;
+      clearTimeout(pressTimer);
       pressTimer = setTimeout(() => pressAt(e as unknown as maplibregl.MapMouseEvent), 600);
     });
-    for (const cancel of ["touchend", "touchmove", "touchcancel"] as const) {
+    // A thumb held still rolls a few pixels: only a real drag ends the hold (1 Jan 2027).
+    m.on("touchmove", (e) => {
+      if (e.originalEvent.touches.length !== 1 || !pressFrom || e.point.dist(pressFrom) > 10) clearTimeout(pressTimer);
+    });
+    for (const cancel of ["touchend", "touchcancel"] as const) {
       m.on(cancel, () => clearTimeout(pressTimer));
     }
     map.current = m;

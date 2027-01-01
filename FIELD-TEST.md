@@ -44,6 +44,7 @@ Sign on in a team with a second phone, start directions, then lock the screen. "
 - [ ] Lock the phone while a direction is being said: it finishes. Unlock: nothing old is said.
 - [ ] Miss a turn with the screen locked: "Re-routing", then directions for the new route.
 - [ ] Send an EMER from the second phone: three beeps, the whole callsign, "needs urgent assistance", within a few seconds. Directions carry on afterwards.
+- [ ] Hold EMER for 2 seconds ten times, rolling and sliding your thumb a little as you do: a buzz, then "EMER – SENT" every time. Let go after 1 second: "Not sent: let go too soon".
 - [ ] End directions but stay signed on ("BlueRoute: on duty" showing), lock, and send another EMER: the same.
 - [ ] Repeat one direction and one EMER with the phone on vibrate, and with music playing.
 - [ ] Lose signal for a minute with the screen locked: directions carry on, and team messages come through once it's back.

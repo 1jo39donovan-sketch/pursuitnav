@@ -31,6 +31,7 @@ import {
   type TeamPhone,
 } from "./codeChange";
 import { keepLinked } from "./instantLink";
+import { reportSend, type EmerSend } from "./emerSend";
 import { useDutyService } from "../location/drivingService";
 import { everyWithFixes, onTick, pauseWithFixes, stayAwake } from "../location/fixClock";
 import { deliverOnce, EMER_UNCONFIRMED, failedText, newRequestId, PENDING_MS, sendThenAddress, settlePending, UnconfirmedError, type PendingAction } from "./sendOnce";
@@ -233,6 +234,9 @@ interface TeamValue extends StandingActions {
   /** Sent at once. `lookUp`: the place is a bare position, so its address follows as an update. */
   /** Without a place: sent at once, and this phone's position follows when it has one. */
   raiseEmer: (e: { place?: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) => Promise<void>;
+  /** How the EMER last raised here is going, until it's put away. */
+  emerSend: EmerSend | null;
+  clearEmerSend: () => void;
   standDown: (emerId: string) => Promise<void>;
   respond: (emerId: string) => Promise<void>;
   /** EMERs this phone has seen and acknowledged (the alert is put away). */
@@ -373,6 +377,13 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     (text: string) => setNotices((n) => [{ id: `note:${newRequestId()}`, text, at: Date.now(), kind: "info" }, ...n]),
     [],
   );
+  const [emerSend, setEmerSend] = useState<EmerSend | null>(null);
+  // The newest raise is the one shown.
+  const emerSendNo = useRef(0);
+  const clearEmerSend = useCallback(() => {
+    emerSendNo.current++;
+    setEmerSend(null);
+  }, []);
   // EMER alerts put away, kept on the phone: a reload or restart doesn't sound one again.
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => loadIds("emerSeen"));
   useEffect(() => saveIds("emerSeen", acknowledged), [acknowledged]);
@@ -578,6 +589,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setSignals([]);
     setMyTrack([]);
     setContacts([]);
+    clearEmerSend();
     setDismissed(new Set());
     announced.current = new Set();
     store.setSetting(ANNOUNCED_KEY, "");
@@ -599,7 +611,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setTeamEnded(false);
     setStatus("connecting");
     setCode(normalised);
-  }, [waitForPosition, setEarlier, letDoze]);
+  }, [waitForPosition, setEarlier, letDoze, clearEmerSend]);
   // The team has a new code: this phone carries on in it as it was (same
   // member, messages, end time), and shares again at once with the new code.
   const follow = useCallback(
@@ -721,6 +733,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setSignals([]);
     setMyTrack([]);
     setNotices([]);
+    clearEmerSend();
     setDismissed(new Set());
     setAcknowledged(new Set());
     setDeclined(new Set());
@@ -733,7 +746,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     setExpiresAt(null);
     setStatus("off");
     setCode(null);
-  }, [waitForPosition, setEarlier, letDoze]);
+  }, [waitForPosition, setEarlier, letDoze, clearEmerSend]);
   const leave = useCallback(() => {
     if (code) void deleteMember(teamKeys(code).teamId, me.current.memberId, me.current.token);
     setTeamEnded(false);
@@ -1346,7 +1359,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     },
     [sendSignal],
   );
-  const raiseEmer = useCallback(
+  const postEmer = useCallback(
     async (e: { place?: MessagePlace; lookUp?: boolean; onCs?: string; fixAt?: number; text?: string }) => {
       const text = e.text?.trim() ? { text: e.text.trim().slice(0, 140) } : {};
       // This one replaces it (liveEmers): one per person.
@@ -1371,6 +1384,19 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       }
     },
     [sendAtPosition, sendSignal, waitForPosition],
+  );
+  const raiseEmer = useCallback(
+    (e: Parameters<typeof postEmer>[0]) => {
+      const no = ++emerSendNo.current;
+      return reportSend(
+        () => postEmer(e),
+        (s) => {
+          if (no === emerSendNo.current) setEmerSend(s);
+        },
+        !e.place,
+      );
+    },
+    [postEmer],
   );
   // The first position after an EMER that went without one.
   useEffect(() => {
@@ -1414,6 +1440,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       const w = needsPosition.current;
       const held = w && emer?.mine && emer.rid === w.rid ? w : null;
       if (held) waitForPosition(null);
+      if (emer?.mine) clearEmerSend();
       try {
         await sendSignal({ sig: "emer-end", ref });
       } catch (err) {
@@ -1421,7 +1448,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    [sendSignal, signals, waitForPosition],
+    [sendSignal, signals, waitForPosition, clearEmerSend],
   );
   const respond = useCallback((ref: string) => sendSignal({ sig: "responding", ref }), [sendSignal]);
   const acknowledge = useCallback((id: string) => setAcknowledged((a) => new Set(a).add(id)), []);
@@ -1594,6 +1621,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       notify,
       emers,
       raiseEmer,
+      emerSend,
+      clearEmerSend,
       standDown,
       respond,
       acknowledged: seenEmers,
@@ -1683,6 +1712,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       notify,
       emers,
       raiseEmer,
+      emerSend,
+      clearEmerSend,
       standDown,
       respond,
       seenEmers,
