@@ -668,6 +668,8 @@ export default function SearchScreen() {
     return out;
   }, [entries]);
 
+  const hint = !destination && !showResults && !tapped && recent.length === 0 && !(navigation.resumable && !navigation.active);
+  const [hintHeight, setHintHeight] = useState(0);
   // A colleague tapped on the map: their card, with when and how well they were last placed.
   const [mateId, setMateId] = useState<string | null>(null);
   const mate = mateId ? (teamMembers.find((m) => m.memberId === mateId) ?? null) : null;
@@ -689,7 +691,8 @@ export default function SearchScreen() {
             setWhereOpen(true);
           }}
           overlayTop={topSpace}
-          overlayBottom={destination ? 18 : 0}
+          // Clear of the hint, which covered Recentre.
+          overlayBottom={destination ? 18 : hint ? hintHeight + 4 : 0}
           team={teamMap}
           view={mapView}
           viewControl
@@ -911,8 +914,8 @@ export default function SearchScreen() {
             ))}
           </View>
         )}
-        {!destination && !showResults && !tapped && recent.length === 0 && !(navigation.resumable && !navigation.active) && (
-          <View style={styles.hint} pointerEvents="none">
+        {hint && (
+          <View style={styles.hint} pointerEvents="none" onLayout={(e) => setHintHeight(Math.round(e.nativeEvent.layout.height))}>
             <Text style={styles.hintText}>Type an address above, or press and hold on the map.</Text>
           </View>
         )}

@@ -32,7 +32,6 @@ import {
   LABEL_LAYOUT,
   labelPaint,
   labelsNear,
-  mapBounds,
   outsideArea,
   kmBetween,
   LABELS_MOVE_KM,
@@ -200,7 +199,8 @@ export function LiveMap({
       style: firstStyle.current,
       center: at.fix ? [at.fix.lng, at.fix.lat] : region.defaultCentre,
       zoom: at.fix ? at.zoom : region.defaultZoom,
-      maxBounds: mapBounds(outsideArea(at.fix)),
+      // No box for a browser outside the area: this library fails on one the size of the world.
+      maxBounds: outsideArea(at.fix) ? undefined : region.maxBounds,
       // Added below, folded to its ⓘ button.
       attributionControl: false,
     });
@@ -651,7 +651,7 @@ export function LiveMap({
   const outside = outsideArea(target);
   // Before the glide's effects, which move the map to the phone.
   useEffect(() => {
-    map.current?.setMaxBounds(mapBounds(outside));
+    map.current?.setMaxBounds(outside ? null : region.maxBounds);
   }, [outside, loaded]);
   // Straight to the area the app covers, which is a long drag from anywhere else.
   const showArea = () => {
