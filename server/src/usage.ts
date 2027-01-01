@@ -512,6 +512,17 @@ export class UsageStore {
       .run(today, thisWeek);
   }
 
+  /** The first day anything was counted, or null. */
+  firstDay(): string | null {
+    const { day } = this.db
+      .prepare(
+        `SELECT MIN(day) AS day FROM (SELECT MIN(day) AS day FROM counts UNION ALL SELECT MIN(day) FROM seen_day
+           UNION ALL SELECT MIN(period) FROM uniques WHERE kind = 'day')`,
+      )
+      .get() as { day: string | null };
+    return day;
+  }
+
   /** Counts for the last `days` days (today included), newest first, and the weeks they fall in. */
   stats(days = 30): Stats {
     this.rollup();
