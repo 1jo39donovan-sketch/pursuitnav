@@ -1,7 +1,8 @@
 // A button that's pressed and held (EMER) must not turn into "select this
 // text" on a phone's browser: iOS Safari did, and cancelled the hold (Josh's
 // iPhone, 4 Dec). On the web this switches off text selection, the
-// long-press menu and the callout for the element; elsewhere it does nothing.
+// long-press menu and the callout for the element, and scrolling the page with
+// a thumb that's holding it; elsewhere it does nothing.
 import { useCallback } from "react";
 import { Platform } from "react-native";
 
@@ -15,7 +16,7 @@ export function useNoTextSelect(): (node: unknown) => void {
     s.userSelect = "none";
     s.webkitUserSelect = "none";
     s.webkitTouchCallout = "none";
-    s.touchAction = "manipulation";
+    s.touchAction = "none";
     el.addEventListener("contextmenu", block);
     el.addEventListener("selectstart", block);
   }, []);
