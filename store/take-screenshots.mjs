@@ -57,8 +57,11 @@ async function newPage(browser, device, callsign) {
   // The Driving Focus tip already seen, so it isn't in the navigation shot.
   // The app reads its settings at start, so set it and reload.
   // The Pursuit shot switches the demo drive on, and the shots after it show
-  // it on ("Demo drive: On" in Account). Without that shot, start with it on.
-  const demoOn = !wanted(`${device.name}-5-pursuit`);
+  // it on ("Demo drive: On" in Account). Without that shot, start with it on,
+  // but not for the shots before it: the demo's position replaces theirs.
+  const demoOn =
+    !wanted(`${device.name}-5-pursuit`) &&
+    !["1-search", "3-routes", "4-navigate"].some((file) => wanted(`${device.name}-${file}`));
   await page.evaluate((demoOn) => {
     const s = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}");
     if (demoOn) s.demoDrive = "1";
