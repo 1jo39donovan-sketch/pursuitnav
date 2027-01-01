@@ -283,6 +283,19 @@ export const ARRIVE_TYPES = new Set([4, 5, 6]);
  */
 export const LOCATE_CUTOFF_M = 75;
 
+const LONDON = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/London", dateStyle: "short", timeStyle: "short" });
+
+/**
+ * The time in London as Valhalla wants it, "2027-01-01T14:05". For restriction
+ * checks, which ask about this moment (its "invariant" time, type 3): with
+ * "leave now" a check with no way through, the usual sign of a restriction,
+ * searched the whole map one way for about a second. This way it searches from
+ * both ends and gives up several times sooner (1 Jan 2027).
+ */
+export function londonTime(now = new Date()): string {
+  return LONDON.format(now).replace(" ", "T");
+}
+
 export class ValhallaClient implements Router, Matcher {
   private readonly lanes: Lanes;
 
@@ -330,7 +343,7 @@ export class ValhallaClient implements Router, Matcher {
       costing: req.costing.costing,
       costing_options: { [req.costing.costing]: req.costing.options },
       // Leave now: time-limited restrictions apply as they do right now.
-      ...(req.anyTime ? {} : { date_time: { type: 0 } }),
+      ...(req.anyTime ? {} : { date_time: req.distanceOnly ? { type: 3, value: londonTime() } : { type: 0 } }),
       directions_options: req.distanceOnly
         ? { directions_type: "none" }
         : { units: "kilometers", language: "en-GB" },
