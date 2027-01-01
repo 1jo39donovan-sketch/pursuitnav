@@ -63,6 +63,9 @@ async function newPage(browser, device, callsign) {
     const s = JSON.parse(localStorage.getItem("blueroute:settings") ?? "{}");
     if (demoOn) s.demoDrive = "1";
     s.focusTipSeen = "1";
+    // Not counted as a real user, which also keeps the one-time question about
+    // counts off the Session shot.
+    s.usageOff = "1";
     // Always the dark look (the brand's): by default it follows the sun, so
     // runs in the day and in the evening didn't match.
     s.dayNight = "dark";
@@ -320,6 +323,7 @@ for (const device of DEVICES) {
     }
     if (await seen(start)) {
       await start.click();
+      await page.getByText("Start 12-hour team", exact()).last().click();
       await page.waitForTimeout(4000);
     }
     const code = (await page.getByLabel(/^Team code /).last().getAttribute("aria-label")).replace("Team code ", "");
@@ -327,8 +331,8 @@ for (const device of DEVICES) {
     try {
     await tab(desk, "Session");
     await desk.getByText("Team", exact()).last().click();
-    await desk.getByText("Join with a code", exact()).last().click();
-    await desk.getByPlaceholder("Paste the code or the whole message").last().fill(code);
+    await desk.getByText("Join", exact()).last().click();
+    await desk.getByPlaceholder("Paste the code, invite or whole message").last().fill(code);
     await desk.getByText("Join", exact()).last().click();
     await desk.waitForTimeout(18_000);
     await tab(desk, "Search");

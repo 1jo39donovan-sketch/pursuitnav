@@ -1,17 +1,13 @@
 # Getting BlueRoute onto the App Store and Google Play
 
-Plan written 10 October 2026. Listing, reviewer notes, forms and launch checklist updated 6 December 2026 to the generic listing Josh approved (people who work in or respond to emergency situations).
+Plan written 10 October 2026. Listing, reviewer notes, forms and launch checklist updated 6 December 2026 to the generic listing Josh approved (people who work in or respond to emergency situations). Checked again on 1 January 2027 against the app, the stores' current rules and the accounts: start at "Before you submit: checklist".
 
-## What's realistic in 14 days
+## How long it takes
 
-| | By day 14 | Public listing |
+| | First | Public listing |
 |---|---|---|
-| **iPhone** | On the **App Store**, if Apple's review passes first or second time. **TestFlight** (a public invite link, up to 10,000 people) is the fallback and usually works within days 4–6. | Same thing. |
-| **Android** | On **Google Play as a closed test**: testers tap an invite link, join, and install from the Play Store like any app. Updates come through Play. | **Unconfirmed.** Google's Help states the rule (a closed test with **at least 12 testers for 14 days in a row**, then a review of up to about 7 days) only for personal accounts created after 13 November 2023: https://support.google.com/googleplay/android-developer/answer/14151465. Whether it applies to OPSVALE's organisation account is unconfirmed until Play Console shows whether Production is already open. Plan for it anyway (about **day 20–25**). |
-
-Testers get the app through the stores in time on both platforms. If the tester rule applies, only the public Play listing comes later, and the closed test the testers join is what unlocks it. Start it early, and get 12 or more testers to join on day one.
-
-Check the current rules when you sign up. Google's tester rule has changed before: it was 20 testers, then 12.
+| **iPhone** | On **TestFlight** since 24 December 2026. | **App Store**: Apple reviews the version you submit. Allow for a rejection and a second try. |
+| **Android** | **Google Play internal test** (up to 100 testers), once OPSVALE's Play account is verified. | **Google Play production.** Google's rule of 12 testers for 14 days is stated only for *personal* accounts created after 13 November 2023 (https://support.google.com/googleplay/android-developer/answer/14151465). OPSVALE's will be an organisation account, and the page doesn't mention those, so look in Play Console for whether Production is open before planning round it. |
 
 ## Costs
 
@@ -70,13 +66,18 @@ After this, **Actions → Store builds** (platform `ios`, send to stores ticked)
 
 **Build numbers** are kept by Expo (`appVersionSource: remote`, `autoIncrement`), not by `ios.buildNumber` in app.json. Version stays 1.0.0 until it's changed in app.json.
 
-**Export compliance.** The app declares `ITSAppUsesNonExemptEncryption`. Team sessions seal positions and messages with XChaCha20-Poly1305 (a standard, published algorithm) as well as HTTPS, so whether the declaration should say `true` is an open question for Josh (14 Dec 2026). Settle it before App Store review, and answer App Store Connect's encryption questions to match.
+**Export compliance.** The app declares `ITSAppUsesNonExemptEncryption`. Team sessions seal positions and messages with XChaCha20-Poly1305 (a standard, published algorithm) as well as HTTPS, and that code is the app's own library, not iOS's. Apple's table (https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/, read 1 January 2027) asks for one document in that case, a French encryption declaration, and only if the app is sold in France. So: **make the app available in the United Kingdom only**, and no document is needed. Still to settle before App Store review: whether `ITSAppUsesNonExemptEncryption` should be `true`, so that App Store Connect asks its encryption questions and they can be answered as above. Changing it needs a new iPhone build, so do it with the next one.
 
 **Motion text.** The app never asks for motion and fitness data, but the location library (expo-location) contains code that can, so Apple refuses any build without an `NSMotionUsageDescription` (error 90683, which stopped build 1.0.0 (6) on 24 Dec 2026). The text, set in app.json, says BlueRoute doesn't use it. iPhone users never see it, because the app never asks. Nothing changes in the privacy answers.
 
 ### Google
 
-1. Sign up at [play.google.com/console](https://play.google.com/console) with a **personal** account and pay the US$25. Identity verification can take a few days, so start on day 1.
+1. Sign up at [play.google.com/console](https://play.google.com/console) as an **organisation** and pay the US$25. Use a Google account that belongs to the company. Google's list of what it needs: https://support.google.com/googleplay/android-developer/answer/13628312. Have ready:
+   - OPSVALE LTD's D-U-N-S number. The name and address in the Google payments profile must match Dun & Bradstreet's record exactly.
+   - The website (https://opsvale.co.uk), and contact and developer email addresses that can receive a code.
+   - A phone number for the company. **The developer phone number, legal name, address and D-U-N-S number are shown publicly on Google Play**, so don't use a personal number.
+
+   Verification can take several days.
 2. **Create app**: name BlueRoute, English (UK), App, Free.
 3. Work through **Dashboard → Set up your app**, using the answers in "Store listing" and "Privacy answers" below.
 4. **Service account** (lets GitHub upload builds):
@@ -88,6 +89,8 @@ After this, **Actions → Store builds** (platform `ios`, send to stores ticked)
    1. In GitHub, run **Actions → Store builds** with platform **android** and **send to stores** unticked.
    2. Download the `.aab` file from the build on expo.dev.
    3. In Play Console, go to **Test and release → Testing → Closed testing**, create a track (the default "Closed testing - Alpha"), add testers (a Google Group or a list of email addresses), upload the `.aab`, and **send it for review**.
+
+   The first Android store build also makes the upload key, which Expo keeps. Google makes and keeps the key that phones see. Google then runs the app on real phones of its own and lists any crashes under **Pre-launch report**: read it before going further.
 6. Copy the **join link** from the closed test's Testers tab. That link is what you send testers.
 
 After this, **Store builds** uploads every new Android version to the closed test by itself. Leave **release status** on *draft* and press **Send for review** in Play Console, until Google has approved the first release. After that, choose *completed* and the release goes out with no further steps.
@@ -189,6 +192,17 @@ navigation,satnav,route planner,bus lane,bus gate,postcode,address,callsign,purs
 >
 > Map and place data © OpenStreetMap contributors. Contains OS data © Crown copyright and database right. Powered by TfL Open Data. Powered by National Highways' Transport Data Feeds. Satellite imagery: Esri, Maxar, Earthstar Geographics.
 
+### Proposed changes to the description (not approved yet)
+
+Checked on 1 January 2027. Two lines no longer fit. Josh approved the text above word for word, so these wait for his yes.
+
+| Now | Proposed | Why |
+|---|---|---|
+| "Still being field-tested. Don't rely on it for real jobs until testing is complete." | Take it out, once testing is complete | Apple's guideline 2.2: betas "don't belong on the App Store". If the line is still true, the app isn't ready to submit |
+| "see each other on the map while the app is open" | "see each other on the map while you're signed on" | Since December, sharing carries on with the screen locked while signed on |
+
+The terms (section 7), the first-launch terms screen and the reviewer notes also call EMER, Locate and area searches "in development", which has the same problem with guideline 2.2. Changing the terms asks every user to agree again, so do it once, in the version that's submitted.
+
 ### Notes for the reviewers (Apple "App Review Information"; Google "App access")
 
 Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes**. Google: choose **All functionality is available without any access restrictions**, then paste the same text into **Instructions** anyway so the reviewer knows about Demo drive.
@@ -227,7 +241,9 @@ Apple: no sign-in needed, so leave the demo account blank. Paste this in **Notes
 **Apple**
 
 - **Age rating** (questionnaire): answer **None / No** to every question except messaging. Team messages (16 Nov 2026) let people in the same team send each other short notes and places, so answer **Yes** to "messaging and chat" (and user-generated content if the form asks it separately). Unrestricted web access: **No**. Check the result Apple shows; it may move above 4+, which is fine for an 18+ audience.
-- **Encryption** (export compliance): already answered in the app (`ITSAppUsesNonExemptEncryption: false`), so App Store Connect won't ask. The app uses HTTPS and, for team sessions, standard published ciphers to protect users' own data; nothing proprietary. If Apple does ask, say it uses only standard encryption and no proprietary algorithms.
+- **Encryption** (export compliance): see "Export compliance" above. If App Store Connect asks: the app uses standard published algorithms, as well as those in iOS, nothing proprietary, and isn't available in France.
+- **Availability**: **United Kingdom only**. The map covers parts of England.
+- **Trader status** (EU Digital Services Act): Apple asks for this even if the app isn't available in the EU. Its help page says an app distributed only outside the EU isn't acting as a trader on the App Store (https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/). Josh answers it, as it's a declaration for the company.
 - **Content rights**: "Does your app contain, show, or access third-party content?" **Yes**, and confirm you have the rights: OpenStreetMap (ODbL), Ordnance Survey OpenData (Open Government Licence) TfL open data and National Highways' Transport Data Feeds (their terms, based on OGL v2.0; credited in the app).
 - **Advertising identifier (IDFA)**: **No**.
 
@@ -279,6 +295,8 @@ What leaves the phone, checked against the code on 26 November 2026:
 | Permanent teams: a random member ID, which team it's in, admin or not, the day last used | BlueRoute server | Until the user leaves, or 90 days unused | **Collected** (User ID), not linked: update Apple's and Google's forms before the release that has it |
 | Permanent teams: the team's name and callsigns | Other team members, through the server | Sealed, as above | Not collected: end-to-end encrypted, the server can't read it |
 | Team messages: a place, a caution, a note | Other team members, through the server | Sealed, in memory, 12 hours at most | Not collected: end-to-end encrypted, the server can't read it |
+| Apple's push token (iPhone, signed on in a team, for EMER alerts) | BlueRoute server, then Apple | With the phone's place in the team, until sign-off, leaving or the team's end | **Collected** (Device ID), not linked |
+| Door numbers added in a permanent team | Other team members, through the server | Sealed, until someone takes the number off or the team ends. The building's position is checked against the map and not kept | Not collected: end-to-end encrypted, the server can't read it |
 | Learning: per-road timings | BlueRoute server | Totals per road | **Not yet**: switched off on the server (`LEARNING` not set). See below |
 | Map tiles: which part of the map is shown (so roughly where), and the phone's IP address | OpenFreeMap, a free public map service (not under contract to us) | OpenFreeMap's own policy | **Shared** (Approximate location), to be safe: see Google below. Not if the map is served from the BlueRoute server instead |
 | Report a problem (Account): text typed, its kind, app version, phone type, last error code | BlueRoute server | Up to 90 days | **Collected** (Customer Support / Other user-generated content), not linked: update Apple's and Google's forms before the release that has it |
@@ -287,11 +305,12 @@ What leaves the phone, checked against the code on 26 November 2026:
 
 ### Apple: App Privacy
 
-**Data collection**: "Yes, we collect data from this app". Then tick these six, and for each answer **Linked to the user's identity: No** and **Used for tracking: No**:
+**Data collection**: "Yes, we collect data from this app". Then tick these seven, and for each answer **Linked to the user's identity: No** and **Used for tracking: No**:
 
 | Data type | Purposes |
 |---|---|
 | **Identifiers → Device ID** | Analytics, App Functionality |
+| **Identifiers → User ID** (the random member ID of a permanent team) | App Functionality |
 | **Usage Data → Product Interaction** | Analytics |
 | **Diagnostics → Other Diagnostic Data** | Analytics |
 | **Search History** | App Functionality |
@@ -300,7 +319,7 @@ What leaves the phone, checked against the code on 26 November 2026:
 
 Tick **Location → Coarse Location** too (App Functionality; not linked; not tracking), to be safe: the map tiles come straight from OpenFreeMap, which sees which part of the map is shown (see the table). Don't tick Precise Location: positions are only processed in real time to answer each request and aren't kept, which Apple doesn't count as collection, and team-session positions are end-to-end encrypted so neither you nor the server can read them.
 
-The label will then say **"Data Not Linked to You"** with those six, and nothing under "Data Used to Track You".
+The label will then say **"Data Not Linked to You"** with those seven, and nothing under "Data Used to Track You".
 
 ### Google: Data safety
 
@@ -322,6 +341,7 @@ The label will then say **"Data Not Linked to You"** with those six, and nothing
 | **App info and performance → Diagnostics** | Collected, not shared | No | Required | Analytics |
 | **App activity → Other user-generated content** (problem reports) | Collected, not shared | No | Optional | App functionality |
 | **Device or other IDs** | Collected, not shared | No | Required | Analytics |
+| **Personal info → User IDs** (the random member ID of a permanent team) | Collected, not shared | No | Optional | App functionality |
 
 "Not shared" is right for the rest: Ordnance Survey and Expo act for us as service providers, which Google doesn't count as sharing. Approximate location is marked shared because the map tiles come straight from OpenFreeMap, a free public service with no agreement with us: it sees which part of the map is shown and the phone's IP address (the privacy page says so). Team-session data is end-to-end encrypted, which Google doesn't count as collected.
 
@@ -333,43 +353,54 @@ The label will then say **"Data Not Linked to You"** with those six, and nothing
 
 ## Before you submit: checklist
 
-Everything here must be done before **Submit for Review** on either store. Status as of 16 November 2026.
+Status on 1 January 2027. Everything in the first two tables must be done before **Submit for Review**.
+
+### Both stores
 
 | # | Item | Who | Status |
 |---|---|---|---|
-| 1 | **G1:** see a blue-light route work on your own phone, on the native Android build | Josh | Not done |
-| 2 | Real drive on the Android build: spoken directions keep going with the screen locked; the log is still there after closing and reopening the app | Josh | Not done |
-| 3 | Record the short Play foreground-service video: start a route, lock the screen, show the "directions on" notification and directions carrying on, and the same for Pursuit | Josh | Done (6 Dec 2026; on the company Google Drive) |
-| 4 | iPhone (browser version for now): spoken directions with the silent switch on; download a Premium voice | Josh | Not done |
-| 5 | Open **organisation** accounts in the name of OPSVALE LTD (company 17605107, formed November 2026): ask Dun & Bradstreet for its free D-U-N-S number first (Apple needs it; it can take one to two weeks). Both store accounts are OPSVALE's, so BlueRoute and every later app publish as OPSVALE LTD | Josh | Ready: start with the D-U-N-S number |
-| 6 | Store name: plain "BlueRoute" (decided 6 Dec 2026) | Josh | Done |
-| 7 | Set the GitHub variable `CONTACT_EMAIL` to `support@bluerouteapp.com` and redeploy so the privacy and support pages show it | Josh | Open |
-| 8 | Confirm the Kent and Essex area groupings and council codes | Josh | Open |
-| 9 | Run the **Store screenshots** workflow on the commit you'll submit, and check the eight shots | Engineering runs, Josh checks | Retaken 29 November on build eb9e402 (all 16 in `store/screenshots/`, committed in b0c6598; dark look, store-build Session). The route shot shows both routes with the restriction list open. PM check 30 Nov: 15 of 16 pass; `android-2-session` retaken on its own on 30 November so no card is clipped under the header. Retake if the app changes before submitting (Run workflow; **only** takes named shots) |
-| 10 | Paste the listing, reviewer notes, age rating, data safety and privacy answers above | Josh | Ready |
-| 11 | Play Console: the foreground-service declaration (wording above), with the video link from 3 pasted there | Josh | Ready once the Play account exists |
-| 12 | Optional: a solicitor's read of the terms and privacy policy, especially section 6 (team messages) | Josh | Your call |
-| 13 | Satellite map: open a free ArcGIS Location Platform account, make an API key with basemap access, and add it as the GitHub secret `IMAGERY_KEY` (and to the live server). Until then the Satellite style uses Esri's public service, which Esri's terms expect an account for in an app | Josh | Open |
+| 1 | The two-iPhone test list passes: teams, callsigns, EMER (unlocked, locked, app closed), notifications, door numbers, removing someone, ten EMER holds | Josh | Open |
+| 2 | A real drive **in the map area** on the phone app, passenger operating: a blue-light route, spoken directions with the screen locked, a missed turn, Pursuit, and the log still there after a restart (FIELD-TEST.md) | Josh or a trusted tester | Open on the phone app. Earlier drives used the web app |
+| 3 | Custody suite and A&E lists checked by someone who uses them | Josh to arrange | Open |
+| 4 | The library security updates (#234) merged, then new builds | Engineering | Waiting for the voice check in item 1 |
+| 5 | The two description lines above, and "in development" in the terms, settled | Josh | Open |
+| 6 | Screenshots retaken on the version to be submitted | Engineering runs, Josh checks | The ones in `store/screenshots/` are from November, before permanent teams. The script that takes them is updated for the new team screens |
 
-## Launch plan
+### iPhone only
 
-The first plan (10 to 23 October) waited on the accounts, which aren't set up yet. Counting from the day you pay for them:
+| # | Item | Who | Status |
+|---|---|---|---|
+| 7 | Plan for Apple guideline 5.1.5: location "shouldn't be used to provide emergency services". EMER and the blue-light route could both be questioned | Engineering | The reviewer notes explain both. The fallback build without them doesn't exist yet |
+| 8 | App Store Connect: listing, age rating, privacy answers, UK only, encryption answers, trader status | Engineering fills in, Josh signs in and makes the declarations | Open |
+| 9 | From April 2027 Apple takes only builds made with the iOS 27 SDK (Xcode 27) | Engineering | Build 9 used iOS 26.5. Submit before then, or move first |
 
-| Day | You | Engineering / GitHub |
-|---|---|---|
-| **1** | Pay for Apple (£79) and Google ($25) and start identity checks. Create the Expo account and add `EXPO_TOKEN`. | |
-| **2–3** | Once Apple has approved you, do the Codespaces iOS step and add the Apple variables and secret. | First iOS build goes to TestFlight. |
-| **3–4** | Once Google has verified you, create the app in Play Console, paste the listing, content rating and data safety above, set up the service account, and do the first manual `.aab` upload to closed testing. | |
-| **4–5** | TestFlight: add an external group, turn on the public link, submit for Beta App Review (about a day). | |
-| **5–7** | Send testers the TestFlight and Play join links. **If the 12-tester rule applies (unconfirmed for an organisation account), get 12+ Android testers to join and keep it installed: Google's 14-day clock starts here.** | Fix anything they find. |
-| **6** | Paste the App Store listing and screenshots and **Submit for Review**. | |
-| **7–10** | Answer Apple's questions. If it's rejected, send engineering what Apple said. | Fix and resubmit the same day. |
-| **~10** | App Store live. | |
-| **~20–28** | After 14 days with 12+ testers, apply for production access in Play Console. | Run **Store builds** with track *production* once approved. |
+### Android only
+
+| # | Item | Who | Status |
+|---|---|---|---|
+| 10 | Google Play organisation account opened, US$25 paid, verified | Josh signs in, accepts and pays | Not recorded as open |
+| 11 | The "Screen locked (Android)" list in FIELD-TEST.md on a **real** Android phone, Android 13 or later | Anyone with one | Open. Only the emulator so far |
+| 12 | First Android store build, uploaded to an internal test, and Google's pre-launch report read | Engineering | After 10 |
+| 13 | Listing, content rating, data safety, and the foreground-service declaration with the video link | Engineering fills in, Josh makes the declarations | After 10. The video is done (6 December 2026) |
+
+### Done
+
+- Company, D-U-N-S number, Apple membership, TestFlight builds.
+- Store name, feature graphic and icon.
+- Privacy, support and terms pages live, with the contact address.
+- The satellite map's own key.
+- **Android package checked** on 1 January 2027 (build abfcce7): targets Android 16 (API 36), as Google has required since 31 August 2026; all 64-bit libraries fit 16 KB memory pages; no background-location permission; one foreground service, type location. Repeat on the store build.
+
+## Order of work
+
+1. **Now:** items 1, 2, 3 and 10, which need people and can run side by side.
+2. **Next:** items 4, 5 and 7, then one new build for each store.
+3. **Then:** retake the screenshots, test that build, fill in the forms.
+4. **Submit:** iPhone first, as it's further on. Android as soon as 11 to 13 are done.
 
 ## Later: a subscription (£3–5 a month)
 
-Launch free, so the 14-day plan isn't held up and testers join the test. Add the subscription as an update once you've decided what it unlocks. Nothing in the free launch has to change to allow it.
+Launch free, so the launch isn't held up and testers join the test. Add the subscription as an update once you've decided what it unlocks. Nothing in the free launch has to change to allow it.
 
 ### How it works
 
@@ -430,6 +461,6 @@ Keep safety features free: the one-way protection, the "—" for unknown speed l
 
 ## If something goes wrong
 
-- **Apple rejects it under guideline 1.4 (physical harm) or 5 (legal) because of the blue-light route.** Reply in Resolution Center the same day explaining that the blue-light route is for drivers authorised to use it, is always offered beside a standard route with the restrictions it uses listed, never replaces the route on its own, and can be turned off on the Session tab, and point to the reviewer notes. If Apple still says no, ask engineering to leave police routes out of the iOS store build only (a small change). Officers still get search, standard routes, navigation, pursuit mode and the log, and TestFlight can carry the full version.
+- **Apple rejects it under guideline 1.4 (physical harm) or 5 (legal) because of the blue-light route.** Reply in Resolution Center the same day explaining that the blue-light route is for drivers authorised to use it, is always offered beside a standard route with the restrictions it uses listed, never replaces the route on its own, and can be turned off on the Session tab, that EMER only tells the user's own team and contacts no emergency service, and point to the reviewer notes. If Apple still says no, ask engineering to leave police routes out of the iOS store build only (a small change). Officers still get search, standard routes, navigation, pursuit mode and the log, and TestFlight can carry the full version.
 - **The Play closed test is stuck in review.** New accounts are often slower. It usually clears within 7 days. In the meantime, Android testers can use the APK from the GitHub release page.
-- **Fewer than 12 Android testers join.** The production clock doesn't start until 12 are opted in. Testers have to join through the link, not just be on the list.
+- **Play Console does ask for 12 testers, and fewer join.** The production clock doesn't start until 12 are opted in. Testers have to join through the link, not just be on the list.
