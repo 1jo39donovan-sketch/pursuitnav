@@ -19,7 +19,7 @@ import {
 import { AddPlaceForm } from "../../components/AddPlaceForm";
 import { GpsStatus } from "../../components/GpsStatus";
 import { LiveMap } from "../../components/LiveMap";
-import { ROUTE_ALT, type MapRoute, type MarkerProperties } from "../../components/mapShared";
+import { outsideArea, ROUTE_ALT, type MapRoute, type MarkerProperties } from "../../components/mapShared";
 import { badgeKey } from "../../components/mapServices";
 import { MarkerCard } from "../../components/MarkerCard";
 import { PlacesControl } from "../../components/PlacesControl";
@@ -603,8 +603,10 @@ export default function SearchScreen() {
       point,
       marker: { name, type: "Here", address, borough, color: colors.blue },
     });
-    const gap = building && !building.numbered ? building : undefined;
-    setTapped({ ...card(FINDING, ""), gap, zoomIn });
+    // Numbers are only added in the area the app covers.
+    const covered = !outsideArea({ lat, lng });
+    const gap = covered && building && !building.numbered ? building : undefined;
+    setTapped({ ...card(FINDING, ""), gap, zoomIn: covered ? zoomIn : undefined });
     void fetchWhere(lat, lng).then((w) => {
       // The number drawn where they tapped wins: it's the one they can see. The
       // server's nearest door can be the next building's, or none at all.
@@ -612,7 +614,7 @@ export default function SearchScreen() {
       // A building with no number of its own: the nearest one is a neighbour's, and says so.
       const door = nearest && gap ? `Near ${nearest}` : nearest;
       const name = door ?? w?.road ?? `Point on the map (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
-      setTapped((t) => (t && t.point === point ? { ...card(name, w?.postcode ?? ""), exact: !!door, gap, zoomIn } : t));
+      setTapped((t) => (t && t.point === point ? { ...card(name, w?.postcode ?? ""), exact: !!door, gap, zoomIn: covered ? zoomIn : undefined } : t));
     });
   };
 
@@ -812,7 +814,7 @@ export default function SearchScreen() {
                 onTyping={setTypingDoor}
               />
             )}
-            {doors.on && tapped.zoomIn && tapped.marker.borough && tapped.marker.name !== FINDING && (
+            {doors.on && tapped.zoomIn && tapped.marker.name !== FINDING && (
               <ZoomInToAdd
                 onZoom={() => {
                   tapped.zoomIn?.();

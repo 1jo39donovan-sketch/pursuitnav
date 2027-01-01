@@ -591,7 +591,7 @@ export function LiveMap({
     const moved = () => {
       const c = m.getCenter();
       const at: [number, number] = [c.lng, c.lat];
-      closeIn.current?.(m.getZoom() >= HOUSE_NUMBER_MIN_ZOOM);
+      closeIn.current?.(m.getZoom() >= HOUSE_NUMBER_MIN_ZOOM && !outsideArea(c));
       setLabelCentre((was: [number, number] | null) => (!was || kmBetween(was, at) >= LABELS_MOVE_KM ? at : was));
     };
     moved();

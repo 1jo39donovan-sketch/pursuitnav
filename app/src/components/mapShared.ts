@@ -87,7 +87,7 @@ export interface LiveMapProps {
    * adding door numbers), or from too far out to tell, how to zoom in there.
    */
   buildingTaps?: boolean;
-  /** Zoomed in far enough to tap a building, or no longer. */
+  /** Zoomed in far enough to tap a building in the area the app covers, or no longer. */
   onCloseIn?: (close: boolean) => void;
   /** When this changes to a set of points, stop following and show them all. */
   fitTo?: LngLat[] | null;
