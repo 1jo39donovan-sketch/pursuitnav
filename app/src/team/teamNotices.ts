@@ -30,6 +30,14 @@ const MESSAGE_TITLES: Record<MessageKind, string> = {
   note: "New team message",
 };
 
+/**
+ * Whether a team message is read out as it arrives: with voice on, unless
+ * BlueRoute is off screen and team messages are turned off (Josh, 1 Jan 2027).
+ * An EMER isn't asked about here: it's always heard.
+ */
+export const readsMessagesAloud = (i: { onScreen: boolean; choices: NoticeChoices; voice: boolean }) =>
+  i.voice && (i.onScreen || i.choices.message);
+
 /** What to notify, from what has just arrived from colleagues. Nothing while BlueRoute is on screen. */
 export function noticesFor(i: {
   onScreen: boolean;
@@ -61,7 +69,7 @@ export function noticesFor(i: {
       id: "search",
       title: "Area search started",
       body: "Open BlueRoute to join.",
-      sound: !i.emers && !(i.voice && i.messages.length),
+      sound: !i.emers && !(readsMessagesAloud(i) && i.messages.length),
       urgent: false,
     });
   return out;

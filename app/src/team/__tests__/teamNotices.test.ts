@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { noticesFor, readChoices, saveChoice } from "../teamNotices";
+import { noticesFor, readChoices, readsMessagesAloud, saveChoice } from "../teamNotices";
 
 const on = { message: true, search: true };
 const away = { onScreen: false, choices: on, voice: true, emers: 0, messages: [], searches: 0 } as const;
@@ -30,6 +30,15 @@ describe("notifications while in another app or locked", () => {
     expect(sounds({ messages: ["note"] })).toEqual([false]);
     expect(sounds({ messages: ["note"], voice: false })).toEqual([true]);
     expect(sounds({ searches: 1 })).toEqual([true]);
+  });
+  it("team messages turned off: not read aloud in another app or locked, but still are on screen", () => {
+    const off = { message: false, search: true };
+    expect(readsMessagesAloud({ onScreen: false, choices: off, voice: true })).toBe(false);
+    expect(readsMessagesAloud({ onScreen: true, choices: off, voice: true })).toBe(true);
+    expect(readsMessagesAloud({ onScreen: false, choices: on, voice: true })).toBe(true);
+    for (const onScreen of [true, false]) expect(readsMessagesAloud({ onScreen, choices: on, voice: false })).toBe(false);
+    // Nothing else is sounding, so a search that comes with one makes its own sound.
+    expect(noticesFor({ ...away, choices: off, messages: ["note"], searches: 1 })).toMatchObject([{ id: "search", sound: true }]);
   });
   it("only an EMER gets through Focus", () => {
     expect(noticesFor({ ...away, emers: 1, messages: ["note"], searches: 1 }).map((n) => n.urgent)).toEqual([true, false, false]);
