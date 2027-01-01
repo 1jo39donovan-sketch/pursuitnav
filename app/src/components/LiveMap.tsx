@@ -33,6 +33,7 @@ import {
   boundsOf,
   BUILDING_SOURCE_LAYER,
   BUILDING_TAP_LAYER,
+  BUILDING_ZOOM,
   BUILDING_TAP_PAINT,
   BUILDING_TAP_PX,
   NUMBER_TAP_LAYER,
@@ -127,6 +128,7 @@ export function LiveMap({
   onLongPress,
   onPress,
   buildingTaps = false,
+  onCloseIn,
   fitTo,
   markers,
   onMarkerPress,
@@ -209,19 +211,12 @@ export function LiveMap({
   const position: LngLat | null = pose ? [pose.lng, pose.lat] : null;
 
   const outside = outsideArea(pose);
-  /** Recentre or Show London is up at the bottom, so the "couldn't load" note sits above it. */
-  const buttonUp = following ? outside && !!buildingTaps : !!position;
-  // Straight to the area the app covers, which is a long drag from anywhere else.
-  const showArea = () => {
+  /** Recentre is up at the bottom, so the "couldn't load" note sits above it. */
+  const buttonUp = !following && !!position;
+  const zoomTo = (at: LngLat) => {
     setFollowing(false);
     // Once the map has let go of the phone's position.
-    setTimeout(() => {
-      const flat = { zoom: region.defaultZoom, pitch: 0, bearing: 0, duration: 0 };
-      // Flat and zoomed out first: an iPhone works out a new centre through the
-      // view it has, and from a tilted one a place past the horizon comes out wrong.
-      void camera.current?.setStop(flat);
-      void camera.current?.setStop({ ...flat, center: region.defaultCentre });
-    }, 200);
+    setTimeout(() => void camera.current?.setStop({ center: at, zoom: BUILDING_ZOOM, duration: 500, easing: "ease" }), 200);
   };
 
   const lng = pose?.lng;
@@ -317,7 +312,10 @@ export function LiveMap({
               )
               .then((fs) => nearestHouseNumber(fs, at))
               .catch(() => null) ?? Promise.resolve(null)
-            ).then((n) => onPress(at, n, building));
+            ).then(async (n) => {
+              const zoom = buildingTaps ? await mapRef.current?.getZoom().catch(() => undefined) : undefined;
+              onPress(at, n, building, zoom != null && zoom < HOUSE_NUMBER_MIN_ZOOM ? () => zoomTo([at[0], at[1]]) : undefined);
+            });
           }, 120);
         }}
         onRegionWillChange={(e) => {
@@ -326,6 +324,7 @@ export function LiveMap({
         onRegionIsChanging={(e) => setBearing(e.nativeEvent.bearing)}
         onRegionDidChange={(e) => {
           setBearing(e.nativeEvent.bearing);
+          onCloseIn?.(e.nativeEvent.zoom >= HOUSE_NUMBER_MIN_ZOOM);
           const c = e.nativeEvent.center as unknown as LngLat | undefined;
           if (c && (!labelCentre || kmBetween(labelCentre, c) >= LABELS_MOVE_KM)) setLabelCentre([c[0], c[1]]);
         }}
@@ -553,15 +552,6 @@ export function LiveMap({
           style={({ pressed }) => [styles.recentre, { bottom: 16 + overlayBottom }, pressed && styles.pressed]}
         >
           <Text style={styles.recentreText}>Recentre</Text>
-        </Pressable>
-      )}
-      {following && outside && buildingTaps && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={showArea}
-          style={({ pressed }) => [styles.recentre, { bottom: 16 + overlayBottom }, pressed && styles.pressed]}
-        >
-          <Text style={styles.recentreText}>Show London</Text>
         </Pressable>
       )}
     </View>

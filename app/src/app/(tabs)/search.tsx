@@ -25,7 +25,7 @@ import { MarkerCard } from "../../components/MarkerCard";
 import { PlacesControl } from "../../components/PlacesControl";
 import { RoutePanel, type PlanState } from "../../components/RoutePanel";
 import { SearchResultsList } from "../../components/SearchResultsList";
-import { DoorNumber } from "../../components/DoorNumber";
+import { DoorNumber, ZoomInToAdd } from "../../components/DoorNumber";
 import { useAddedDoors } from "../../doors/addedDoors";
 import { doorOn, type TappedBuilding } from "../../doors/doors";
 import { WhereAmI } from "../../components/WhereAmI";
@@ -144,6 +144,8 @@ export default function SearchScreen() {
     exact?: boolean;
     /** A tapped building the map has no number for. */
     gap?: TappedBuilding;
+    /** Tapped from too far out to tell the building: zooms in there. */
+    zoomIn?: () => void;
   } | null>(null);
   const [typingDoor, setTypingDoor] = useState(false);
   const doors = useAddedDoors();
@@ -587,7 +589,7 @@ export default function SearchScreen() {
 
   // A tap on the map: what's there (the door number, road and postcode, from
   // the server), with Route here. A long press still routes straight there.
-  const whatsHere = (point: LngLat, mapNumber: string | null, building?: TappedBuilding | null) => {
+  const whatsHere = (point: LngLat, mapNumber: string | null, building?: TappedBuilding | null, zoomIn?: () => void) => {
     Keyboard.dismiss();
     setTypingDoor(false);
     if (tapped) {
@@ -601,8 +603,8 @@ export default function SearchScreen() {
       point,
       marker: { name, type: "Here", address, borough, color: colors.blue },
     });
-    const gap = doors.on && building && !building.numbered ? building : undefined;
-    setTapped({ ...card(FINDING, ""), gap });
+    const gap = building && !building.numbered ? building : undefined;
+    setTapped({ ...card(FINDING, ""), gap, zoomIn });
     void fetchWhere(lat, lng).then((w) => {
       // The number drawn where they tapped wins: it's the one they can see. The
       // server's nearest door can be the next building's, or none at all.
@@ -610,7 +612,7 @@ export default function SearchScreen() {
       // A building with no number of its own: the nearest one is a neighbour's, and says so.
       const door = nearest && gap ? `Near ${nearest}` : nearest;
       const name = door ?? w?.road ?? `Point on the map (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
-      setTapped((t) => (t && t.point === point ? { ...card(name, w?.postcode ?? ""), exact: !!door, gap } : t));
+      setTapped((t) => (t && t.point === point ? { ...card(name, w?.postcode ?? ""), exact: !!door, gap, zoomIn } : t));
     });
   };
 
@@ -670,6 +672,8 @@ export default function SearchScreen() {
 
   const hint = !destination && !showResults && !tapped && recent.length === 0 && !(navigation.resumable && !navigation.active);
   const [hintHeight, setHintHeight] = useState(0);
+  /** Zoomed in far enough to tap a building. */
+  const [closeIn, setCloseIn] = useState(false);
   // A colleague tapped on the map: their card, with when and how well they were last placed.
   const [mateId, setMateId] = useState<string | null>(null);
   const mate = mateId ? (teamMembers.find((m) => m.memberId === mateId) ?? null) : null;
@@ -719,8 +723,9 @@ export default function SearchScreen() {
             setMateId(id);
           }}
           // A tap elsewhere puts a colleague's card away first.
-          onPress={destination || showResults ? undefined : (p, n, b) => (mateId ? setMateId(null) : whatsHere(p, n, b))}
+          onPress={destination || showResults ? undefined : (p, n, b, z) => (mateId ? setMateId(null) : whatsHere(p, n, b, z))}
           buildingTaps
+          onCloseIn={setCloseIn}
         />
         {!showResults && !destination && (
           <View style={[styles.belowBar, { top: topSpace - 4 }]} pointerEvents="box-none">
@@ -802,8 +807,17 @@ export default function SearchScreen() {
               <DoorNumber
                 key={tapped.point.join()}
                 at={{ lat: tapped.gap.at[1], lng: tapped.gap.at[0] }}
+                on={doors.on}
                 added={gapDoor}
                 onTyping={setTypingDoor}
+              />
+            )}
+            {doors.on && tapped.zoomIn && tapped.marker.borough && tapped.marker.name !== FINDING && (
+              <ZoomInToAdd
+                onZoom={() => {
+                  tapped.zoomIn?.();
+                  setTapped(null);
+                }}
               />
             )}
           </MarkerCard>
@@ -916,7 +930,9 @@ export default function SearchScreen() {
         )}
         {hint && (
           <View style={styles.hint} pointerEvents="none" onLayout={(e) => setHintHeight(Math.round(e.nativeEvent.layout.height))}>
-            <Text style={styles.hintText}>Type an address above, or press and hold on the map.</Text>
+            <Text style={styles.hintText}>
+              {closeIn && doors.on ? "Tap a building to see or add its number." : "Type an address above, or press and hold on the map."}
+            </Text>
           </View>
         )}
         {showResults && (

@@ -62,6 +62,7 @@ import {
   addedDoorPaint,
   BUILDING_SOURCE_LAYER,
   BUILDING_TAP_LAYER,
+  BUILDING_ZOOM,
   BUILDING_TAP_PAINT,
   BUILDING_TAP_PX,
   NUMBER_TAP_LAYER,
@@ -122,6 +123,7 @@ export function LiveMap({
   onLongPress,
   onPress,
   buildingTaps = false,
+  onCloseIn,
   fitTo,
   markers,
   onMarkerPress,
@@ -157,14 +159,17 @@ export function LiveMap({
   }
   const longPress = useRef(onLongPress);
   const tap = useRef(onPress);
+  const zoomIn = useRef((_at: [number, number]) => {});
+  const closeIn = useRef(onCloseIn);
   const markerPress = useRef(onMarkerPress);
   const teamPress = useRef(onTeamPress);
   useEffect(() => {
     longPress.current = onLongPress;
     tap.current = onPress;
+    closeIn.current = onCloseIn;
     markerPress.current = onMarkerPress;
     teamPress.current = onTeamPress;
-  }, [onLongPress, onPress, onMarkerPress, onTeamPress]);
+  }, [onLongPress, onPress, onCloseIn, onMarkerPress, onTeamPress]);
 
   // New points to show: stop following so the camera can frame them.
   const [lastFitTo, setLastFitTo] = useState(fitTo);
@@ -506,7 +511,8 @@ export function LiveMap({
             )
           : [];
       const building = tappedBuilding(around(2, BUILDING_TAP_LAYER), around(BUILDING_TAP_PX, NUMBER_TAP_LAYER), at, around(2, HOUSE_NUMBER_LAYER).length > 0);
-      tap.current?.(at, nearestHouseNumber(numbers, at), building);
+      const far = buildingTaps && m.getZoom() < HOUSE_NUMBER_MIN_ZOOM;
+      tap.current?.(at, nearestHouseNumber(numbers, at), building, far ? () => zoomIn.current(at) : undefined);
     });
     m.on("contextmenu", pressAt);
     let pressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -585,6 +591,7 @@ export function LiveMap({
     const moved = () => {
       const c = m.getCenter();
       const at: [number, number] = [c.lng, c.lat];
+      closeIn.current?.(m.getZoom() >= HOUSE_NUMBER_MIN_ZOOM);
       setLabelCentre((was: [number, number] | null) => (!was || kmBetween(was, at) >= LABELS_MOVE_KM ? at : was));
     };
     moved();
@@ -649,18 +656,20 @@ export function LiveMap({
   // Where the vehicle is drawn: on the route while navigating (snapTo), else the GPS fix.
   const target: Pose | null = snapTo ?? (fix ? { lng: fix.lng, lat: fix.lat, course: facing } : null);
   const outside = outsideArea(target);
-  /** Recentre or Show London is up at the bottom, so the "couldn't load" note sits above it. */
-  const buttonUp = following ? outside && !!buildingTaps : !!fix;
+  /** Recentre is up at the bottom, so the "couldn't load" note sits above it. */
+  const buttonUp = !following && !!fix;
   // Before the glide's effects, which move the map to the phone.
   useEffect(() => {
     map.current?.setMaxBounds(outside ? null : region.maxBounds);
   }, [outside, loaded]);
-  // Straight to the area the app covers, which is a long drag from anywhere else.
-  const showArea = () => {
+  const zoomTo = (at: [number, number]) => {
     setFollowing(false);
-    cam.current.following = false;
-    map.current?.jumpTo({ center: region.defaultCentre, zoom: region.defaultZoom, pitch: 0, bearing: 0 });
+    // Once the map has let go of the phone's position.
+    setTimeout(() => map.current?.easeTo({ center: at, zoom: BUILDING_ZOOM, duration: 500 }), 200);
   };
+  useEffect(() => {
+    zoomIn.current = zoomTo;
+  });
   // The camera settings now, for the glide's frames.
   const cam = useRef({ following, zoom, view, lookAhead, rotates, overlayTop, overlayBottom });
   useEffect(() => {
@@ -760,15 +769,6 @@ export function LiveMap({
           style={({ pressed }) => [styles.recentre, { bottom: 16 + overlayBottom }, pressed && styles.pressed]}
         >
           <Text style={styles.recentreText}>Recentre</Text>
-        </Pressable>
-      )}
-      {following && outside && buildingTaps && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={showArea}
-          style={({ pressed }) => [styles.recentre, { bottom: 16 + overlayBottom }, pressed && styles.pressed]}
-        >
-          <Text style={styles.recentreText}>Show London</Text>
         </Pressable>
       )}
     </View>
