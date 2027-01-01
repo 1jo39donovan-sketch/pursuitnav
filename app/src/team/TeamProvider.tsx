@@ -42,7 +42,7 @@ import { ageText, everyPerson, onePerPerson } from "./people";
 import { oneAtATime } from "./oneAtATime";
 import { firstAnswer, linkWaits, onOpened } from "./opening";
 import { brokenInvite, SIGN_OFF_AFTER_MS, signOffDue, type SavedStanding } from "./standing";
-import { noticesFor, readChoices, saveChoice, type NoticeChoice, type NoticeChoices } from "./teamNotices";
+import { noticesFor, readChoices, readsMessagesAloud, saveChoice, type NoticeChoice, type NoticeChoices } from "./teamNotices";
 import { showNotice, usePushAlerts } from "./usePushAlerts";
 import { useStanding, type StandingActions, type StandingState } from "./useStanding";
 import { onDuty as onDutyNow, signedOffValue, startsSignedOff } from "./duty";
@@ -966,7 +966,9 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         // Said aloud as it arrives (newest only if several came at once);
         // what was there when the team was joined is shown, not read out.
         const fresh = msgs.filter((m) => !m.mine && !announced.current.has(m.id));
-        if (seen.current && speak && fresh[0]) say(spokenArrival(fresh[0]), fresh[0].kind === "caution" ? "urgent" : "normal", spokenArrivalClips(fresh[0]));
+        const onScreen = AppState.currentState === "active";
+        if (seen.current && fresh[0] && readsMessagesAloud({ onScreen, choices: readChoices(store), voice: speak }))
+          say(spokenArrival(fresh[0]), fresh[0].kind === "caution" ? "urgent" : "normal", spokenArrivalClips(fresh[0]));
         msgs.forEach((m) => announced.current.add(m.id));
         setMessages(msgs);
         setReceipts(
@@ -997,7 +999,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         );
         if (seen.current && !signedOffRef.current)
           noticesFor({
-            onScreen: AppState.currentState === "active",
+            onScreen,
             choices: readChoices(store),
             voice: speak,
             emers: freshEmers.length,

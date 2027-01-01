@@ -44,7 +44,7 @@ export function NotificationSettings() {
           <Button label="Open iPhone Settings" onPress={() => void Linking.openSettings()} />
         </>
       )}
-      <Text style={styles.meta}>Shown while you’re signed on and in another app, or the phone is locked.</Text>
+      <Text style={styles.meta}>For when you’re in another app or the phone is locked. Off: messages aren’t read aloud then either.</Text>
       <View style={styles.row}>
         <Text style={styles.name}>EMER</Text>
         <Text style={styles.meta}>Always on</Text>
