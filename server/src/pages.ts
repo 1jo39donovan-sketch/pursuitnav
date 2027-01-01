@@ -24,7 +24,7 @@ const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
 // The terms' date. Change TERMS_VERSION in app/src/legal/termsState.ts with it, so crews agree again.
 const UPDATED = "30 December 2026";
 /** The privacy policy's own date: it can change without crews agreeing to the terms again. */
-const PRIVACY_UPDATED = "31 December 2026";
+const PRIVACY_UPDATED = "1 January 2027";
 
 export function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -104,7 +104,10 @@ ${COMPANY}</p>
   <li>Spots you save from Where am I (the last five): the time, the address and the position. Sent only if you share
     one yourself.</li>
 </ul>
-<p>None of this is sent anywhere. It stays until you clear the log in the app or uninstall it.</p>
+<p>None of this is sent anywhere. It stays until you clear the log in the app or uninstall it. The browser version keeps it
+in your browser on that device until you clear the site’s data, so don’t leave it on a shared computer.</p>
+<p>The browser version and test versions can also record a drive for field testing, only if you switch it on. The recording
+stays on your phone or in your browser unless you share it.</p>
 
 <h2>Sent to the BlueRoute server, and not kept</h2>
 <p>To answer a request the app sends the BlueRoute server only what that request needs:</p>
@@ -138,8 +141,8 @@ code and is never sent to the server, so the server holds only data it can’t r
 of the same sealed data on its own disk so that restarting the server doesn’t break up the team; the copy is never
 sent anywhere else. It drops your entry when you leave.</p>
 <p><strong>12-hour teams</strong> are joined with a code and end 12 hours after they start. The server then deletes everything
-shared in the team, the saved copy included: positions, drives, messages, Locates, EMERs and area searches. The code can’t be
-used again. Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
+shared in the team, the saved copy included: positions, drives, messages, Locates, EMERs and area searches. The server keeps
+only a scrambled form of the team’s ID for a day, so its code can’t be used again. Anyone you give the team code to can see your position, so share it only with colleagues on the job.</p>
 <p><strong>Permanent teams</strong> are joined once, with an invite that works once and only after one of the team’s admins
 lets you in. Signing on and off puts you on and off the team’s map. What the team shares is still deleted within 12 hours. What
 lasts is the membership. For as long as you’re in the team, the server keeps a random member ID for your phone, which team that
@@ -169,8 +172,10 @@ the others’ maps and team list. Nothing is shared once BlueRoute is closed.</p
 is encrypted on the sender’s phone with the team key, like positions, so the server can’t read it. The server keeps the
 sealed message, the sender’s random member ID (not who they are) and when it was sent, kept like positions (in memory,
 with the saved copy), and deletes it
-within 12 hours, sooner if the sender withdraws it or the team ends. Phones show messages until then and don’t save
-them. Everyone in the team can read every team message, whoever it’s addressed to. In a team you can also choose
+within 12 hours, sooner if the sender withdraws it or the team ends. Your phone keeps a
+sealed copy until the message runs out, you leave the team or the team ends, so it can still show messages after a restart
+with no signal. When someone taps Received, the sender sees that they have. A caution can carry a type, such as Weapons or
+Dangerous dog. Both are sealed and deleted like other team messages. Everyone in the team can read every team message, whoever it’s addressed to. In a team you can also choose
 not to share your position at all (Never (desk)), for example in an office, and still send and receive messages.</p>
 <p><strong>Report</strong> on a message from a colleague opens an email to us in your own mail app, filled in with
 the message’s type, when it was sent and the app version. The message’s text, its place and the sender’s callsign are
@@ -215,7 +220,7 @@ Turning it off deletes anything not yet sent.</p>
 <p>So we know how many crews use BlueRoute, every request to the server carries a random install ID, made on your
 phone the first time the app runs, and the app's version number. You can reset the ID in Account → Privacy and data, after which
 the server counts a new install, or switch usage counting off there (Privacy and data → Count my usage): then no
-install ID is sent, the app reports nothing and its routes aren’t counted. The server still counts its own errors and the EMER notifications it sends, with nothing about which phone. The app also reports, as plain
+install ID or counts are sent, only the app version, and its routes aren’t counted. The server still counts its own errors and the EMER notifications it sends, with nothing about which phone. The app also reports, as plain
 numbers: how many times it was opened, navigation and pursuit sessions started, requests that got no answer in time,
 screens that failed, team messages, Locates and area searches sent, EMERs sent or not sent, and how quickly colleagues’
 EMERs reached the phone (within 10, 30 or 60 seconds, or later). So we can see what’s used and what isn’t, it also reports which
@@ -294,6 +299,94 @@ statement afterwards. It's kept only on your phone, never sent to us, and delete
 pursuit started (or sooner, if you delete it in Account → Pursuit records). It leaves your phone only if you share it
 yourself (as text or a spreadsheet file) through your phone's share sheet. It's an aide-memoire, not evidence, and may
 be disclosable: follow your organisation's policy on using and keeping it.</p>
+
+<h2>Our legal reasons for using your information</h2>
+<p>Data protection law says we need a legal reason (a “lawful basis”) for each use of your information. Ours are:</p>
+<p><strong>Contract:</strong> it’s part of the service you asked for under our terms of use.</p>
+<ul>
+  <li>Your position, destination, searches and the part of the map shown, to give you routes, search results, maps, the
+    Pursuit screen and Where am I.</li>
+  <li>What you share in a team (your callsign or name, position, drive, messages, receipts, Locate answers, EMERs, area
+    searches and door numbers), to pass it, sealed, to the others in your team.</li>
+  <li>Your membership of a permanent team, to keep you in it between shifts.</li>
+  <li>Your iPhone’s push token, if you allow notifications, to alert you to an EMER.</li>
+  <li>What the app keeps only on your phone or in your browser, to show it back to you. We never receive it unless you
+    send it to us.</li>
+</ul>
+<p><strong>Legitimate interests:</strong> we have a good reason to use it, and have weighed that against your interests.</p>
+<ul>
+  <li>Information about you that a teammate sends, such as an EMER at your last position, so that crews can stay
+    coordinated and safe.</li>
+  <li>Your install ID, app version and usage counts, to know how many people use BlueRoute, what they use and whether it
+    works. The install ID is stored on your phone and used only to make totals that help us improve BlueRoute. You can
+    switch this off in Account → Privacy and data.</li>
+  <li>Your IP address, to answer your phone and keep the service secure and working.</li>
+  <li>Problem reports and emails you send us for support, to reply to emails and fix problems.</li>
+  <li>Update checks by the phone app, to give you fixes and new versions.</li>
+  <li>Your IP address when you visit our website, the browser version or the Android test download, seen by GitHub, to
+    show you the pages and keep them secure.</li>
+</ul>
+<p><strong>Consent:</strong> only if you say yes, and you can change your mind at any time.</p>
+<ul>
+  <li>Road timings, if you turn on “Helping improve journey times”.</li>
+  <li>Sharing your counts as evidence.</li>
+  <li>Your email address on the waitlist. Email us to come off it.</li>
+</ul>
+<p>You don’t have to give us any of this. Without your position or a search, though, the app can’t work out a route or find
+an address. We don’t make decisions about you by automated means, and we don’t build a profile of you.</p>
+<p>If you use BlueRoute for work, your service may also be responsible for how you use it and what you share. Its data
+protection officer can tell you more.</p>
+
+<h2>Your IP address</h2>
+<p>Like any online service, our server sees your phone’s IP address when the app contacts it. It uses the address to answer
+you and to limit how many requests one connection can make. The address is held in the server’s memory only. It’s never
+written to disk, logged or put with your searches or positions.</p>
+
+<h2>Companies that handle information for us</h2>
+<ul>
+  <li><strong>Hetzner Online GmbH</strong> hosts the BlueRoute server, in Nuremberg, Germany.</li>
+  <li><strong>Purelymail</strong> (Add Rabbit LLC) runs our email, including support and waitlist emails, in the United
+    States.</li>
+  <li><strong>Expo</strong> (650 Industries, Inc.) delivers app updates, from the United States.</li>
+  <li><strong>GitHub, Inc.</strong> hosts our website, the browser version of the app and the Android test download, in the
+    United States, and sees visitors’ IP addresses.</li>
+</ul>
+<p>These receive information in their own right, under their own privacy policies:</p>
+<ul>
+  <li><strong>OpenFreeMap</strong> (Hyperknot Software Kft., Hungary) supplies the map, through Cloudflare.</li>
+  <li><strong>Ordnance Survey</strong> (UK) receives the text of address searches from our server, with nothing that
+    identifies you. If you pick its road map, our server fetches that too, so Ordnance Survey doesn’t see your phone.</li>
+  <li><strong>Esri</strong> supplies the satellite map, if you pick it. Our server fetches the photos, so Esri doesn’t see
+    your phone.</li>
+  <li><strong>Google Maps</strong> and <strong>Waze</strong> receive the destination if you tap to open it there.</li>
+  <li><strong>Apple</strong> and <strong>Google</strong>, if you install BlueRoute through TestFlight, the App Store or
+    Google Play. Apple also delivers push alerts to iPhones.</li>
+</ul>
+<p>We don’t sell your information. We would give it to the police, a court or a regulator only where the law requires it, and
+we can only give what we hold.</p>
+
+<h2>Information sent outside the UK</h2>
+<ul>
+  <li><strong>Germany:</strong> the BlueRoute server is in Germany. UK law recognises countries in the European Economic
+    Area as protecting personal information properly (“adequacy regulations”).</li>
+  <li><strong>United States:</strong> Expo and GitHub say they are certified under the UK Extension to the EU-US Data
+    Privacy Framework, which UK law also recognises.</li>
+  <li><strong>Email:</strong> our email provider isn’t certified under that framework, and we have no UK-approved transfer
+    agreement with it. See <a href="#emails">Where emails are stored</a>.</li>
+</ul>
+
+<h2>How long we keep emails</h2>
+<p>We keep support emails only while we need them to help you or to fix a problem, then delete them. Waitlist emails are
+deleted as described under “Waitlist and emails to us”.</p>
+
+<h2>Your rights</h2>
+<p><strong>You can object</strong> to us using your information where our legal reason is legitimate interests. To stop
+usage counts, switch off Account → Privacy and data → Count my usage.</p>
+<p>You can also ask for a copy of your information, or ask us to correct it, delete it, limit how we use it or pass it on,
+and you can withdraw any consent. For any of these, or to complain, ${contact(email)}. We hold very little that we can
+connect to you, so usually we’ll only find emails you’ve sent us.</p>
+<p>You can also complain to the UK’s data protection regulator, the ICO, at
+<a href="https://ico.org.uk/make-a-complaint">ico.org.uk/make-a-complaint</a>.</p>
 
 <h2>Location permission</h2>
 <p>The app asks for your location only while you’re using it, to give journey times and directions from where you

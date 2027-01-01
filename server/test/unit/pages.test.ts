@@ -72,6 +72,21 @@ describe("privacy and support pages", () => {
     }
   });
 
+  it("gives the legal reasons, suppliers, rights and how to complain", async () => {
+    const { body } = await app("help@example.org").inject({ method: "GET", url: "/privacy" });
+    for (const heading of [
+      "Our legal reasons for using your information",
+      "Companies that handle information for us",
+      "Information sent outside the UK",
+      "How long we keep emails",
+      "Your rights",
+    ])
+      expect(body).toContain(`<h2>${heading}</h2>`);
+    expect(body).toContain("https://ico.org.uk/make-a-complaint");
+    // Phones do keep a sealed copy of team messages.
+    expect(body).not.toContain("don’t save\nthem");
+  });
+
   it("puts the responsibility for driving and for blue-light routes on the user", async () => {
     const res = await app().inject({ method: "GET", url: "/terms" });
     expect(res.body).toContain("solely responsible for how the vehicle is driven");
