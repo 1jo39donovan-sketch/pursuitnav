@@ -20,6 +20,7 @@ import { osMapsRoutes } from "./osMaps.js";
 import { offlineMapRoutes } from "./offlineMap.js";
 import { privacyPage, supportPage, termsPage } from "./pages.js";
 import { usagePage } from "./privatePages.js";
+import { exportFile, usageExport } from "./usageExport.js";
 import { choose, graph, GRAPH_JS, graphCsv, graphFile, graphPage, graphSvg } from "./usageGraph.js";
 import { dataRelease, machineMemory } from "./serverInfo.js";
 import { PlacesError, type PlacesClient } from "./places.js";
@@ -741,6 +742,14 @@ export function buildApp(
       // Its one script turns the graph into a picture. The Caddyfile sets the same.
       .header("content-security-policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
       .send(graphPage(graph(usage!, choose(req.query))));
+  });
+  app.get("/usage/export", async (req, reply) => {
+    const no = notForThem(req, reply);
+    if (no) return no;
+    return reply
+      .type("text/plain; charset=utf-8")
+      .header("content-disposition", `attachment; filename="${exportFile()}"`)
+      .send(usageExport(usage!));
   });
   app.get("/usage/graph.js", async (req, reply) => {
     const no = notForThem(req, reply);

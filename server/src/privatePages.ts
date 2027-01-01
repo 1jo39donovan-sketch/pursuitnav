@@ -152,6 +152,8 @@ export function usagePage(stats: Stats, activeNow: number, evidence: EvidenceWee
   return page(
     "Usage",
     `<p class="muted">Updates every 30 seconds. Last updated ${time}.</p>
+<p class="buttons"><a class="make" href="/usage/export" download>Download all the data</a> <a class="make quiet" href="/usage/graph">Make a graph</a></p>
+<p class="muted">Every count since the start, in one small text file you can give to an AI agent. The newest file replaces older ones.</p>
 <p>A <b>device</b> is one phone with the app, or one web browser with the website. It isn’t a person: someone using both counts as two.</p>
 <div class="card"><b>Real users: our best estimate</b>
 <p class="users"><strong>${n(month?.app.back)}</strong> regular app user${month?.app.back === 1 ? "" : "s"} in ${monthName(month)}</p>
@@ -162,7 +164,6 @@ ${tile("Now", activeNow, "Devices with BlueRoute open in the last 5 minutes.")}
 ${tile("Today", today?.installs, `Devices that have used it since ${since}. Yesterday: ${n(stats.days[1]?.installs)}.`)}
 ${tile("This week", week?.installs, `Devices that have used it since ${week ? day(week.week) : "Monday"}. The whole of last week: ${n(stats.weeks[1]?.installs)}.`)}
 </div>
-<p><a class="make" href="/usage/graph">Make a graph and download it</a></p>
 <p class="muted">Jump to: <a href="#users">Real users</a> · <a href="#words">What the words mean</a> · <a href="#days">Day by day</a> · <a href="#detail">Full detail</a> · <a href="#others">Can be shown to others</a></p>
 <h2 id="users">Real users</h2>
 <table>
@@ -276,6 +277,8 @@ for each phone it reached.</p>`,
   th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #232d45; }
   th:first-child { text-align: left; font-weight: 400; }
   .make { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 10px; background: #f5b301; color: #0c1220; font-weight: 600; text-decoration: none; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+  .make.quiet { background: none; border: 1px solid #f5b301; color: #f5b301; }
   .card { background: #151d30; border-radius: 12px; padding: 14px 16px; margin: 0 0 10px; }
   .charts { display: grid; gap: 10px; margin: 12px 0; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
   .charts .card { margin: 0; }
