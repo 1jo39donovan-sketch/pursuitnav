@@ -86,8 +86,9 @@ async function shot(page, device, file, steps) {
     } catch (e) {
       // Once more: this runner is slow at the iPhone size, and a tap can time out.
       console.log(`  retrying ${device.name}-${file}: ${e.message.split("\n")[0].slice(0, 120)}`);
-      await page.goto(new URL("search", url).href, { waitUntil: "networkidle" });
-      await page.waitForTimeout(2500);
+      // Not "networkidle": in a team the app keeps asking the server, so it never is.
+      await page.goto(new URL("search", url).href, { waitUntil: "load" });
+      await page.waitForTimeout(6000);
       await steps();
     }
     await page.waitForTimeout(1500);
@@ -110,7 +111,8 @@ const tab = async (page, name) => {
     // Say what blocked it, for fixing the app if it's the app's fault.
     // The browser's own account, for telling whether the app is at fault.
     console.log(`  (tab ${name} tap blocked: ${e.message.split("\n").slice(-6).join(" | ").slice(0, 600)})`);
-    await page.goto(new URL(TAB_PATH[name] ?? "", url).href, { waitUntil: "networkidle" });
+    await page.goto(new URL(TAB_PATH[name] ?? "", url).href, { waitUntil: "load" });
+    await page.waitForTimeout(4000);
     // Reopened on Session with a shift set up, the app goes on to Search (by design): tap back.
     if (name === "Session") {
       await page.waitForTimeout(1500);
@@ -147,7 +149,7 @@ for (const device of DEVICES) {
     await page.getByText(/Blue light/i).first().waitFor({ timeout: 30_000 }).catch(() => console.log("  (no blue-light route offered)"));
     // The restrictions listed, so the caption "every restriction listed" is
     // true and the exemptions line is in the picture (PM, 28 Nov).
-    await page.getByRole("button", { name: /Show the list$/ }).first().click({ timeout: 10_000 });
+    await page.getByRole("button", { name: /Show the list$/ }).first().click({ timeout: 30_000 });
     await page.getByText(/^Exemptions depend on each road/).first().waitFor({ timeout: 10_000 });
     await page.waitForTimeout(2000);
   });
@@ -205,7 +207,7 @@ for (const device of DEVICES) {
       await page.waitForTimeout(1500);
     }
     // Testing starts open on the web: a tap would close it, so open it only if shut.
-    const blurb = page.getByText(/^Simulates a drive/).last();
+    const blurb = page.getByText(/^A pretend drive/).last();
     if (!(await blurb.isVisible().catch(() => false))) {
       await page.getByRole("button", { name: /^(Testing|Demo drive):/ }).last().click();
     }
