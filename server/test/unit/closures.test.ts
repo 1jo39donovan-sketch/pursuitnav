@@ -148,6 +148,19 @@ describe("avoidingClosures", () => {
     expect(seen[0]!.avoidAreas).toHaveLength(1);
   });
 
+  it("leaves closures out of restriction checks, which ask only what the road allows", async () => {
+    const seen: RouteRequest[] = [];
+    const inner: Router = { route: async (r) => (seen.push(r), route), traceEdges: async () => [] };
+    await avoidingClosures(inner, feed).route({
+      costing: {} as never,
+      from: { point: far },
+      to: { point: [-0.25, 51.5] },
+      distanceOnly: true,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.avoidAreas).toBeUndefined();
+  });
+
   it("leaves out closures far from the journey (the motorway feed covers much more)", async () => {
     const seen: RouteRequest[] = [];
     const inner: Router = { route: async (r) => (seen.push(r), route), traceEdges: async () => [] };

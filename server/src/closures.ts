@@ -387,6 +387,12 @@ export function avoidingClosures(
     points.some((p) => [req.from.point, req.to.point].some((e) => distanceM(p, e) < nearEndM));
 
   async function avoidClosures(req: RouteRequest): Promise<ClosureAwareRoute> {
+    // A restriction check asks whether a car may drive a short stretch, which a
+    // temporary closure doesn't change. The route being checked already keeps
+    // clear of the closures. Sending them with every check (dozens a plan) made
+    // blue-light routes take 8 to 38 s near central London's closures, past the
+    // 30 s the phone waits (1 Jan 2027).
+    if (req.distanceOnly) return router.route(req);
     const rings = feed
       .current()
       .filter((c) => nearTrip(c.rings, req.from.point, req.to.point, NEAR_TRIP_M))
