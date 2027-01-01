@@ -215,7 +215,13 @@ export function LiveMap({
   const showArea = () => {
     setFollowing(false);
     // Once the map has let go of the phone's position.
-    setTimeout(() => void camera.current?.setStop({ center: region.defaultCentre, zoom: region.defaultZoom, pitch: 0, bearing: 0, duration: 0 }), 200);
+    setTimeout(() => {
+      const flat = { zoom: region.defaultZoom, pitch: 0, bearing: 0, duration: 0 };
+      // Flat and zoomed out first: an iPhone works out a new centre through the
+      // view it has, and from a tilted one a place past the horizon comes out wrong.
+      void camera.current?.setStop(flat);
+      void camera.current?.setStop({ ...flat, center: region.defaultCentre });
+    }, 200);
   };
 
   const lng = pose?.lng;
