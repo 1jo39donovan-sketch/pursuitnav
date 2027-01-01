@@ -324,8 +324,8 @@ export function LiveMap({
         onRegionIsChanging={(e) => setBearing(e.nativeEvent.bearing)}
         onRegionDidChange={(e) => {
           setBearing(e.nativeEvent.bearing);
-          onCloseIn?.(e.nativeEvent.zoom >= HOUSE_NUMBER_MIN_ZOOM);
           const c = e.nativeEvent.center as unknown as LngLat | undefined;
+          onCloseIn?.(e.nativeEvent.zoom >= HOUSE_NUMBER_MIN_ZOOM && !!c && !outsideArea({ lng: c[0], lat: c[1] }));
           if (c && (!labelCentre || kmBetween(labelCentre, c) >= LABELS_MOVE_KM)) setLabelCentre([c[0], c[1]]);
         }}
       >
