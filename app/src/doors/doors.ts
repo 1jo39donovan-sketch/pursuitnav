@@ -40,6 +40,22 @@ export function doorNumber(typed: string): string | null {
   return /^[1-9]\d{0,3}[A-Z]?(-[1-9]\d{0,3}[A-Z]?)?$/.test(n) ? n : null;
 }
 
+/** Why Save is greyed out, or null: it can be pressed, or nothing has been typed yet. */
+export function whyNoSave(s: {
+  typed: string;
+  /** Still asking the map for the streets. */
+  looking: boolean;
+  /** What the map said instead of the streets: it stays while a number is typed. */
+  problem: string | null;
+  street: string | null;
+}): string | null {
+  if (s.problem) return s.problem;
+  if (!s.typed.trim()) return null;
+  if (!doorNumber(s.typed)) return "Type it like 14, 14A or 12-16.";
+  if (s.looking) return "Finding the street…";
+  return s.street ? null : "Pick the street.";
+}
+
 const metres = (a: LngLat, b: LngLat) => distanceM({ lat: a[1], lng: a[0] }, { lat: b[1], lng: b[0] });
 
 export function inside(ring: LngLat[], [lng, lat]: LngLat): boolean {

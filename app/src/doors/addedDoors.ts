@@ -128,16 +128,17 @@ async function mapAt(at: { lat: number; lng: number }) {
   });
 }
 
-/** The streets a building could be on, or why a number can't be added there: the map's own number always stands. */
-export async function streetsFor(at: { lat: number; lng: number }): Promise<{ streets: string[]; problem?: string }> {
+/** The streets a building could be on, or why a number can't be added there (`again`: worth another try). The map's own number always stands. */
+export async function streetsFor(at: { lat: number; lng: number }): Promise<{ streets: string[]; problem?: string; again?: boolean }> {
   try {
     const res = await mapAt(at);
     const streets = Array.isArray(res.body?.streets) ? res.body.streets.filter((s): s is string => typeof s === "string") : [];
     if (res.ok && streets.length) return { streets };
     if (res.ok) return { streets, problem: "No street found here." };
-    return { streets, problem: res.status === 409 ? alreadyHas(res.body?.number) : (res.body?.message ?? "Couldn’t check the map. Try again.") };
+    if (res.status === 409) return { streets, problem: alreadyHas(res.body?.number) };
+    return { streets, problem: res.body?.message ?? "Couldn’t check the map.", again: res.status === 429 || res.status >= 500 };
   } catch (err) {
-    return { streets: [], problem: err instanceof NoSignalError ? "No signal. Try again." : "No answer. Try again." };
+    return { streets: [], problem: err instanceof NoSignalError ? "No signal: couldn’t check the map." : "No answer: couldn’t check the map.", again: true };
   }
 }
 

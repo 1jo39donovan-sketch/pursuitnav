@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { doorFeatures, doorNumber, doorOn, parseDoors, tappedBuilding } from "../doors";
+import { doorFeatures, doorNumber, doorOn, parseDoors, tappedBuilding, whyNoSave } from "../doors";
 
 // A house about 7 m wide and 11 m deep.
 const house = (lng: number): [number, number][] => [
@@ -56,5 +56,20 @@ describe("door numbers the team adds", () => {
   it("leaves out anything malformed", () => {
     expect(parseDoors([{ id: "1", lat: 1, lng: 2, number: "3", road: "x" }, { id: "2", lat: "x" }, null])).toHaveLength(1);
     expect(parseDoors("nope")).toEqual([]);
+  });
+});
+
+describe("why Save is greyed out", () => {
+  const ok = { typed: "14", looking: false, problem: null, street: "Noel Road" };
+  const has = "This building already has a number: 7.";
+  it("says the building has a number, before and while one is typed", () => {
+    for (const typed of ["", "1", "14", "x"]) expect(whyNoSave({ ...ok, typed, problem: has, street: null })).toBe(has);
+  });
+  it("gives each other reason, and none when it can be pressed or nothing is typed", () => {
+    expect(whyNoSave(ok)).toBeNull();
+    expect(whyNoSave({ ...ok, typed: " ", street: null })).toBeNull();
+    expect(whyNoSave({ ...ok, typed: "flat" })).toContain("14A");
+    expect(whyNoSave({ ...ok, street: null })).toBe("Pick the street.");
+    expect(whyNoSave({ ...ok, street: null, looking: true })).toContain("Finding");
   });
 });
