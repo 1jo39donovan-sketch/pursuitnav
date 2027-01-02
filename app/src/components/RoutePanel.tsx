@@ -214,6 +214,8 @@ export function RoutePanel({
             swatch={slots[0].state === "route" ? ROUTE_ALT : colors.blue}
             onGo={() => go("standard")}
           />
+          {/* Times come from the roads' signed limits, so by day in inner London a drive can take far longer. */}
+          <Text style={styles.closures}>Times are without traffic.</Text>
           {slots[0].state === "none" && <Text style={styles.closures}>{NO_POLICE[slots[0].reason]}</Text>}
           <ClosuresLine closures={state.plan.closures} />
           {recording && <OtherEtas />}
