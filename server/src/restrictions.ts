@@ -11,8 +11,8 @@
 // costs a few dozen checks, not one per edge.
 
 import { STANDARD, UNSIZED, type Costing } from "./costing.js";
-import { cumulativeDistances, pointAlong, turnAngle, type LngLat } from "./geo.js";
-import { ValhallaError, type Router, type TraceEdge, type Waypoint } from "./valhalla.js";
+import { cumulativeDistances, distanceM, fenceRound, pointAlong, turnAngle, type LngLat } from "./geo.js";
+import { ValhallaError, type Route, type RouteRequest, type Router, type TraceEdge, type Waypoint } from "./valhalla.js";
 
 export type RestrictionKind =
   /** A turn cars may not make (no right turn, left turn only, …). */
@@ -65,6 +65,16 @@ const SLACK_METRES = 25;
 // miles, which is no restriction at all.
 const MAX_MANOEUVRE_METRES = 400;
 
+// Once one check has found no way through, the rest are kept near their stretch
+// by a fence this far out, plus a share of the stretch's own length. Without it,
+// a check with no way through could search the whole map, for about a second.
+// 150 m and 300 m changed some of the checks' answers in central London; 600 m
+// changed none (2 Jan 2027).
+const FENCE_M = 600;
+const FENCE_FRACTION = 0.6;
+// Over a longer stretch the fence crosses too many roads to be worth it.
+const FENCE_MAX_STRETCH_M = 3000;
+
 /** A road number such as A10, B512, M25 or A40(M). */
 const ROAD_NUMBER = /^[ABM]\d+(\(M\))?$/i;
 
@@ -102,6 +112,7 @@ export async function detectRestrictions(
   const cumulative = cumulativeDistances(shape);
   let checks = 0;
   let complete = true;
+  let noWayFound = false;
   const found = new Map<string, DetectedRestriction & { order: number; first: number; last: number }>();
 
   const edgeStart = (k: number) => cumulative[edges[k]!.beginShapeIndex]!;
@@ -122,19 +133,35 @@ export async function detectRestrictions(
     b: Waypoint,
     routeDistance: number,
     costing: Costing = legal,
+    always = false,
   ): Promise<boolean | undefined> {
-    if (checks >= budget) {
+    if (checks >= budget && !always) {
       complete = false;
       return undefined;
     }
     checks++;
     try {
-      const car = await router.route({ costing, from: a, to: b, distanceOnly: true });
+      const car = await checkRoute({ costing, from: a, to: b, distanceOnly: true });
       return car.distanceM <= routeDistance * SLACK_FRACTION + SLACK_METRES;
     } catch (err) {
       // No legal car route at all is the clearest possible "no".
-      if (err instanceof ValhallaError && err.httpStatus < 500) return false;
-      throw err;
+      if (!(err instanceof ValhallaError && err.httpStatus < 500)) throw err;
+      noWayFound = true;
+      return false;
+    }
+  }
+
+  /** One check, fenced in near its stretch once the route is known to use a road closed to cars. */
+  async function checkRoute(req: RouteRequest): Promise<Route> {
+    const apart = distanceM(req.from.point, req.to.point);
+    if (!noWayFound || apart > FENCE_MAX_STRETCH_M) return router.route(req);
+    const fence = fenceRound([req.from.point, req.to.point], FENCE_M + apart * FENCE_FRACTION);
+    try {
+      return await router.route({ ...req, avoidAreas: [fence] });
+    } catch (err) {
+      // Refused for some reason other than "no route" (442): ask without the fence.
+      if (!(err instanceof ValhallaError && err.httpStatus < 500 && err.code !== 442)) throw err;
+      return router.route(req);
     }
   }
 
@@ -160,8 +187,10 @@ export async function detectRestrictions(
     // any size limit, so a low bridge can't hide a one-way street.
     const back = waypoint(alongEdge(k, 0.75), true);
     const forward = waypoint(alongEdge(k, 0.25), true);
-    // If that can't be checked, assume the worse case so the section is avoided.
-    const wrongWay = (await carCanDo(back, forward, back.along - forward.along, UNSIZED)) ?? true;
+    // Asked even with the budget spent: it's one check for each road found, and
+    // skipping it meant assuming the worse case, so whether a long route was
+    // offered hung on which check happened to come last (2 Jan 2027).
+    const wrongWay = (await carCanDo(back, forward, back.along - forward.along, UNSIZED, true)) ?? true;
     const kind: RestrictionKind = wrongWay ? "wrong-way" : "bus-only";
     const descriptions: Record<string, string> = {
       "wrong-way": `Wrong way along one-way street: ${name}`,

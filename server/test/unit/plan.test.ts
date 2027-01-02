@@ -175,11 +175,11 @@ describe("a destination on a road closed at this hour (Bank at midday, 26 Nov)",
     };
     const plan = await planRoutes(router, [0, 51], [0, 51.01], options, 90);
     expect(plan.endsNearby).toBe(true);
-    // Only the first try (standard and blue-light together) failed: no retries without the heading or on well-joined roads.
-    expect(failed).toEqual(["90/-", "90/-"]);
+    // Only the quick check failed: no full search, and no retries without the heading or on well-joined roads.
+    expect(failed).toEqual(["90/-"]);
     const quick = await planRoutes(router, [0, 51], [0, 51.01], { ...options, standardOnly: true }, 90);
     expect(quick.endsNearby).toBe(true);
-    expect(failed).toHaveLength(3);
+    expect(failed).toHaveLength(2);
   });
 
   it("still tries the other ways first when there's no way there at any hour", async () => {
@@ -205,5 +205,43 @@ describe("a destination on a road closed at this hour (Bank at midday, 26 Nov)",
   it("doesn't say so when the exact point can be reached", async () => {
     const plan = await planRoutes(fakeRouter({ carAlwaysDetours: false }), [0, 51], [0, 51.01], options);
     expect(plan.endsNearby).toBeUndefined();
+  });
+});
+
+describe("private gates one after another (Belgravia, 2 Jan 2027)", () => {
+  it("goes through them and says so, rather than finding no route at all", async () => {
+    const asked: number[] = [];
+    // Every way round meets another private road, however many are blocked.
+    const router: Router = {
+      async route(req: RouteRequest) {
+        if (!req.distanceOnly) asked.push(req.exclude?.length ?? 0);
+        return route(200 + 100 * (req.exclude?.length ?? 0));
+      },
+      async traceEdges() {
+        return edges;
+      },
+      async sizeLimitsAt(points) {
+        return points.map((_, i) => (i === 5 ? { private: true } : {}));
+      },
+    };
+    const plan = await planRoutes(router, [0, 51], [0, 51.01], { ...options, standardOnly: true });
+    expect(plan.standard.durationS).toBe(200);
+    expect(plan.standard.privateAccess).toEqual([expect.objectContaining({ kind: "private-road", streets: ["Road 5"] })]);
+    expect(asked).toEqual([0, 1, 2, 3, 4, 5, 0]);
+  });
+
+  it("still finds no route when a limit the vehicle can't take is in every way", async () => {
+    const router: Router = {
+      async route() {
+        return route(200);
+      },
+      async traceEdges() {
+        return edges;
+      },
+      async sizeLimitsAt(points) {
+        return points.map((_, i) => (i === 5 ? { height: 1 } : {}));
+      },
+    };
+    await expect(planRoutes(router, [0, 51], [0, 51.01], { ...options, standardOnly: true })).rejects.toThrow(/low bridges/);
   });
 });

@@ -52,6 +52,34 @@ export function decodePolyline6(encoded: string): LngLat[] {
   return points;
 }
 
+/**
+ * A fence round some points, as one closed ring: a band FENCE_WIDTH_M wide whose
+ * inner edge is a box at least `marginM` clear of them all. Given to Valhalla as
+ * an area to avoid, it stops a search leaving the box, while roads inside are
+ * left alone. The ring goes round the outside, in through a hairline gap, back
+ * round the inside and out again.
+ */
+export function fenceRound(points: LngLat[], marginM: number): LngLat[] {
+  const lngs = points.map((p) => p[0]);
+  const lats = points.map((p) => p[1]);
+  const box = (m: number) => {
+    const dLat = m / 111_195;
+    const dLng = dLat / Math.cos((Math.max(...lats) * Math.PI) / 180);
+    return [Math.min(...lngs) - dLng, Math.min(...lats) - dLat, Math.max(...lngs) + dLng, Math.max(...lats) + dLat] as const;
+  };
+  const [x0, y0, x1, y1] = box(marginM);
+  const [X0, Y0, X1, Y1] = box(marginM + FENCE_WIDTH_M);
+  const gap = 1e-6;
+  return [
+    [X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1], [X0, Y0 + 2 * gap],
+    [x0, y0 + 2 * gap], [x0, y1], [x1, y1], [x1, y0], [x0, y0],
+    [X0, Y0 + gap], [X0, Y0],
+  ];
+}
+
+/** Wide enough that no road crosses it unseen. */
+const FENCE_WIDTH_M = 60;
+
 /** Running distance in metres to each point of a polyline. */
 export function cumulativeDistances(points: LngLat[]): number[] {
   const out = [0];

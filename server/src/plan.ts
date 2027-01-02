@@ -15,6 +15,7 @@ import {
   waysOf,
   type PrivateAccess,
   type Route,
+  type RouteRequest,
   type Router,
   type SizeLimits,
   type TraceEdge,
@@ -178,6 +179,21 @@ async function privateAlong(
 const noRoute = (err: unknown) => err instanceof ValhallaError && err.code === 442;
 
 /**
+ * Is there any way there at the moment? Throws "no route" (442) if not. Asked
+ * before a full search that may have no answer: this quick one gives up in a
+ * fraction of the second or more the full one takes, and that one runs twice,
+ * with the closures and without (2 Jan 2027). Any other fault is left for the
+ * full search to meet.
+ */
+async function checkWay(router: Router, req: RouteRequest): Promise<void> {
+  try {
+    await router.route({ ...req, distanceOnly: true });
+  } catch (err) {
+    if (err instanceof AbandonedError || noRoute(err)) throw err;
+  }
+}
+
+/**
  * A route that keeps clear of limits the vehicle can't take, and of private
  * roads and gates when there's another way, rerouting if needed.
  */
@@ -189,10 +205,11 @@ export async function withinLimits(
   to: Waypoint,
   exclude: LngLat[],
   first?: Route,
+  /** Private roads and gates are kept, and the crew is told, rather than routed round. */
+  keepPrivate = false,
 ): Promise<{ route: Route; edges: TraceEdge[] } | null> {
   // Private roads and gates to route round: dropped if there's no way without them.
   const avoidPrivate: LngLat[] = [];
-  let keepPrivate = false;
   try {
     let route = first ?? (await router.route({ costing, from, to, exclude }));
     for (let attempt = 0; attempt <= MAX_REROUTES; attempt++) {
@@ -211,7 +228,9 @@ export async function withinLimits(
       exclude.push(...over.map((o) => o.point));
       avoidPrivate.push(...avoid);
       try {
-        route = await router.route({ costing, from, to, exclude: [...exclude, ...avoidPrivate] });
+        const round = { costing, from, to, exclude: [...exclude, ...avoidPrivate] };
+        await checkWay(router, round);
+        route = await router.route(round);
       } catch (err) {
         if (!noRoute(err) || avoidPrivate.length === 0) throw err;
         // The only way is through: keep it, and the crew is told.
@@ -219,6 +238,11 @@ export async function withinLimits(
         avoidPrivate.length = 0;
         route = await router.route({ costing, from, to, exclude });
       }
+    }
+    // Out of tries. If private roads and gates were part of it (Belgravia has one
+    // after another), keep them rather than show no route at all (2 Jan 2027).
+    if (!keepPrivate && avoidPrivate.length) {
+      return await withinLimits(router, costing, vehicle, from, to, exclude, undefined, true);
     }
     return null;
   } catch (err) {
@@ -329,6 +353,7 @@ async function planFrom(
   const POLICE = policeFor(vehicle, opts.roads);
   const start = { point: from, heading, reachability, ...(leeway ? { radiusM: leeway[0] } : {}) };
   const end = { point: to, reachability, ...(leeway ? { radiusM: leeway[1] } : {}) };
+  await checkWay(router, { costing: STANDARD, from: start, to: end });
   // A failed blue-light search never costs the crew the standard route
   // (review, 27 Dec 2026): it's reported as a failed check instead.
   const [firstStandard, firstPolice] = await Promise.all([
