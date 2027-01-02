@@ -66,7 +66,7 @@ import { quickPlaces } from "../../search/quickPlaces";
 import { noteCards, noteEntrance, noteGo, noteTap, routeStarted } from "../../navigation/timings";
 import { fetchEntrances } from "../../api/entrances";
 import { fetchWhere } from "../../api/where";
-import { bestEntrance, entranceLabel, entrancesFor } from "../../search/entrances";
+import { bestEntrance, entranceLabel, entrancesFor, streetOf } from "../../search/entrances";
 import { loadNotes, noteNear, saveNotes, withNote, type BlockNote } from "../../search/blockNotes";
 import { BOROUGHS, type Borough } from "../../search/boroughs";
 import type { ErrorBoundaryProps } from "expo-router";
@@ -87,6 +87,8 @@ interface Destination {
   logId?: number;
   /** A door or block: look for its entrances (OpenStreetMap) and route to the right one. */
   findEntrance?: boolean;
+  /** A door's street: the route ends on it, not on a nearer road behind. Unset when it ends at an entrance. */
+  street?: string;
 }
 
 // Type what the control room gave, pick the match, get both routes from
@@ -219,7 +221,7 @@ export default function SearchScreen() {
         dest = {
           ...dest,
           findEntrance: false,
-          ...(best ? { point: [best.lng, best.lat] as LngLat, note: [way, dest.note].filter(Boolean).join(" · ") } : {}),
+          ...(best ? { point: [best.lng, best.lat] as LngLat, note: [way, dest.note].filter(Boolean).join(" · ") } : { street: streetOf(dest.title ?? "") }),
         };
         setDestination(dest);
       }
@@ -228,7 +230,7 @@ export default function SearchScreen() {
         setState({ status: "error", message: "Waiting for a GPS position to route from.", waitingForFix: true });
         return;
       }
-      const to = { lat: dest.point[1], lng: dest.point[0] };
+      const to = { lat: dest.point[1], lng: dest.point[0], ...(dest.street ? { street: dest.street } : {}) };
       // Already asked for before the tap? Then carry on with that.
       const pre = prefetch.current;
       prefetch.current = null;
@@ -327,7 +329,8 @@ export default function SearchScreen() {
       prefetch.current?.controller.abort();
       const controller = new AbortController();
       const from = routeOrigin(fix);
-      const to = { lat: target.lat, lng: target.lng };
+      const street = isBuilding(target) ? streetOf(target.label) : undefined;
+      const to = { lat: target.lat, lng: target.lng, ...(street ? { street } : {}) };
       const { quick, full } = planRequests(from, to, {
         vehicle,
         roads,
@@ -407,7 +410,7 @@ export default function SearchScreen() {
         title: r.label,
         note,
         road: r.precision === "road" ? r.road : undefined,
-        findEntrance: r.precision === "door" || r.placeType === "Block of flats" || r.placeType === "Building",
+        findEntrance: isBuilding(r),
       },
       query,
       r.borough,
@@ -1071,7 +1074,7 @@ export default function SearchScreen() {
             })
           }
           note={
-            [destination.note, plan?.endsNearby ? "Closed to cars at this hour: the route ends at the nearest open road." : null]
+            [destination.note, plan?.endsNearby ? "Closed to cars at this hour: the route ends at the nearest open road." : null, plan?.usesClosedRoads ? "No open road there now: this route uses roads closed to cars at this hour." : null]
               .filter(Boolean)
               .join(" ") || undefined
           }
@@ -1121,6 +1124,7 @@ export default function SearchScreen() {
                 lat: destination.point[1],
                 lng: destination.point[0],
                 title: destination.title ?? "Destination",
+                ...(destination.street ? { street: destination.street } : {}),
                 ...(destTeamNote ? { teamNote: destTeamNote } : {}),
               },
               undefined,
@@ -1142,6 +1146,11 @@ export default function SearchScreen() {
       {sending && <SendToTeam place={sending} onClose={() => setSending(null)} />}
     </View>
   );
+}
+
+/** A door or a block: somewhere with a way in, on a street. */
+function isBuilding(r: SearchResult) {
+  return r.precision === "door" || r.placeType === "Block of flats" || r.placeType === "Building";
 }
 
 /** A route as the field-test recorder keeps it. */

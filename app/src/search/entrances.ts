@@ -14,6 +14,22 @@ export function addressParts(label: string): { housenumber: string | null; flat:
   return { housenumber: number ? number[1]!.toLowerCase() : null, flat: flat ? Number(flat[1]) : null };
 }
 
+/**
+ * The street in a numbered address ("Flat 3, 54 Caledonian Road" → "Caledonian
+ * Road"), or undefined without one: sent with the route, so it ends on that
+ * street and not on a nearer road behind the building.
+ */
+export function streetOf(label: string): string | undefined {
+  const parts = label.split(",").map((p) => p.trim());
+  for (const [i, part] of parts.entries()) {
+    const m = /^\d+[A-Za-z]?(?:\s*[-–/]\s*\d+[A-Za-z]?)?(?:\s+(\D.*))?$/.exec(part);
+    if (!m) continue;
+    const street = m[1] ?? parts[i + 1];
+    if (street) return street;
+  }
+  return undefined;
+}
+
 /** Whether a flats list such as "1-24", "1-10;12" or "25" includes the flat. */
 export function servesFlat(flats: string, flat: number): boolean {
   return flats.split(/[;,]/).some((part) => {

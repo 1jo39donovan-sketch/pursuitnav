@@ -31,6 +31,7 @@ import type { ProblemStore } from "./problems.js";
 import { pursuitInfo } from "./pursuit.js";
 import { StandingStore } from "./standing.js";
 import { standingRoutes } from "./standingRoutes.js";
+import { streetEnd } from "./streetEnd.js";
 import {
   MAX_AWAY,
   MAX_BLOB_CHARS,
@@ -70,7 +71,8 @@ interface FollowBody {
 interface RoutesBody {
   /** heading: direction of travel in degrees, when moving, so the route starts that way. */
   from: { lat: number; lng: number; heading?: number };
-  to: { lat: number; lng: number };
+  /** street: the picked address's street, so the route ends on it and not on a nearer road behind. */
+  to: { lat: number; lng: number; street?: string };
   /** What's being driven; routes avoid limits it can't take. Defaults to a car. */
   vehicle?: VehicleType;
   /** Only the standard route (quick), for showing while the full plan is worked out. */
@@ -337,7 +339,7 @@ export function buildApp(
               ...point,
               properties: { ...point.properties, heading: { type: "number", minimum: 0, maximum: 360 } },
             },
-            to: point,
+            to: { ...point, properties: { ...point.properties, street: { type: "string", maxLength: 200 } } },
             vehicle: { type: "string", enum: [...VEHICLE_TYPES] },
             standardOnly: { type: "boolean" },
             prefetch: { type: "boolean" },
@@ -360,9 +362,10 @@ export function buildApp(
       const started = performance.now();
       try {
         // The standard route alone is what a crew waits on before they can go: it goes first.
-        const plan = await planContext.run({ urgent: standardOnly === true, signal: gone.signal }, () =>
-          planRoutes(router, toLngLat(from), toLngLat(to), { ...config, standardOnly, roads }, from.heading, vehicle),
-        );
+        const plan = await planContext.run({ urgent: standardOnly === true, signal: gone.signal }, async () => {
+          const end = to.street && matcher ? await streetEnd(matcher, toLngLat(to), to.street) : toLngLat(to);
+          return planRoutes(router, toLngLat(from), end, { ...config, standardOnly, roads, door: toLngLat(to) }, from.heading, vehicle);
+        });
         // How long it took, for the browser's network panel (no addresses or positions in it).
         reply.header("server-timing", `plan;dur=${Math.round(performance.now() - started)}`);
         // A comparison of two of our own estimates, as daily totals. Not one asked for before the tap: it may never be seen.

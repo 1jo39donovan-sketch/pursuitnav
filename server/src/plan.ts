@@ -30,6 +30,8 @@ export interface PlanOptions {
   standardOnly?: boolean;
   /** Prefer main roads (default) or any roads. */
   roads?: RoadChoice;
+  /** The door itself, when the destination given is a point on its street (streetEnd.ts). */
+  door?: LngLat;
 }
 
 export interface PoliceRoute extends Route {
@@ -63,6 +65,12 @@ export interface Plan {
    * nearest road they can use, up to END_LEEWAY_M away. The app says so.
    */
   endsNearby?: boolean;
+  /**
+   * There's no open road near the start or the destination either (the middle
+   * of a School Street at 08:30): the standard route uses roads closed to cars
+   * at this hour. The app says so.
+   */
+  usesClosedRoads?: boolean;
 }
 
 interface Along {
@@ -294,8 +302,17 @@ export async function planRoutes(
   // another took longer than the phone waits ("Bank" area, 18:28 on a weekday,
   // 30 Nov). When the only thing in the way is a road closed at this hour, go
   // straight to the nearest open road.
-  if (await closedAtThisHour(router, from, to, heading, vehicle, opts.roads, noWay)) tries.unshift(nearby);
-  else tries.push(nearby);
+  if (await closedAtThisHour(router, from, to, heading, vehicle, opts.roads, noWay)) {
+    tries.unshift(nearby);
+    // Further from an open road than that: about 1 London trip in 190 at 08:30
+    // on a school day got "No route found" (2 Jan 2027). Go the way that's open
+    // at other hours, and say so.
+    tries.push(async () => ({
+      ...(await planFrom(anyHour(router), from, to, { ...opts, standardOnly: true }, undefined, vehicle)),
+      ...(opts.standardOnly ? {} : { noPoliceReason: "not-faster" as const }),
+      usesClosedRoads: true,
+    }));
+  } else tries.push(nearby);
   for (const next of tries.slice(0, -1)) {
     try {
       return await next();
@@ -304,6 +321,16 @@ export async function planRoutes(
     }
   }
   return tries.at(-1)!();
+}
+
+/** The same router with roads closed at this hour left open. */
+function anyHour(router: Router): Router {
+  return {
+    route: (req) => router.route({ ...req, anyTime: true }),
+    traceEdges: (shape, costing) => router.traceEdges(shape, costing),
+    ...(router.sizeLimitsAt ? { sizeLimitsAt: (points) => router.sizeLimitsAt!(points) } : {}),
+    ...(router.closedBarriersAt ? { closedBarriersAt: (points) => router.closedBarriersAt!(points) } : {}),
+  };
 }
 
 /** There's a way there at some hour, just not now: one quick search with the timed restrictions ignored. */
@@ -352,7 +379,7 @@ async function planFrom(
   const STANDARD = standardFor(vehicle, opts.roads);
   const POLICE = policeFor(vehicle, opts.roads);
   const start = { point: from, heading, reachability, ...(leeway ? { radiusM: leeway[0] } : {}) };
-  const end = { point: to, reachability, ...(leeway ? { radiusM: leeway[1] } : {}) };
+  const end = { point: to, door: opts.door, reachability, ...(leeway ? { radiusM: leeway[1] } : {}) };
   await checkWay(router, { costing: STANDARD, from: start, to: end });
   // A failed blue-light search never costs the crew the standard route
   // (review, 27 Dec 2026): it's reported as a failed check instead.

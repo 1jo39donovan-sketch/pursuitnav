@@ -16,6 +16,8 @@ export interface ActiveNavigation {
     lat: number;
     lng: number;
     title: string;
+    /** The address's street, so a re-route ends on it too. */
+    street?: string;
     /** From the team message that sent the crew here ("DESK1: rear entrance"): shown while navigating. */
     teamNote?: string;
   };

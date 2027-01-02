@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entrance } from "../../api/entrances";
-import { addressParts, bestEntrance, entranceLabel, entrancesFor, servesFlat } from "../entrances";
+import { addressParts, bestEntrance, entranceLabel, entrancesFor, servesFlat, streetOf } from "../entrances";
 
 const e = (over: Partial<Entrance>): Entrance => ({
   lat: 51.5463,
@@ -21,6 +21,15 @@ describe("entrances", () => {
     expect(addressParts("Flat 3, 54 Caledonian Road")).toEqual({ housenumber: "54", flat: 3 });
     expect(addressParts("54a Caledonian Road, N7 8LA")).toEqual({ housenumber: "54a", flat: null });
     expect(addressParts("Smith House")).toEqual({ housenumber: null, flat: null });
+  });
+
+  it("reads the street from a numbered address", () => {
+    expect(streetOf("54 Caledonian Road")).toBe("Caledonian Road");
+    expect(streetOf("Flat 3, 54a Caledonian Road, N7 8LA")).toBe("Caledonian Road");
+    expect(streetOf("Smith House, 26-33 Wheat Sheaf Close")).toBe("Wheat Sheaf Close");
+    expect(streetOf("54, CALEDONIAN ROAD, LONDON, N1 9DP")).toBe("CALEDONIAN ROAD");
+    expect(streetOf("Smith House")).toBeUndefined();
+    expect(streetOf("Flats 101-148")).toBeUndefined();
   });
 
   it("knows which flats an entrance serves", () => {
