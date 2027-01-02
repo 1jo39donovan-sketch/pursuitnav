@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { addDoor, removeDoor, streetsFor } from "../doors/addedDoors";
-import { doorNumber, type AddedDoor } from "../doors/doors";
+import { doorNumber, whyNoSave, type AddedDoor } from "../doors/doors";
 import { colors, fonts } from "../theme";
 import { useColors, useThemed } from "../textSize";
 
@@ -30,7 +30,21 @@ export function DoorNumber({ at, on, added, onTyping }: Props) {
   // The streets by it. With more than one the officer picks: a terrace can back onto the next street.
   const [streets, setStreets] = useState<string[]>([]);
   const [street, setStreet] = useState<string | null>(null);
+  const [looking, setLooking] = useState(false);
+  // Why there are no streets. Kept apart from the note, which goes as soon as they type.
+  const [problem, setProblem] = useState<{ text: string; again: boolean } | null>(null);
   const ready = !!number && !!street && !busy;
+  const said = whyNoSave({ typed: text, looking, problem: problem?.text ?? null, street }) ?? note;
+
+  const findStreets = async () => {
+    setLooking(true);
+    setProblem(null);
+    const found = await streetsFor(at);
+    setLooking(false);
+    setStreets(found.streets);
+    if (found.streets.length === 1) setStreet(found.streets[0]!);
+    if (found.problem) setProblem({ text: found.problem, again: !!found.again });
+  };
 
   const start = async () => {
     if (!on) return setNote("Only a permanent team can add numbers. See Session, Team.");
@@ -40,10 +54,7 @@ export function DoorNumber({ at, on, added, onTyping }: Props) {
     setStreets([]);
     setOpen(true);
     onTyping(true);
-    const found = await streetsFor(at);
-    setStreets(found.streets);
-    if (found.streets.length === 1) setStreet(found.streets[0]!);
-    if (found.problem) setNote(found.problem);
+    await findStreets();
   };
 
   const close = () => {
@@ -58,9 +69,9 @@ export function DoorNumber({ at, on, added, onTyping }: Props) {
     if (!number || !street || busy) return;
     Keyboard.dismiss();
     setBusy(true);
-    const { saved, text: said } = await addDoor(at, number, street);
+    const { saved, text: answer } = await addDoor(at, number, street);
     setBusy(false);
-    setNote(said);
+    setNote(answer);
     if (saved) close();
   };
   const wrong = async () => {
@@ -149,10 +160,17 @@ export function DoorNumber({ at, on, added, onTyping }: Props) {
           ))}
         </View>
       )}
-      {note && (
-        <Text style={[styles.note, styles.warn]} accessibilityRole="alert">
-          {note}
-        </Text>
+      {said && (
+        <View style={styles.row}>
+          <Text style={[styles.note, styles.warn]} accessibilityRole="alert">
+            {said}
+          </Text>
+          {problem?.again && (
+            <Pressable accessibilityRole="button" onPress={() => void findStreets()} hitSlop={8} style={styles.link}>
+              <Text style={styles.linkText}>Try again</Text>
+            </Pressable>
+          )}
+        </View>
       )}
     </View>
   );
