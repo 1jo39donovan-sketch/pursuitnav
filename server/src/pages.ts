@@ -24,7 +24,7 @@ const ISSUES_URL = "https://github.com/1jo39donovan-sketch/pursuitnav/issues";
 // The terms' date. Change TERMS_VERSION in app/src/legal/termsState.ts with it, so crews agree again.
 const UPDATED = "30 December 2026";
 /** The privacy policy's own date: it can change without crews agreeing to the terms again. */
-const PRIVACY_UPDATED = "1 January 2027";
+const PRIVACY_UPDATED = "2 January 2027";
 
 export function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -113,7 +113,7 @@ stays on your phone or in your browser unless you share it.</p>
 <p>To answer a request the app sends the BlueRoute server only what that request needs:</p>
 <ul>
   <li><strong>Routes:</strong> your current position (and direction of travel, when moving) and the destination’s
-    position.</li>
+    position and street.</li>
   <li><strong>Address search:</strong> the address you typed. The server looks up house numbers itself, in its own
     copy of OpenStreetMap, and passes the search to Ordnance Survey’s OS Names API for postcodes, roads and places
     (and to OS Places too, only on a server set up with it). For speed, the server keeps searches and their answers

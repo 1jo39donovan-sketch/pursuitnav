@@ -13,6 +13,19 @@ describe("fetchRoutes", () => {
     vi.unstubAllGlobals();
   });
 
+  it("sends the place and its street, not the rest of what's known about it", async () => {
+    let sent: unknown;
+    vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
+      sent = JSON.parse(init.body).to;
+      return Promise.resolve(new Response(JSON.stringify({ standard: { durationS: 60 }, police: null }), { status: 200 }));
+    });
+    const going = { ...to, street: "Caledonian Road", title: "Flat 3, 54 Caledonian Road", teamNote: "DESK1: rear entrance" };
+    await fetchRoutes(from, going, "car");
+    expect(sent).toEqual({ ...to, street: "Caledonian Road" });
+    await fetchRoutes(from, { ...to }, "car");
+    expect(sent).toEqual(to);
+  });
+
   it("waits 30 s for a plan (not 8), then says the server didn't answer, not no signal", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", () => new Promise(() => {}));

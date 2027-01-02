@@ -88,6 +88,8 @@ export interface RoutePlan {
   closures?: { active: number; updatedAt?: string; ignored: boolean };
   /** The exact place is on a road closed to cars at this hour: the routes end at the nearest open road. Older servers leave it out. */
   endsNearby?: boolean;
+  /** No open road near the start or the place at this hour: the standard route uses roads closed to cars now. Older servers leave it out. */
+  usesClosedRoads?: boolean;
 }
 
 export class RouteError extends Error {}
@@ -120,7 +122,7 @@ export class ServerDownRouteError extends RouteError {
  */
 export function planRequests(
   from: { lat: number; lng: number; heading?: number },
-  to: { lat: number; lng: number },
+  to: { lat: number; lng: number; street?: string },
   opts: { vehicle: VehicleType; roads: RoadChoice; blueLight: boolean; signal: AbortSignal; prefetch?: boolean },
 ): { quick: Promise<RoutePlan>; full: Promise<RoutePlan> | null } {
   const { vehicle, roads, blueLight, signal, prefetch = false } = opts;
@@ -154,7 +156,7 @@ const MESSAGES: Record<string, string> = {
 export async function fetchRoutes(
   /** heading: direction of travel when moving, so the route doesn't start with a U-turn. */
   from: { lat: number; lng: number; heading?: number },
-  to: { lat: number; lng: number },
+  to: { lat: number; lng: number; street?: string },
   /** Routes avoid limits this vehicle can't take. */
   vehicle: VehicleType,
   signal?: AbortSignal,
@@ -181,7 +183,8 @@ export async function fetchRoutes(
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           from,
-          to,
+          // Only these: a destination being driven to also has its full address, which isn't needed.
+          to: { lat: to.lat, lng: to.lng, ...(to.street ? { street: to.street } : {}) },
           vehicle,
           roads,
           ...(standardOnly ? { standardOnly } : {}),

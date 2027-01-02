@@ -182,6 +182,24 @@ describe("a destination on a road closed at this hour (Bank at midday, 26 Nov)",
     expect(failed).toHaveLength(2);
   });
 
+  it("uses the closed road, and says so, when no open road is near either (a School Street at 08:30, 2 Jan)", async () => {
+    const { ValhallaError } = await import("../../src/valhalla.js");
+    const router: Router = {
+      async route(req: RouteRequest) {
+        if (!req.anyTime) throw new ValhallaError("No path could be found for input", 400, 442);
+        return req.distanceOnly ? { ...route(0), distanceM: 1 } : route(200);
+      },
+      async traceEdges() {
+        return edges;
+      },
+    };
+    const plan = await planRoutes(router, [0, 51], [0, 51.01], options, 90);
+    expect(plan).toMatchObject({ usesClosedRoads: true, police: null, noPoliceReason: "not-faster", standard: { durationS: 200 } });
+    expect(plan.endsNearby).toBeUndefined();
+    const quick = await planRoutes(router, [0, 51], [0, 51.01], { ...options, standardOnly: true });
+    expect(quick).toMatchObject({ usesClosedRoads: true, noPoliceReason: "not-checked" });
+  });
+
   it("still tries the other ways first when there's no way there at any hour", async () => {
     const { ValhallaError } = await import("../../src/valhalla.js");
     const asked: string[] = [];

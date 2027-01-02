@@ -18,6 +18,8 @@ export interface Waypoint {
    * reaches the nearest road it can use.
    */
   radiusM?: number;
+  /** Where the door is, when the route ends at a point on its street: says which side it's on. */
+  door?: LngLat;
 }
 
 export interface Maneuver {
@@ -164,6 +166,9 @@ export interface LocatedEdge {
   /** Valhalla's road use: "road", "service_road", "footway", … */
   use: string;
   speedLimitKph?: number;
+  /** The point on the edge nearest the one asked about, and how far it is; absent from test doubles. */
+  at?: LngLat;
+  distanceM?: number;
 }
 
 /** How widely to look: within radiusM, and public roads only (no service roads or driveways). */
@@ -183,6 +188,7 @@ const location = (w: Waypoint) => ({
   ...(w.heading !== undefined ? { heading: Math.round(w.heading), heading_tolerance: 45 } : {}),
   ...(w.reachability !== undefined ? { minimum_reachability: w.reachability } : {}),
   ...(w.radiusM !== undefined ? { radius: w.radiusM } : {}),
+  ...(w.door ? { display_lat: w.door[1], display_lon: w.door[0] } : {}),
 });
 
 interface ValhallaRouteResponse {
@@ -231,6 +237,9 @@ interface ValhallaLocateResponse {
     access_restrictions?: Array<{ type: string; value: number; car?: boolean; bus?: boolean; truck?: boolean }>;
     heading: number;
     percent_along: number;
+    correlated_lat: number;
+    correlated_lon: number;
+    distance: number;
     edge_info: { names?: string[]; shape: string; speed_limit?: number };
     edge: {
       forward: boolean;
@@ -417,6 +426,8 @@ export class ValhallaClient implements Router, Matcher {
         car: e.edge.access.car,
         use: e.edge.classification.use,
         speedLimitKph: signedLimit(e.edge_info.speed_limit),
+        at: [e.correlated_lon, e.correlated_lat] as LngLat,
+        distanceM: e.distance,
       };
     });
   }
