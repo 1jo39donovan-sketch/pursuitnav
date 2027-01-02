@@ -1,5 +1,6 @@
 """Adds realistic travel speeds to an OpenStreetMap extract before the routing
-tiles are built, and marks locked gates private (see locked_gate).
+tiles are built, marks locked gates private (see locked_gate), and rewrites the
+timed closures Valhalla misreads (see timed_closures.py).
 
 Valhalla times a road at its speed limit, so a 20 mph side street looks as
 quick as a 20 mph main road. On a blue-light run it isn't: main roads are
@@ -20,6 +21,8 @@ import re
 import sys
 
 import osmium
+
+from timed_closures import timed_closure, turn_for_cars
 
 # Share of the signed limit a road is actually driven at, by OSM highway type.
 SHARE_OF_LIMIT = {
@@ -120,6 +123,7 @@ class Writer(osmium.SimpleHandler):
         self.learned = learned
         self.changed = 0
         self.locked = 0
+        self.closures = 0
 
     def node(self, n):
         tags = locked_gate({t.k: t.v for t in n.tags}) if "locked" in n.tags else None
@@ -130,15 +134,20 @@ class Writer(osmium.SimpleHandler):
         self.locked += 1
 
     def relation(self, r):
-        self.writer.add_relation(r)
+        tags = turn_for_cars({t.k: t.v for t in r.tags}) if "restriction:bicycle" in r.tags else None
+        self.writer.add_relation(r if tags is None else r.replace(tags=tags))
 
     def way(self, w):
         tags = {t.k: t.v for t in w.tags}
+        timed = timed_closure(tags)
+        if timed is not None:
+            tags = timed
+            self.closures += 1
         mph = self.learned.get(w.id)
         if mph is None:
             mph = practical_mph(tags)
         if mph is None:
-            self.writer.add_way(w)
+            self.writer.add_way(w if timed is None else w.replace(tags=tags))
             return
         tags["maxspeed:practical"] = f"{round(mph)} mph"
         self.writer.add_way(w.replace(tags=tags))
@@ -150,7 +159,8 @@ def main(src, dst, learned_path=None):
     handler = Writer(writer, load_learned(learned_path))
     handler.apply_file(src)
     writer.close()
-    print(f"practical speeds on {handler.changed} roads; {handler.locked} locked gates marked private")
+    print(f"practical speeds on {handler.changed} roads; {handler.locked} locked gates marked private; "
+          f"{handler.closures} timed closures rewritten")
 
 
 if __name__ == "__main__":
